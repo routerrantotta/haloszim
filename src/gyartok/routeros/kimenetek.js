@@ -6,22 +6,36 @@
  * docs/forrasok.md. Szöveget nem másoltunk, csak az elrendezést.
  */
 
-import { menuUtbol, EXPORT_SORREND } from './menuk.js';
+import { menuUtbol, exportSorrend } from './fa.js';
 import { olvas, ertekIr } from './parancssor.js';
-import { MODELL, ROS_VERZIO, macSzoveg } from '../../modell/mikrotik.js';
-import { vegpontCelhoz } from '../../mag/hid.js';
-import { egyPing } from '../../mag/vegpont.js';
+import { ROS_VERZIO, macSzoveg } from '../../modell/mikrotik.js';
+import { routerPing } from '../../mag/router.js';
 
 // ---------------------------------------------------------------------------
 // print – táblázat
 // ---------------------------------------------------------------------------
 
-/** A sorok jelzőbetűi: csak azok a jelzők kerülnek a fejlécbe, amelyek valamelyik soron szerepelnek. */
+/**
+ * A sorok jelzőbetűi: csak azok a jelzők kerülnek a fejlécbe, amelyek valamelyik soron szerepelnek.
+ * Az azonos „csoport”-ba tartozó jelzők (pl. c - CONNECT, b - BGP) egy oszlopon osztoznak, és a
+ * fejlécben vesszővel, a csoportok pontosvesszővel vannak elválasztva (mint a RouterOS 7-ben).
+ */
 function jelzok(adat, elemek, sw) {
   const hasznalt = (adat.zaszlok || []).filter((z) => elemek.some((e) => z.fn(e, sw)));
-  const betuk = (e) => hasznalt.map((z) => (z.fn(e, sw) ? z.betu : ' ')).join('');
-  const fejlec = hasznalt.length ? `Flags: ${hasznalt.map((z) => `${z.betu} - ${z.nev}`).join('; ')}` : null;
-  return { szel: Math.max(1, hasznalt.length), betuk, fejlec };
+  const csop = (z, i) => (z.csoport === undefined ? `#${i}` : `c${z.csoport}`);
+  const csoportok = [];
+  hasznalt.forEach((z, i) => {
+    const k = csop(z, i);
+    let c = csoportok.find((x) => x.k === k);
+    if (!c) csoportok.push((c = { k, z: [] }));
+    c.z.push(z);
+  });
+  const betuk = (e) => csoportok.map((c) => {
+    const z = c.z.find((x) => x.fn(e, sw));
+    return z ? z.betu : ' ';
+  }).join('');
+  const fejlec = csoportok.length ? `Flags: ${csoportok.map((c) => c.z.map((z) => `${z.betu} - ${z.nev}`).join(', ')).join('; ')}` : null;
+  return { szel: Math.max(1, csoportok.length), betuk, fejlec };
 }
 
 /**
@@ -46,12 +60,14 @@ export function tablaKiir(adat, sw) {
   if (j.fejlec) ki.push(j.fejlec);
   ki.push(`Columns: ${osz.map((o) => o.cim).join(', ')}`);
   ki.push(sorBol('#', '', osz.map((o) => o.cim)));
+  const szamok = sorszamok(adat, elemek);
   elemek.forEach((e, n) => {
     if (e.komment || (e.elem && e.elem.komment)) ki.push(`;;; ${e.komment || e.elem.komment}`);
     const c = cellak[n];
     const sorok = Math.max(1, ...c.map((x) => x.length));
     for (let s = 0; s < sorok; s++) {
-      ki.push(sorBol(s === 0 ? String(n) : '', s === 0 ? j.betuk(e) : '', c.map((x) => x[s] || '')));
+      const sorszam = szamok[n] === null ? '' : String(szamok[n]);
+      ki.push(sorBol(s === 0 ? sorszam : '', s === 0 ? j.betuk(e) : '', c.map((x) => x[s] || '')));
     }
   });
   return ki;
@@ -66,7 +82,13 @@ function tordel(parok, behuzas, szel = 100) {
   const sorok = [];
   let sor = '';
   for (const [n, v] of parok) {
-    const resz = `${n}=${v}`;
+    // Kényszerített sortörés (a RouterOS csoportonként új sorba ír: remote…, local…, output…).
+    if (n === '\n') {
+      if (sor) sorok.push(sor);
+      sor = '';
+      continue;
+    }
+    const resz = v === null ? n : `${n}=${v}`;
     if (sor && behuzas + sor.length + 1 + resz.length > szel) {
       sorok.push(sor);
       sor = resz;
@@ -80,20 +102,24 @@ function tordel(parok, behuzas, szel = 100) {
  * Részletes lista (print detail; a bridge-nél ez az alap).
  * @returns {string[]}
  */
-export function reszletesKiir(adat, sw) {
+export function reszletesKiir(adat, sw, { detail = false } = {}) {
   const elemek = adat.elemek(sw);
   const j = jelzok(adat, elemek, sw);
   const iw = Math.max(2, String(Math.max(0, elemek.length - 1)).length + 1);
   const ki = [];
-  if (j.fejlec) ki.push(j.fejlec);
+  if (detail && adat.reszletesFejlec) ki.push(adat.reszletesFejlec);
+  else if (j.fejlec) ki.push(j.fejlec);
+  const szamok = sorszamok(adat, elemek);
   elemek.forEach((e, n) => {
     const parok = adat.reszletek
       ? adat.reszletek(sw, e)
       : adat.tulajdonsagok.filter((t) => !['comment', 'disabled'].includes(t.nev)).map((t) => [t.nev, olvas(t, e, sw)]);
-    const fej = `${String(n).padStart(iw)} ${j.betuk(e).padEnd(j.szel)} `;
+    const sorszam = szamok[n] === null ? '' : String(szamok[n]);
+    const fej = `${sorszam.padStart(iw)} ${j.betuk(e).padEnd(j.szel)} `;
     const komment = e.komment || (e.elem && e.elem.komment);
     const behuz = fej.length;
     const sorok = tordel(parok.map(([a, b]) => [a, b === '' ? '""' : b]), behuz);
+    if (!sorok.length) sorok.push('');
     if (komment) {
       ki.push(`${fej};;; ${komment}`);
       ki.push(...sorok);
@@ -122,6 +148,15 @@ const k2 = (n) => String(n).padStart(2, '0');
 function datum(ora) {
   const d = new Date(Date.UTC(1970, 0, 2) + (ora ? ora.ido : 0));
   return `${d.getUTCFullYear()}-${k2(d.getUTCMonth() + 1)}-${k2(d.getUTCDate())} ${k2(d.getUTCHours())}:${k2(d.getUTCMinutes())}:${k2(d.getUTCSeconds())}`;
+}
+
+/**
+ * A sorok sorszámai: a dinamikus sorok (dinamikusSzamNelkul) nem kapnak számot, a többi 0-tól folyamatosan számozódik
+ * (ahogy a RouterOS a /ip route-ban).
+ */
+export function sorszamok(adat, elemek) {
+  let n = 0;
+  return elemek.map((e) => (adat.dinamikusSzamNelkul && e._dinamikus ? null : n++));
 }
 
 /** Egy kitalált, de állandó „azonosító” a MAC-címből (szoftverazonosító, sorozatszám). */
@@ -163,7 +198,7 @@ function szekcio(ut, sw) {
     });
     return sorok.length ? ['/interface ethernet', ...sorok] : [];
   }
-  const menu = menuUtbol(ut);
+  const menu = menuUtbol(ut, sw);
   const adat = menu.adat;
   if (!adat.lista) {
     const parok = adat.tulajdonsagok.map((t) => [t.nev, olvas(t, sw, sw), t.alap]).filter(([, v, a]) => v !== a);
@@ -183,11 +218,11 @@ export function exportKiir(sw, menu, ora) {
     `# ${datum(ora)} by RouterOS ${ROS_VERZIO}`,
     `# software id = ${azonosito(sw.mac, 4, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789')}-${azonosito(sw.mac + 'x', 4, 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789')}`,
     '#',
-    `# model = ${MODELL}`,
+    `# model = ${sw.modell}`,
     `# serial number = ${azonosito(sw.mac + 's', 11, '0123456789ABCDEF')}`,
   ];
   const elotag = menu.ut;
-  for (const ut of EXPORT_SORREND) {
+  for (const ut of exportSorrend(sw)) {
     if (elotag.some((n, i) => ut[i] !== n)) continue;
     ki.push(...szekcio(ut, sw));
   }
@@ -208,30 +243,16 @@ function pingSor(seq, cim, e) {
 }
 
 /**
- * A switch pingje: a cél hálózatában lévő saját IP-címéről küldi (1 másodpercenként egyet).
+ * A ping (router és switch is): a mag routerPing-jével (útvonal-kereséssel, a kimenő interfész címéről).
  * A valódi eszközön a ping Ctrl+C-ig fut; itt a count (alapból 4) után megáll.
  */
-export function pingFolyamat(sw, cel, db) {
+export function routerPingFolyamat(r, cel, db, forras = null) {
   return {
     folyamat: (kiir, kesz) => {
       kiir(PING_FEJ);
-      const h = sw.halozat;
-      const ep = vegpontCelhoz(sw, cel);
+      const h = r.halozat;
       const idok = [];
       let i = 0;
-      const egy = () => {
-        if (i >= db || !h) return vege();
-        const seq = i++;
-        if (!ep) {
-          kiir(`${String(seq).padStart(5)} ${cel.padEnd(40)}${' '.repeat(20)}no route to host`);
-          return h.ora.utemez(1000, egy);
-        }
-        egyPing(h, ep, cel, (e) => {
-          if (e.fajta === 'valasz') idok.push(Math.round(e.keses || 0));
-          kiir(pingSor(seq, cel, e));
-          h.ora.utemez(e.fajta === 'valasz' ? 1000 : 1, egy);
-        }, { ttl: 64 });
-      };
       const vege = () => {
         const n = idok.length;
         let sor = `    sent=${db} received=${n} packet-loss=${Math.round(((db - n) / db) * 100)}%`;
@@ -241,6 +262,21 @@ export function pingFolyamat(sw, cel, db) {
         }
         kiir(sor);
         kesz();
+      };
+      const egy = () => {
+        if (i >= db || !h) return vege();
+        const seq = i++;
+        routerPing(h, r, cel, (e) => {
+          if (e.fajta === 'valasz') {
+            idok.push(Math.round(e.keses || 0));
+            kiir(pingSor(seq, cel, { ...e, ttl: e.ttl || 64 }));
+          } else if (e.fajta === 'elerhetetlen') {
+            kiir(`${String(seq).padStart(5)} ${cel.padEnd(40)}${' '.repeat(20)}no route to host`);
+          } else if (e.fajta === 'ido-lejart') {
+            kiir(`${String(seq).padStart(5)} ${(e.kitol || cel).padEnd(40)}${' '.repeat(20)}TTL exceeded`);
+          } else kiir(pingSor(seq, cel, e));
+          h.ora.utemez(e.fajta === 'valasz' ? 1000 : 1, egy);
+        }, { varakozas: 1000, forras });
       };
       egy();
     },

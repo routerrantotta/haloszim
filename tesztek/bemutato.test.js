@@ -81,7 +81,7 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
     } else {
       // PC-űrlap: az IP-címek a lépés feltételeiből
       const kesz = Array.isArray(l.kesz) ? l.kesz : [l.kesz];
-      for (const c of kesz) if (c.tipus === 'pc-ip') ipBeallit(f.eszkoz(c.eszkoz), { ip: c.ip, maszk: c.maszk });
+      for (const c of kesz) if (c.tipus === 'pc-ip') ipBeallit(f.eszkoz(c.eszkoz), { ip: c.ip, maszk: c.maszk, atjaro: c.atjaro });
       f.lep(5000);
     }
     v.frissit();
@@ -93,7 +93,7 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
   return lepesSzam;
 }
 
-for (const azon of ['vlan-1', 'vtp-1', 'rip-1', 'ospf-1', 'ospf-2', 'mgmt-1', 'eigrp-1']) {
+for (const azon of ['vlan-1', 'vtp-1', 'rip-1', 'ospf-1', 'ospf-2', 'mgmt-1', 'eigrp-1', 'bgp-1', 'svi-1', 'routed-1']) {
   test(`${azon}: a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag) > 10);
   });
@@ -101,6 +101,18 @@ for (const azon of ['vlan-1', 'vtp-1', 'rip-1', 'ospf-1', 'ospf-2', 'mgmt-1', 'e
 
 test('vlan-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('vlan-1', mag, 'mikrotik') > 10);
+});
+
+test('svi-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
+  for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('svi-1', mag, 'mikrotik') > 10);
+});
+
+test('routed-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
+  for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('routed-1', mag, 'mikrotik') > 10);
+});
+
+test('bgp-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
+  for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('bgp-1', mag, 'mikrotik') > 10);
 });
 
 test('előreszaladás: ha a tanuló már túl van a lépéseken, a bemutató átugorja őket', () => {

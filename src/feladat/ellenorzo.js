@@ -18,7 +18,7 @@ import { uzemmod } from '../mag/kapcsolas.js';
 import { egyPing, szorasProba } from '../mag/vegpont.js';
 import { routerPing } from '../mag/router.js';
 import { bejegyzes } from '../mag/utvonal.js';
-import { ipSzam, ipSzoveg, osztalyos } from '../mag/ip.js';
+import { ipSzam, ipSzoveg, osztalyos, maszkSzoveg } from '../mag/ip.js';
 import { ipv6Szoveg, ipv6Elemez as ipv6ElemezSzoveg } from '../mag/ipv6.js';
 import {
   ospfBeall, ospfAllapot, ospfTerulet, passzivE, szomszedSzerep, halozatTipus as ospfHalozatTipus, koltseg as ospfKoltseg,
@@ -27,6 +27,7 @@ import {
 import {
   eigrpBeall, eigrpAllapot, eigrpPorton, eigrpSzomszedok, eigrpBejegyzes, passzivE as eigrpPasszivE,
 } from '../mag/eigrp.js';
+import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes } from '../mag/bgp.js';
 import { portKeres } from '../modell/switch.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { esRag, nevelo } from '../magyar.js';
@@ -58,6 +59,44 @@ const ALLAPOT_CELOK = {
   'hid-port': (f, c) => MT_CELOK['hid-port'](f, c),
   'hid-vlan': (f, c) => MT_CELOK['hid-vlan'](f, c),
   'vlan-szures': (f, c) => MT_CELOK['vlan-szures'](f, c),
+
+  /** Az L3 switch routol-e („ip routing”; MikroTiken mindig). { eszkoz } */
+  'ip-routing'(f, c) {
+    const sw = f.eszkoz(c.eszkoz);
+    if (sw.gyarto === 'mikrotik') return MT_CELOK['ip-routing'](f, c);
+    return sw.ipRouting
+      ? { ok: true, megjegyzes: `${c.eszkoz}-en be van kapcsolva az ip routing.` }
+      : { ok: false, megjegyzes: `${c.eszkoz} még nem routol: hiányzik az „ip routing” (a switch alapból csak kapcsol).` };
+  },
+
+  /** SVI: { eszkoz, vlan, ip, hossz } – az interface vlan N megvan, a címe jó, nincs leállítva, és „up/up”. */
+  svi(f, c) {
+    const sw = f.eszkoz(c.eszkoz);
+    if (sw.gyarto === 'mikrotik') return MT_CELOK.svi(f, c);
+    const v = (sw.sviK || []).find((x) => x.vlan === c.vlan);
+    if (!v) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs „interface vlan ${c.vlan}” (SVI).` };
+    const hibak = [];
+    if (v.ip !== c.ip) hibak.push(v.ip ? `a cím most ${v.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
+    else if (v.maszk !== maszkSzoveg(c.hossz)) hibak.push(`a maszk most ${v.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
+    if (v.leallitva) hibak.push('az SVI le van kapcsolva (no shutdown kell)');
+    else if (!v.fent) hibak.push(`az SVI down: ${aVlan(c.vlan)} VLAN-nak léteznie kell, és legalább egy működő portnak kell lennie benne`);
+    if (hibak.length) return { ok: false, megjegyzes: `Vlan${c.vlan}: ${hibak.join('; ')}.` };
+    return { ok: true, megjegyzes: `Vlan${c.vlan}: ${c.ip}/${c.hossz}, up/up.` };
+  },
+
+  /** Routolt port: { eszkoz, port, ip, hossz } – „no switchport”, saját IP-cím, nincs leállítva. */
+  'routed-port'(f, c) {
+    const sw = f.eszkoz(c.eszkoz);
+    if (sw.gyarto === 'mikrotik') return MT_CELOK['routed-port'](f, c);
+    const p = portKeres(sw, c.port);
+    const hibak = [];
+    if (!p.routed) hibak.push('a port még kapcsolóport (kell a „no switchport”)');
+    if (p.ip !== c.ip) hibak.push(p.ip ? `a cím most ${p.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
+    else if (p.maszk !== maszkSzoveg(c.hossz)) hibak.push(`a maszk most ${p.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
+    if (p.leallitva) hibak.push('a port le van kapcsolva (no shutdown kell)');
+    if (hibak.length) return { ok: false, megjegyzes: `${rovid(c.port)}: ${hibak.join('; ')}.` };
+    return { ok: true, megjegyzes: `${rovid(c.port)}: routolt port, ${c.ip}/${c.hossz}.` };
+  },
 
   vlan(f, c) {
     const sw = f.eszkoz(c.eszkoz);
@@ -387,7 +426,61 @@ const ALLAPOT_CELOK = {
     if (c.port && !e.utak.some((u) => u.port === c.port)) {
       return { ok: false, megjegyzes: `${c.halozat} most erre megy: ${utak.map(rovid).join(', ')} (${rovid(c.port)} felé kellene).` };
     }
+    if (c.kovetkezo && !e.utak.some((u) => u.kovetkezo !== null && u.kovetkezo !== undefined && kovSzoveg(u.kovetkezo) === c.kovetkezo)) {
+      return { ok: false, megjegyzes: `${c.halozat} most erre megy: ${utak.map(rovid).join(', ') || '–'} (a(z) ${c.kovetkezo} felé kellene).` };
+    }
     return { ok: true, megjegyzes: `${e.kod} ${c.halozat} [${e.ad}/${e.metrika}]${utak.length ? ' – ' + utak.map(rovid).join(', ') : ''}` };
+  },
+
+  /**
+   * BGP-folyamat: { eszkoz, as, routerId, halozatok: ['X/n'] (amit ténylegesen hirdet), nincsHalozat: ['X/n']
+   * (ami NE legyen beállítva) }. Gyártófüggetlen: Ciscón a router bgp, RouterOS-ben az instance és a
+   * kapcsolatok címlistái.
+   */
+  bgp(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const cfg = bgpKonfig(r);
+    if (!cfg) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs BGP beállítva.` };
+    const a = bgpAllapot(r);
+    const hibak = [];
+    if (c.as !== undefined && cfg.as !== c.as) hibak.push(cfg.as ? `a saját AS most ${cfg.as} (${c.as} kellene)` : `nincs megadva a saját AS (${c.as} kellene)`);
+    if (c.routerId && a.rid !== c.routerId) hibak.push(`a router ID most ${a.rid || 'nincs'} (${c.routerId} kellene)`);
+    const beallitott = new Set(cfg.szomszedok.flatMap((n) => n.halozatok.map((x) => `${ipSzoveg(x.halozat)}/${x.hossz}`)));
+    if (!cfg.ros && r.bgp) for (const n of r.bgp.halozatok) beallitott.add(`${n.cim}/${n.hossz}`);
+    for (const h of c.halozatok || []) {
+      if (a.sajatok.includes(h)) continue;
+      hibak.push(beallitott.has(h) ? `a(z) ${h} be van állítva, de nincs pontosan így a routing táblában` : `nem hirdeti a(z) ${h} hálózatot`);
+    }
+    for (const h of c.nincsHalozat || []) if (beallitott.has(h)) hibak.push(`a hibás ${h} még mindig be van állítva`);
+    if (hibak.length) return { ok: false, megjegyzes: hibak.join('; ') + '.' };
+    return { ok: true, megjegyzes: `AS ${cfg.as}, router ID ${a.rid}, hirdetett saját hálózat: ${a.sajatok.join(', ') || '–'}.` };
+  },
+
+  /** Egy BGP-szomszédság: { eszkoz, cim, as?, allapot: 'Established' } */
+  'bgp-szomszed'(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    if (!bgpKonfig(r)) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs BGP beállítva.` };
+    const n = bgpSzomszedok(r).find((x) => x.cim === c.cim);
+    if (!n) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs beállítva a(z) ${c.cim} szomszéd.` };
+    if (c.as !== undefined && n.remoteAs !== null && n.remoteAs !== c.as) return { ok: false, megjegyzes: `${c.eszkoz}: a(z) ${c.cim} szomszéd AS-e most ${n.remoteAs} (${c.as} kellene).` };
+    const allapot = c.allapot || 'Established';
+    const most = n.leallitva ? 'lekapcsolva (shutdown / disabled)' : n.allapot;
+    if (n.leallitva || n.allapot !== allapot) return { ok: false, megjegyzes: `${c.eszkoz} – ${c.cim}: most ${most} (${allapot} kellene).` };
+    return { ok: true, megjegyzes: `${c.eszkoz} – ${c.cim} (AS ${n.tanultAs || n.remoteAs}): ${n.allapot}, ${n.elotag} hálózatot kapott.` };
+  },
+
+  /** A legjobb BGP-út egy hálózathoz: { eszkoz, halozat: 'X/n', asPath: '65002' | '65003 65002', kovetkezo? } */
+  'bgp-ut'(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const b = bgpBejegyzes(r, c.halozat);
+    const legjobb = b && b.utak.find((u) => u.legjobb);
+    if (!legjobb) return { ok: false, megjegyzes: `${c.eszkoz} BGP-táblájában nincs (érvényes) út ide: ${c.halozat}.` };
+    const ut = legjobb.asPath.join(' ');
+    if (c.asPath !== undefined && ut !== String(c.asPath)) {
+      return { ok: false, megjegyzes: `${c.halozat}: a legjobb út AS_PATH-ja most „${ut || 'saját'}” („${c.asPath}” kellene).` };
+    }
+    if (c.kovetkezo && legjobb.kovetkezo !== c.kovetkezo) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út most ${legjobb.kovetkezo} felé megy (${c.kovetkezo} kellene).` };
+    return { ok: true, megjegyzes: `${c.halozat}: legjobb út ${legjobb.kovetkezo}, AS_PATH ${ut || '(saját)'}; összesen ${b.utak.length} út ismert.` };
   },
 
   'pc-ip'(f, c) {
@@ -396,6 +489,7 @@ const ALLAPOT_CELOK = {
     const hibak = [];
     if (pc.ip !== c.ip) hibak.push(`IP-cím most: ${pc.ip} (${c.ip} kellene)`);
     if (pc.maszk !== c.maszk) hibak.push(`maszk most: ${pc.maszk || 'nincs'} (${c.maszk} kellene)`);
+    if (c.atjaro && pc.atjaro !== c.atjaro) hibak.push(`alapértelmezett átjáró most: ${pc.atjaro || 'nincs'} (${c.atjaro} kellene)`);
     if (hibak.length) return { ok: false, megjegyzes: hibak.join('; ') + '.' };
     return { ok: true, megjegyzes: `${pc.ip} / ${pc.maszk}` };
   },
@@ -441,7 +535,7 @@ const PROBA_CELOK = {
     const eredmenyek = [];
     // Bemelegítés: legfeljebb 3 ping, amíg az első válasz meg nem jön (útközben minden router ARP-ozhat).
     // Csak az időtúllépés lehet ARP miatti; más hibánál (pl. nincs útvonal) nincs értelme tovább próbálni.
-    let bemelegites = f.halozat.eszkozok.some((x) => x.tipus === 'router') ? 3 : 0;
+    let bemelegites = f.halozat.eszkozok.some((x) => x.tipus === 'router' || x.l3 || (x.tipus === 'switch' && x.mtUtak)) ? 3 : 0;
     let elment = bemelegites === 0;
     const kovetkezo = () => {
       egyProbaPing(f, c.honnan, ip, (e) => {

@@ -5,6 +5,7 @@
 
 import { routerPing, portForras6 } from '../../../mag/router.js';
 import { ripTorol } from '../../../mag/rip.js';
+import { l3Portok } from '../../../mag/l3.js';
 import { ipv6Normal } from '../../../mag/ipv6.js';
 import {
   showIpIntBrief, showIpv6IntBrief, showIpRoute, showIpv6Route, showIpProtocols, showIpv6Protocols,
@@ -34,6 +35,7 @@ const szurok = [
   ['static', { szo: 'static', sugo: 'Csak a statikus útvonalak' }],
   ['ospf', { szo: 'ospf', sugo: 'Csak az OSPF-ből tanult útvonalak' }],
   ['eigrp', { szo: 'eigrp', sugo: 'Csak az EIGRP-ből tanult útvonalak' }],
+  ['bgp', { szo: 'bgp', sugo: 'Csak a BGP-ből tanult útvonalak' }],
 ];
 
 const showParancsok = [
@@ -105,7 +107,7 @@ function ping(ctx, { cim, forrasIf, forrasCim }) {
   const cel = v6 ? ipv6Normal(cim) : cim;
   let forras = null;
   if (forrasIf) {
-    const p = r.portok.find((x) => x.nev === forrasIf);
+    const p = l3Portok(r).find((x) => x.nev === forrasIf);
     forras = p && (v6 ? portForras6(p) : p.ip);
     if (!forras) {
       ctx.kiir(`% Invalid source interface - ${v6 ? 'IPv6' : 'IP'} not enabled`);
@@ -113,7 +115,7 @@ function ping(ctx, { cim, forrasIf, forrasCim }) {
     }
   } else if (forrasCim) {
     forras = forrasCim.includes(':') ? ipv6Normal(forrasCim) : forrasCim;
-    const sajat = v6 ? r.portok.some((p) => p.ipv6.some((x) => x.cim === forras)) : r.portok.some((p) => p.ip === forras);
+    const sajat = v6 ? l3Portok(r).some((p) => p.ipv6.some((x) => x.cim === forras)) : l3Portok(r).some((p) => p.ip === forras);
     if (!sajat) {
       ctx.kiir(`% Invalid source address- ${forras} is not a local address`);
       return;

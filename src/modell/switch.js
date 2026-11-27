@@ -53,6 +53,7 @@
  */
 
 import { macNevbol } from '../mag/ethernet.js';
+import { l3PortKeszit, sviLetrehoz } from '../mag/l3.js';
 
 /** Az alapértelmezett gépnév. */
 export const ALAP_HOSTNAME = 'Switch';
@@ -113,13 +114,56 @@ export function ujSwitch2960(beallitasok = {}) {
 }
 
 /**
+ * Új, gyári állapotú Catalyst 3560-24 jellegű, többrétegű (L3) switch.
+ *
+ * A 2960-as portjai és VLAN-kezelése ugyanaz (24 FastEthernet + 2 GigabitEthernet), de:
+ *   - routolhat: az „ip routing” kapcsolja be (gyárilag ki van kapcsolva);
+ *   - a portok routolt porttá tehetők („no switchport”), és ekkor IP-címet kapnak (routed port);
+ *   - interface vlan N: SVI (Switch Virtual Interface), a VLAN átjárója;
+ *   - a trunk portnál meg kell adni a becsomagolást: „switchport trunk encapsulation dot1q”.
+ * A routolás adatai (routing tábla, ARP) ugyanúgy a routermag mezői, mint a routeren (modell/router.js).
+ * @param {{hostname?: string}} [beallitasok]
+ */
+export function ujSwitch3560(beallitasok = {}) {
+  const sw = ujSwitch2960(beallitasok);
+  sw.modell = '3560-24';
+  sw.l3 = true;
+  sw.ipRouting = false;
+  /** @type {Object[]} az SVI-k (mag/l3.js ujSvi) */
+  sw.sviK = [];
+  Object.assign(sw, {
+    arpTabla: {},
+    ndTabla: {},
+    statikus: [],
+    statikus6: [],
+    ipv6Routing: false,
+    rip: null,
+    ripng: {},
+    ospf: null,
+    ospf6: null,
+    eigrp: null,
+    eigrp6: null,
+    bgp: null,
+    debug: { rip: false, ripng: false },
+  });
+  for (const p of sw.portok) {
+    p.routed = false;
+    p.encapsulation = ''; // trunk-becsomagolás: '' = auto (negotiate), 'dot1q'
+    p.mac = macNevbol(`switch:${sw.hostname}:${p.nev}`);
+    l3PortKeszit(p);
+  }
+  sviLetrehoz(sw, 1); // az interface Vlan1 gyárilag megvan (shutdown)
+  return sw;
+}
+
+/**
  * Megkeres egy portot a teljes neve alapján (pl. "FastEthernet0/1").
  * @param {SwitchAllapot} sw
  * @param {string} nev
  * @returns {Port | undefined}
  */
 export function portKeres(sw, nev) {
-  return sw.portok.find((p) => p.nev === nev);
+  return sw.portok.find((p) => p.nev === nev) || (sw.sviK && sw.sviK.find((s) => s.nev === nev));
 }
 
 /**

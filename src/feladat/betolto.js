@@ -7,15 +7,19 @@
  */
 
 import { Halozat } from '../mag/halozat.js';
-import { ujSwitch2960 } from '../modell/switch.js';
-import { ujCrs326 } from '../modell/mikrotik.js';
+import { ujSwitch2960, ujSwitch3560 } from '../modell/switch.js';
+import { ujCrs326, mtUtSzinkron } from '../modell/mikrotik.js';
+import { sviLetrehoz } from '../mag/l3.js';
 import { ujPc } from '../modell/pc.js';
 import { ipBeallit } from '../mag/vegpont.js';
 import { vtpIdozitoIndit } from '../mag/vtp.js';
-import { ujRouter4331, routerPort, loopbackLetrehoz, ujOspf, ujEigrp } from '../modell/router.js';
+import { ujRouter4331, routerPort, loopbackLetrehoz, ujOspf, ujEigrp, ujBgp } from '../modell/router.js';
+import { ujMtRouter, mtCimSzinkron } from '../modell/mikrotik-router.js';
 import { ripIndit, ripValtozott } from '../mag/rip.js';
 import { ospfIndit, ospfValtozott } from '../mag/ospf.js';
 import { eigrpIndit, eigrpValtozott } from '../mag/eigrp.js';
+import { bgpIndit, bgpValtozott } from '../mag/bgp.js';
+import { ipSzam, ipSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6PrefixElemez, ipv6Normal } from '../mag/ipv6.js';
 
 /** A betöltött feladatok listája (a feladatfájlok töltik fel). */
@@ -74,8 +78,10 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     // A gyártó az eszköznél vagy az egész feladatra adható meg (gyarto: 'mikrotik'); alapból Cisco.
     const gyarto = e.gyarto || feladat.gyarto || 'cisco';
     if (e.tipus === 'switch' && gyarto === 'mikrotik') eszkoz = ujCrs326({ hostname: e.nev });
+    else if (e.tipus === 'switch' && e.modell === '3560') eszkoz = ujSwitch3560({ hostname: e.nev });
     else if (e.tipus === 'switch') eszkoz = ujSwitch2960({ hostname: e.nev });
     else if (e.tipus === 'pc') eszkoz = ujPc({ nev: e.nev });
+    else if (e.tipus === 'router' && gyarto === 'mikrotik') eszkoz = ujMtRouter({ hostname: e.nev });
     else if (e.tipus === 'router') eszkoz = ujRouter4331({ hostname: e.nev });
     else throw new Error(`Ismeretlen eszköztípus: ${e.tipus}`);
     halozat.hozzaad(eszkoz);
@@ -92,13 +98,16 @@ export function feladatBetolt(feladat, beallitasok = {}) {
       ipBeallit(eszkoz, beall);
       continue;
     }
+    if (eszkoz.tipus === 'router' && eszkoz.gyarto === 'mikrotik') {
+      mtRouterBeallit(eszkoz, beall);
+      continue;
+    }
     if (eszkoz.tipus === 'router') {
       routerBeallit(eszkoz, beall);
       continue;
     }
     if (eszkoz.gyarto === 'mikrotik') {
-      // MikroTik: a gyári (defconf) állapotból indul; itt csak a gépnév adható meg.
-      if (beall.hostname) eszkoz.hostname = beall.hostname;
+      mtSwitchBeallit(eszkoz, beall);
       continue;
     }
     if (beall.hostname) eszkoz.hostname = beall.hostname;
@@ -111,6 +120,7 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     for (const [szam, vnev] of Object.entries(beall.vlanok || {})) {
       eszkoz.vlanok[szam] = { nev: vnev, gyari: false, tamogatott: true };
     }
+    switchPortBeallit(eszkoz, beall);
   }
   // Kábelek: [eszköz, port, eszköz, port] vagy a végén { soros: true } (lassú soros vonal).
   for (const [a, pa, b, pb, opciok] of feladat.topologia.kabelek || []) {
@@ -120,11 +130,13 @@ export function feladatBetolt(feladat, beallitasok = {}) {
   ripIndit(halozat);
   ospfIndit(halozat);
   eigrpIndit(halozat);
+  bgpIndit(halozat);
   for (const e of halozat.eszkozok) {
     if (e.tipus !== 'router') continue;
     ripValtozott(e, { keres: true });
     ospfValtozott(e);
     eigrpValtozott(e);
+    bgpValtozott(e);
   }
   return {
     feladat,
@@ -186,4 +198,109 @@ function routerBeallit(r, b) {
   if (b.ospf6) r.ospf6 = { ...ujOspf(b.ospf6.folyamat || 1), ...b.ospf6 };
   if (b.eigrp) r.eigrp = { ...ujEigrp(b.eigrp.as || 1, 4), ...b.eigrp };
   if (b.eigrp6) r.eigrp6 = { ...ujEigrp(b.eigrp6.as || 1, 6), ...b.eigrp6 };
+  if (b.bgp) {
+    r.bgp = {
+      ...ujBgp(b.bgp.as),
+      ...b.bgp,
+      szomszedok: (b.bgp.szomszedok || []).map((n) => ({ leallitva: false, leiras: '', ...n })),
+      halozatok: (b.bgp.halozatok || []).map((n) => ({ cim: ipSzoveg(halozatSzam(ipSzam(n.cim), n.hossz)), hossz: n.hossz })),
+    };
+  }
+}
+
+/**
+ * Egy Cisco switch kiinduló portjai és (L3 switchen) SVI-jai, útvonalai:
+ *   portok: { 'FastEthernet0/1': { mod: 'access', accessVlan: 10, encapsulation: 'dot1q', be: false, routed: true, ip, maszk } }
+ *   ipRouting: true            – az „ip routing” be van kapcsolva (L3 switch)
+ *   svik: { 10: { ip, maszk, be: true } }  – az SVI-k (interface vlan N); a be: false = shutdown
+ *   statikus: [{ halozat, maszk, kovetkezo }]
+ */
+function switchPortBeallit(sw, b) {
+  for (const [pnev, pb] of Object.entries(b.portok || {})) {
+    const p = sw.portok.find((x) => x.nev === pnev);
+    if (!p) throw new Error(`Nincs ilyen port: ${sw.hostname} ${pnev}`);
+    if (pb.mod) p.mod = pb.mod;
+    if (pb.accessVlan) p.accessVlan = pb.accessVlan;
+    if (pb.encapsulation) p.encapsulation = pb.encapsulation;
+    if (pb.be === false) p.leallitva = true;
+    if (pb.routed) {
+      p.routed = true;
+      p.ip = pb.ip || '';
+      p.maszk = pb.maszk || '';
+    }
+  }
+  if (!sw.l3) return;
+  if (b.ipRouting) sw.ipRouting = true;
+  for (const [vlan, sb] of Object.entries(b.svik || {})) {
+    const s = sviLetrehoz(sw, Number(vlan));
+    s.ip = sb.ip || '';
+    s.maszk = sb.maszk || '';
+    s.leallitva = sb.be === false;
+  }
+  for (const r of b.statikus || []) sw.statikus.push({ ...r });
+}
+
+/**
+ * Egy MikroTik switch kiinduló beállítása: a gyári (defconf) állapotból indul, és ebből adható meg:
+ *   hostname
+ *   ipCimek: [{ cim: '192.168.10.1/24', interfesz: 'bridge' }]  – ha meg van adva, a gyári 192.168.88.1/24 helyére kerül
+ *   mtUtak: [{ dst: '192.168.20.0/24', gateway: '10.0.0.2' }]    – statikus útvonalak (/ip route)
+ *   letiltva: ['ether5']                                         – letiltott portok
+ */
+function mtSwitchBeallit(sw, b) {
+  if (b.hostname) sw.hostname = b.hostname;
+  if (b.ipCimek) {
+    sw.ipCimek = b.ipCimek.map((c) => {
+      const { cim, hossz } = cimHossz(c.cim);
+      return { cim, hossz, interfesz: c.interfesz, komment: c.komment || '', letiltva: false };
+    });
+  }
+  for (const u of b.mtUtak || []) sw.mtUtak.push({ dst: u.dst, gateway: u.gateway, komment: u.komment || '', letiltva: false });
+  mtUtSzinkron(sw);
+  for (const n of b.letiltva || []) {
+    const p = sw.portok.find((x) => x.nev === n);
+    if (p) p.leallitva = true;
+  }
+}
+
+/** „192.168.1.1/24” → { cim, hossz } */
+function cimHossz(szoveg) {
+  const [c, h] = String(szoveg).split('/');
+  return { cim: c, hossz: h === undefined ? 32 : Number(h) };
+}
+
+/**
+ * Egy MikroTik router kiinduló beállítása (RouterOS-alakban):
+ *   {
+ *     hostname,
+ *     ipCimek: [{ cim: '10.0.12.1/30', interfesz: 'ether2', komment }],
+ *     cimListak: [{ lista: 'bgp-networks', cim: '192.168.1.0/24' }],
+ *     bgpPeldanyok: [{ nev: 'bgp1', as: 65001, routerId: '1.1.1.1' }],
+ *     bgpKapcsolatok: [{ nev: 'toR2', peldany: 'bgp1', remoteCim, remoteAs, szerep: 'ebgp', halozatLista }],
+ *     letiltva: ['ether5'] – letiltott portok
+ *   }
+ */
+function mtRouterBeallit(r, b) {
+  if (b.hostname) r.hostname = b.hostname;
+  for (const c of b.ipCimek || []) {
+    const { cim, hossz } = cimHossz(c.cim);
+    r.ipCimek.push({ cim, hossz, interfesz: c.interfesz, komment: c.komment || '', letiltva: false });
+  }
+  for (const c of b.cimListak || []) {
+    const { cim, hossz } = cimHossz(c.cim);
+    // A RouterOS a címlistában a hálózat címét tárolja (192.168.30.0/16 → 192.168.0.0/16).
+    r.cimListak.push({ lista: c.lista, cim: ipSzoveg(halozatSzam(ipSzam(cim), hossz)), hossz, komment: c.komment || '', letiltva: false, ido: 0 });
+  }
+  for (const p of b.bgpPeldanyok || []) r.bgpPeldanyok.push({ nev: p.nev, as: p.as, routerId: p.routerId || '', komment: '', letiltva: false });
+  for (const k of b.bgpKapcsolatok || []) {
+    r.bgpKapcsolatok.push({
+      nev: k.nev, peldany: k.peldany, as: k.as || null, remoteCim: k.remoteCim, remoteAs: k.remoteAs || null,
+      szerep: k.szerep || 'ebgp', halozatLista: k.halozatLista || '', komment: k.komment || '', letiltva: false,
+    });
+  }
+  for (const n of b.letiltva || []) {
+    const p = routerPort(r, n);
+    if (p) p.leallitva = true;
+  }
+  mtCimSzinkron(r);
 }

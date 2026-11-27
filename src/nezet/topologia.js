@@ -139,6 +139,7 @@ export class Topologia {
       + (this.vanRouter ? '<span data-fajta="rip" hidden><i class="hsz-potty hsz-potty--rip"></i>RIP / RIPng</span>' : '')
       + (this.vanRouter ? '<span data-fajta="ospf" hidden><i class="hsz-potty hsz-potty--ospf"></i>OSPF</span>' : '')
       + (this.vanRouter ? '<span data-fajta="eigrp" hidden><i class="hsz-potty hsz-potty--eigrp"></i>EIGRP</span>' : '')
+      + (this.vanRouter ? '<span data-fajta="bgp" hidden><i class="hsz-potty hsz-potty--bgp"></i>BGP</span>' : '')
       + (this.vanVtp ? '<span><i class="hsz-potty hsz-potty--vtp"></i>VTP-hirdetés</span>' : '')
       + (this.vanSwitch ? '<span><b class="hsz-cimke-minta">10</b>802.1Q-címke (VLAN)</span>' : '')
       + '<span><b class="hsz-x-minta">✕</b>eldobott keret</span>'
@@ -200,7 +201,7 @@ export class Topologia {
     }
     const felirat = svg('text', { x, y: y - 9, class: 'hsz-eszkoz__nev' });
     const nev = svg('tspan');
-    const tipus = svg('tspan', { class: 'hsz-eszkoz__tipus', dx: 8 }, eszkoz.gyarto === 'mikrotik' ? 'CRS326 jellegű switch' : '2960-24 jellegű switch');
+    const tipus = svg('tspan', { class: 'hsz-eszkoz__tipus', dx: 8 }, eszkoz.gyarto === 'mikrotik' ? 'CRS326 jellegű switch' : eszkoz.l3 ? '3560-24 L3 switch' : '2960-24 jellegű switch');
     felirat.append(nev, tipus);
     kulso.append(g, felirat);
     this.eszkozReteg.append(kulso);
@@ -230,7 +231,8 @@ export class Topologia {
 
   /** @private – egy router kirajzolása (saját rajz: henger, rajta négy nyíl) */
   routerRajz({ eszkoz, x, y, felirat: hely }) {
-    const g = svg('g', { class: 'hsz-eszkoz hsz-eszkoz--router', transform: `translate(${x} ${y})` });
+    const mt = eszkoz.gyarto === 'mikrotik';
+    const g = svg('g', { class: `hsz-eszkoz hsz-eszkoz--router${mt ? ' hsz-router--mt' : ''}`, transform: `translate(${x} ${y})` });
     this.kattinthato(g, eszkoz, `Router: ${eszkoz.hostname} – kattints, és írj a parancssorába`);
     const w = RT.szel / 2;
     const fel = RT.mag / 2;
@@ -258,7 +260,7 @@ export class Topologia {
     };
     const h = HELYEK[hely] || HELYEK.lent;
     const nev = svg('text', { x: h.x, y: h.y, class: 'hsz-eszkoz__nev', 'text-anchor': h.igazit });
-    const tipus = svg('text', { x: h.x, y: h.y + h.d, class: 'hsz-eszkoz__tipus', 'text-anchor': h.igazit }, 'ISR 4331 jellegű router');
+    const tipus = svg('text', { x: h.x, y: h.y + h.d, class: 'hsz-eszkoz__tipus', 'text-anchor': h.igazit }, mt ? 'RB5009 jellegű router' : 'ISR 4331 jellegű router');
     g.append(nev, tipus);
     this.eszkozReteg.append(g);
     const portok = new Map();
@@ -402,7 +404,7 @@ export class Topologia {
     const elore = kr.k.a.eszkoz === e.honnan.eszkoz && kr.k.a.port === e.honnan.port;
     const fajta = csomagFajta(e.keret);
     // A protokoll jelmagyarázata az első csomagjánál jelenik meg (RIP-es feladatban nem kell az OSPF, és fordítva).
-    if (fajta === 'rip' || fajta === 'ospf' || fajta === 'eigrp') {
+    if (fajta === 'rip' || fajta === 'ospf' || fajta === 'eigrp' || fajta === 'bgp') {
       const jel = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta}"]`);
       if (jel && jel.hidden) jel.hidden = false;
     }
@@ -474,6 +476,7 @@ function csomagFajta(k) {
   if (a.protokoll === 'udp') return 'rip';
   if (a.protokoll === 'ospf') return 'ospf';
   if (a.protokoll === 'eigrp') return 'eigrp';
+  if (a.protokoll === 'bgp') return 'bgp';
   if (a.protokoll === 'icmpv6' && (a.icmp.tipus === 'ns' || a.icmp.tipus === 'na')) return 'arp';
   return 'icmp';
 }
@@ -523,11 +526,28 @@ function eigrpLeiras(a) {
   return `${fej}, ${e.bejegyzesek.length} hálózat: ${lista}${e.bejegyzesek.length > 5 ? ' …' : ''}`;
 }
 
+const BGP_NEV = { open: 'OPEN', keepalive: 'KEEPALIVE', update: 'UPDATE', notification: 'NOTIFICATION' };
+
+/** Egy BGP-üzenet leírása. */
+function bgpLeiras(a) {
+  const b = a.bgp;
+  const fej = `BGP ${BGP_NEV[b.tipus] || b.tipus} (AS ${b.as}, router ID ${b.rid}): ${a.forrasIp} → ${a.celIp}`;
+  if (b.tipus === 'open') return `${fej}, Hold ${b.hold} mp${b.valasz ? ' – válasz a kapcsolódásra' : ' – kapcsolódás'}`;
+  if (b.tipus === 'notification') return `${fej}, hiba ${b.kod}${b.szoveg ? ` (${b.szoveg})` : ''} – a kapcsolat bomlik`;
+  if (b.tipus === 'update') {
+    const uj = (b.uj || []).slice(0, 4).map((u) => `${ipSzoveg(u.halozat)}/${u.hossz} (AS_PATH ${u.asPath.join(' ')}, NEXT_HOP ${u.kovetkezo})`);
+    const vissza = (b.visszavont || []).map((v) => `${ipSzoveg(v.halozat)}/${v.hossz}`);
+    return `${fej}${uj.length ? `, új: ${uj.join(', ')}${b.uj.length > 4 ? ' …' : ''}` : ''}${vissza.length ? `, visszavonva: ${vissza.join(', ')}` : ''}`;
+  }
+  return `${fej} – „élek még”`;
+}
+
 /** A csomag rövid leírása (a pötty buboréka). */
 function csomagLeiras(k) {
   const a = k.adat || {};
   if (a.protokoll === 'ospf') return ospfLeiras(a);
   if (a.protokoll === 'eigrp') return eigrpLeiras(a);
+  if (a.protokoll === 'bgp') return bgpLeiras(a);
   if (k.tipus === 'ipv4' && a.protokoll === 'udp') {
     const r = a.udp.adat;
     if (r.parancs === 'keres') return `RIP-kérés: ${a.forrasIp} → ${a.celIp} (küldjétek el a táblátokat!)`;

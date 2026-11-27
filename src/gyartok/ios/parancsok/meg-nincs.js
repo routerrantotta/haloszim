@@ -53,7 +53,7 @@ export const routerMegNincsParancsok = megNincsBol({
     'debug ip icmp', 'debug ip ospf events', 'debug ip ospf packet', 'clear arp-cache', 'clear ip ospf counters'],
   konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'enable', 'line', 'logging', 'ntp', 'service',
     'snmp-server', 'username', 'ip dhcp', 'ip domain-name', 'ip nat', 'ip ssh', 'ip access-list', 'ip name-server',
-    'router bgp', 'ipv6 dhcp', 'ipv6 access-list'],
+    'ipv6 dhcp', 'ipv6 access-list'],
   'konfig-if': ['cdp', 'duplex', 'speed', 'encapsulation', 'ip nat', 'ip helper-address',
     'ip access-group', 'ip summary-address', 'ipv6 nd', 'ip ospf retransmit-interval', 'ip ospf transmit-delay',
     'ipv6 ospf retransmit-interval', 'ipv6 ospf transmit-delay'],
@@ -63,6 +63,8 @@ export const routerMegNincsParancsok = megNincsBol({
   'konfig-ospf6': ['area', 'distance', 'log-adjacency-changes', 'redistribute', 'summary-prefix', 'timers'],
   'konfig-eigrp': ['distance', 'distribute-list', 'eigrp stub', 'eigrp log-neighbor-changes', 'maximum-paths',
     'metric', 'neighbor', 'offset-list', 'redistribute', 'variance', 'traffic-share'],
+  'konfig-bgp': ['address-family', 'aggregate-address', 'auto-summary', 'bgp bestpath', 'bgp default', 'default-information',
+    'distance', 'maximum-paths', 'redistribute', 'synchronization', 'timers'],
   'konfig-eigrp6': ['distance', 'distribute-list', 'eigrp stub', 'eigrp log-neighbor-changes', 'maximum-paths',
     'metric', 'neighbor', 'redistribute', 'variance'],
 });

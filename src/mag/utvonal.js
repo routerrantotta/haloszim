@@ -10,8 +10,10 @@
  *       útvonal alkódja E2 (O*E2 0.0.0.0/0, IPv6-ban OE2 ::/0)
  *   D – EIGRP-ből tanult útvonal (mag/eigrp.js topológiatáblájából); az auto-summary miatt
  *       keletkező saját összevont útvonal a Null0 interfészre megy (a csomagokat eldobja)
+ *   B – BGP-ből tanult útvonal (mag/bgp.js legjobb útjai); a következő ugrás a szomszéd címe,
+ *       a kimenő portot rekurzív kereséssel találja meg a router
  * Ugyanarra a hálózatra a kisebb adminisztratív távolságú (AD) forrás nyer:
- * kapcsolt 0, statikus 1, EIGRP 90, OSPF 110, RIP 120.
+ * kapcsolt 0, statikus 1, eBGP 20, EIGRP 90, OSPF 110, RIP 120, iBGP 200.
  *
  * Továbbításkor a leghosszabb egyező előtag dönt; egyenlő költségű utaknál (ECMP) a router
  * csomagonként felváltva használja őket (a szimulátor egyszerűsítése – lásd a feladat magyarázatát).
@@ -24,9 +26,11 @@ import {
 import { ripUtvonalak } from './rip.js';
 import { ospfUtvonalak } from './ospf.js';
 import { eigrpUtvonalak } from './eigrp.js';
+import { bgpUtvonalak } from './bgp.js';
+import { l3Portok } from './l3.js';
 
 /** Adminisztratív távolságok. */
-export const AD = { C: 0, L: 0, S: 1, D: 90, O: 110, R: 120 };
+export const AD = { C: 0, L: 0, S: 1, B: 20, D: 90, O: 110, R: 120 };
 
 /** A „semmibe vezető” interfész neve: ide küldött csomagokat a router eldobja. */
 export const NULL0 = 'Null0';
@@ -75,7 +79,7 @@ export function portIpv6Cimek(p) {
 /** Közvetlenül kapcsolt és helyi útvonalak. */
 function kapcsolt4(r) {
   const t = [];
-  for (const p of r.portok) {
+  for (const p of l3Portok(r)) {
     if (!p.ip || !portFent(p)) continue;
     const ip = ipSzam(p.ip);
     const hossz = prefixHossz(p.maszk);
@@ -87,7 +91,7 @@ function kapcsolt4(r) {
 
 /** Melyik működő, kapcsolt hálózatban van a cím (a port neve), vagy null. */
 export function kapcsoltPort4(r, ip) {
-  for (const p of r.portok) {
+  for (const p of l3Portok(r)) {
     if (!p.ip || !portFent(p)) continue;
     const h = prefixHossz(p.maszk);
     if (halozatSzam(ipSzam(p.ip), h) === halozatSzam(ip, h)) return p.nev;
@@ -103,7 +107,7 @@ function statikus4(r, alap) {
     const hossz = prefixHossz(s.maszk);
     let ut = null;
     if (s.interfesz) {
-      const p = r.portok.find((x) => x.nev === s.interfesz);
+      const p = l3Portok(r).find((x) => x.nev === s.interfesz);
       if (p && portFent(p)) ut = { kovetkezo: s.kovetkezo ? ipSzam(s.kovetkezo) : null, port: p.nev };
     } else {
       // Rekurzív keresés: a következő ugrás elérhető-e (statikus útvonalak nélkül).
@@ -134,7 +138,7 @@ function legjobb4(tabla, ip) {
  * A teljes IPv4 routing tábla (rendezve: cím, majd előtaghossz szerint).
  * @returns {Utvonal4[]}
  */
-export function tabla4(r, { ospfNelkul = false } = {}) {
+export function tabla4(r, { ospfNelkul = false, bgpNelkul = false } = {}) {
   const kapcsolt = kapcsolt4(r);
   const rip = ripUtvonalak(r, 4).map((e) => ({
     kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
@@ -145,10 +149,13 @@ export function tabla4(r, { ospfNelkul = false } = {}) {
   const eigrp = eigrpUtvonalak(r, 4).map((e) => ({
     kod: 'D', halozat: e.halozat, hossz: e.hossz, ad: AD.D, metrika: e.metrika, utak: e.utak, osszegzes: e.osszegzes,
   }));
+  const bgp = bgpNelkul ? [] : bgpUtvonalak(r).map((e) => ({
+    kod: 'B', halozat: e.halozat, hossz: e.hossz, ad: e.ad, metrika: e.metrika, utak: e.utak, belso: e.belso,
+  }));
   const statikus = statikus4(r, [...kapcsolt, ...eigrp, ...ospf, ...rip]);
   // Előtagonként a legkisebb AD nyer.
   const nyertes = new Map();
-  for (const e of [...kapcsolt, ...statikus, ...eigrp, ...ospf, ...rip]) {
+  for (const e of [...kapcsolt, ...statikus, ...bgp, ...eigrp, ...ospf, ...rip]) {
     const kulcs = `${e.halozat}/${e.hossz}/${e.kod === 'L' ? 'L' : ''}`;
     const regi = nyertes.get(kulcs);
     if (!regi || e.ad < regi.ad || (regi.lehetLe && !e.lehetLe)) nyertes.set(kulcs, e);
@@ -215,7 +222,7 @@ export function utolsoMenedek4(r) {
 
 function kapcsolt6(r) {
   const t = [];
-  for (const p of r.portok) {
+  for (const p of l3Portok(r)) {
     if (!portFent(p)) continue;
     for (const c of p.ipv6) {
       const cim = ipv6Elemez(c.cim);
@@ -243,7 +250,7 @@ function statikus6(r, alap) {
     let ut = null;
     const kov = s.kovetkezo ? ipv6Elemez(s.kovetkezo) : null;
     if (s.interfesz) {
-      const p = r.portok.find((x) => x.nev === s.interfesz);
+      const p = l3Portok(r).find((x) => x.nev === s.interfesz);
       if (p && portFent(p) && ipv6Engedelyezve(p)) ut = { kovetkezo: kov, port: p.nev };
     } else if (kov && !linkLocalE(kov)) {
       if (legjobb6(alap, kov)) ut = { kovetkezo: kov, port: null };

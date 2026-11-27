@@ -17,6 +17,7 @@
  */
 
 import { macNevbol } from '../mag/ethernet.js';
+import { maszkSzoveg } from '../mag/ip.js';
 
 /** A modell neve (a rajzon és az export fejlécében). */
 export const MODELL = 'CRS326-24G-2S+';
@@ -110,6 +111,26 @@ export function ujCrs326(b = {}) {
     ipCimek: [],
     macTabla: [],
     mac: portok[0].mac,
+    // A RouterOS routol is (a switch-chip L3-képességét a szimulátor szoftveres routolásként modellezi):
+    // a routermag mezői – ARP, statikus útvonalak – a Cisco-routeréval egyeznek (modell/router.js).
+    arpTabla: {},
+    ndTabla: {},
+    /** /ip route: { dst, gateway, komment, letiltva } (az útvonal a statikus listából számolódik, lásd mtUtSzinkron) */
+    mtUtak: [],
+    statikus: [],
+    statikus6: [],
+    ipv6Routing: false,
+    rip: null,
+    ripng: {},
+    ospf: null,
+    ospf6: null,
+    eigrp: null,
+    eigrp6: null,
+    bgp: null,
+    cimListak: [],
+    bgpPeldanyok: [],
+    bgpKapcsolatok: [],
+    debug: { rip: false, ripng: false },
   };
   if (b.gyari !== false) {
     // A gyári beállítás (defconf): minden port egy bridge-ben, a bridge-en a 192.168.88.1/24.
@@ -121,6 +142,23 @@ export function ujCrs326(b = {}) {
     sw.ipCimek.push({ cim: '192.168.88.1', hossz: 24, interfesz: 'bridge', komment: 'defconf', letiltva: false });
   }
   return sw;
+}
+
+/**
+ * A /ip route lista (mtUtak) átírása a routermag statikus útvonalaivá. Az útvonal csak akkor él, ha
+ * nincs letiltva, és a mag szerint elérhető a következő ugrás (ezt a routing tábla dönti el).
+ * A gateway lehet IP-cím (következő ugrás) vagy interfész neve.
+ */
+export function mtUtSzinkron(r) {
+  r.statikus = [];
+  for (const u of r.mtUtak || []) {
+    if (u.letiltva) continue;
+    const [halozat, hossz] = u.dst.split('/');
+    const e = { halozat, maszk: maszkSzoveg(Number(hossz)) };
+    if (/^\d+\.\d+\.\d+\.\d+$/.test(u.gateway)) e.kovetkezo = u.gateway;
+    else e.interfesz = u.gateway;
+    r.statikus.push(e);
+  }
 }
 
 /** Egy fizikai port név szerint. */
@@ -189,7 +227,7 @@ export function macSzoveg(mac) {
  */
 export function konfigMentes(sw) {
   const m = JSON.parse(JSON.stringify({
-    hostname: sw.hostname, hidak: sw.hidak, hidPortok: sw.hidPortok, hidVlanok: sw.hidVlanok, vlanIfek: sw.vlanIfek, ipCimek: sw.ipCimek,
+    hostname: sw.hostname, hidak: sw.hidak, hidPortok: sw.hidPortok, hidVlanok: sw.hidVlanok, vlanIfek: sw.vlanIfek, ipCimek: sw.ipCimek, mtUtak: sw.mtUtak,
   }));
   m.portok = sw.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
   return m;
@@ -206,6 +244,8 @@ export function konfigVisszaallit(sw, m) {
   sw.hidVlanok = m.hidVlanok;
   sw.vlanIfek = m.vlanIfek;
   sw.ipCimek = m.ipCimek;
+  sw.mtUtak = m.mtUtak || [];
+  mtUtSzinkron(sw);
   const valtozott = [];
   for (const mp of m.portok) {
     const p = mtPort(sw, mp.nev);

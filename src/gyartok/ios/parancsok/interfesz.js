@@ -7,7 +7,7 @@ import { portKeres } from '../../../modell/switch.js';
 import { portValtozott } from '../../../mag/halozat.js';
 
 const INTERFACE_SZO = { szo: 'interface', sugo: 'Interfész (port) kiválasztása a beállításhoz' };
-const IF_MODOK = ['konfig-if', 'konfig-if-tartomany'];
+const IF_MODOK = ['konfig-if', 'konfig-if-tartomany', 'konfig-if-l3', 'konfig-if-svi'];
 
 /** Az interface parancs (a router saját változatot használ, mert ott Loopback is létrehozható). */
 export const interfeszValaszto = {
@@ -40,6 +40,7 @@ export const interfeszKozos = [
         if (!p.leallitva) {
           p.leallitva = true;
           ctx.naplo(`%LINK-5-CHANGED: Interface ${p.nev}, changed state to administratively down`);
+          if (p.virtualis) ctx.naplo(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${p.nev}, changed state to down`);
           portValtozott(ctx.eszkoz, p);
         }
       }
@@ -56,6 +57,11 @@ export const interfeszKozos = [
         if (!p.leallitva) continue;
         p.leallitva = false;
         portValtozott(ctx.eszkoz, p);
+        // Az SVI-nek nincs kábele: ha a VLAN-ban van működő port, azonnal feljön.
+        if (p.virtualis && p.fent) {
+          ctx.naplo(`%LINK-3-UPDOWN: Interface ${p.nev}, changed state to up`);
+          ctx.naplo(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${p.nev}, changed state to up`);
+        }
       }
     },
   },

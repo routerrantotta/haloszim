@@ -193,8 +193,12 @@ export class PcMunkamenet {
     }
     const nincsUt = eredmenyek.find((e) => e.fajta === 'halozat-elerhetetlen');
     if (nincsUt) {
+      // A tipp a router gyártójának parancsát mondja (RouterOS: /ip route print).
+      const h = this.halozat;
+      const rt = h && h.eszkozok.find((e) => e.tipus === 'router' && e.portok.some((p) => p.ip === nincsUt.kitol));
+      const parancs = rt && rt.gyarto === 'mikrotik' ? '/ip route print' : 'show ip route';
       m.push(`[Szimulátor] A „Destination net unreachable” a(z) ${nincsUt.kitol} routertől jött: nincs útvonala a célhálózat felé`
-        + ' (nézd meg a routing tábláját: show ip route).');
+        + ` (nézd meg a routing tábláját: ${parancs}).`);
     }
     const elso = eredmenyek.findIndex((e) => e.fajta !== 'idotullepes');
     const elsoElveszett = elso > 0 && eredmenyek.slice(elso).every((e) => e.fajta === 'valasz');

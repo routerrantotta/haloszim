@@ -49,7 +49,7 @@ export function showVlanBrief(sw) {
     const vlan = sw.vlanok[szam];
     const allapot = vlan.tamogatott === false ? 'act/unsup' : 'active';
     // A trunkként működő portok itt nem jelennek meg (csak az access portok).
-    const portok = sw.portok.filter((p) => p.accessVlan === szam && uzemmod(sw, p) !== 'trunk').map((p) => p.rovid);
+    const portok = sw.portok.filter((p) => !p.routed && p.accessVlan === szam && uzemmod(sw, p) !== 'trunk').map((p) => p.rovid);
     const elso = `${String(szam).padEnd(4)} ${vlan.nev.padEnd(32)} ${allapot.padEnd(9)} `;
     const ps = portSorok(portok);
     sorok.push((elso + (ps[0] || '')).trimEnd());

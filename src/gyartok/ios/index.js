@@ -17,6 +17,8 @@ import { routerKonfigParancsok } from './parancsok/router.js';
 import { routerExecParancsok } from './parancsok/router-exec.js';
 import { ospfParancsok } from './parancsok/ospf.js';
 import { eigrpParancsok } from './parancsok/eigrp.js';
+import { bgpParancsok } from './parancsok/bgp.js';
+import { l3SwitchParancsok, l3MegNincsParancsok } from './parancsok/l3switch.js';
 import { portTipusok } from '../../modell/switch.js';
 import { routerPortTipusok } from '../../modell/router.js';
 
@@ -26,6 +28,7 @@ const TIPUS_LEIRASOK = {
   GigabitEthernet: 'GigabitEthernet (1 Gbit/s) port',
   Serial: 'Soros (WAN) port',
   Loopback: 'Loopback (virtuális, mindig működő) interfész',
+  Vlan: 'VLAN-interfész (SVI): a VLAN átjárója az L3 switchen',
 };
 
 export const ios = {
@@ -61,17 +64,36 @@ export const ios = {
 
 /**
  * A router (ISR 4331 jellegű) parancssora: ugyanaz a „személyiség”, más parancskészlettel
- * (nincs VLAN, switchport, VTP; van IP-cím, routing, RIP, OSPF, EIGRP, ping, traceroute, debug).
+ * (nincs VLAN, switchport, VTP; van IP-cím, routing, RIP, OSPF, EIGRP, BGP, ping, traceroute, debug).
  */
 export const iosRouter = {
   ...ios,
-  parancsok: [...alapParancsok, ...interfeszKozos, ...routerKonfigParancsok, ...routerExecParancsok, ...ospfParancsok, ...eigrpParancsok, ...routerMegNincsParancsok],
+  parancsok: [...alapParancsok, ...interfeszKozos, ...routerKonfigParancsok, ...routerExecParancsok, ...ospfParancsok, ...eigrpParancsok, ...bgpParancsok, ...routerMegNincsParancsok],
   kornyezet(eszkoz) {
     return { portTipusok: routerPortTipusok(eszkoz), tipusLeirasok: TIPUS_LEIRASOK };
   },
 };
 
+/**
+ * A többrétegű (L3) switch (Catalyst 3560 jellegű) parancssora: a 2960-as parancsai, kiegészítve az
+ * SVI-kkel, a routolt portokkal, az „ip routing”-gal, a statikus útvonalakkal és a routeres show/ping-parancsokkal.
+ */
+export const iosL3Switch = {
+  ...ios,
+  parancsok: [
+    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...showParancsok, ...vtpParancsok],
+    ...l3SwitchParancsok,
+    ...l3MegNincsParancsok,
+  ],
+  kornyezet(eszkoz) {
+    const tipusok = { ...portTipusok(eszkoz), Vlan: Array.from({ length: 4094 }, (_, i) => String(i + 1)) };
+    return { portTipusok: tipusok, tipusLeirasok: TIPUS_LEIRASOK };
+  },
+};
+
 /** Az eszköz típusához illő személyiség. */
 export function szemelyiseg(eszkoz) {
-  return eszkoz && eszkoz.tipus === 'router' ? iosRouter : ios;
+  if (eszkoz && eszkoz.tipus === 'router') return iosRouter;
+  if (eszkoz && eszkoz.l3) return iosL3Switch;
+  return ios;
 }

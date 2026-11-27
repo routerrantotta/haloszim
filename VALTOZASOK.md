@@ -2,6 +2,81 @@
 
 A legújabb van felül.
 
+## v0.13 – 2026-11-27 – Többrétegű (L3) switch: SVI-k, routolt portok, statikus útvonalak (Cisco és MikroTik)
+
+- **Új eszköz: többrétegű switch** – Cisco Catalyst 3560-24 jellegű (`modell: '3560'` a feladat eszközénél) és a
+  MikroTik CRS326, ami mostantól routol is. Közös alap: **src/mag/l3.js** (`l3Portok`, `tovabbitE`, `routoltPortE`,
+  SVI-k) – a routermag (ARP, továbbítás, ping, routing tábla) a routereken kívül a switcheken is dolgozik.
+  A Cisco L3 switchen gyárilag **nincs „ip routing”** (a switch csak kapcsol, a VLAN-ok között nem visz át forgalmat).
+- **SVI (Switch Virtual Interface) és MikroTik VLAN-interfész:** az SVI a VLAN átjárója a switch belsejében. Az
+  SVI **autostate**-tel működik: csak akkor up/up, ha a VLAN létezik, van benne működő port, és nincs leállítva.
+  MikroTiken a VLAN-interfész a bridge-en, a VLAN-táblában a bridge `tagged` taggal (enélkül nem kap forgalmat).
+- **Routolt port (routed port):** Ciscón `no switchport` után a port IP-címet kap (nincs VLAN, nincs MAC-tanulás,
+  nincs közös szórási tartomány a túloldallal); `switchport` visszaállítja kapcsolóporttá (a cím törlődik).
+  MikroTiken a bridge-ből kivett port (`/interface bridge port remove`), az IP-cím közvetlenül az `etherN`-en.
+- **Új IOS-parancsok (L3 switch):** `ip routing` / `no ip routing`, `interface vlan <N>` (új módok:
+  `konfig-if-svi`, `konfig-if-l3`), `no switchport` / `switchport`, `switchport trunk encapsulation dot1q | negotiate`
+  (a `switchport mode trunk` a 3560-on nélküle elutasítva: *Command rejected … trunk encapsulation is "Auto"*),
+  `ip address` az SVI-n és a routolt porton, `ip route` / `no ip route`, `show ip route`, `show ip interface brief`
+  (az SVI-k elöl), `show ip arp`, `show interfaces <port> switchport`, `ping`, `traceroute`; a `show running-config`
+  `ip routing`, `no switchport`, SVI és `ip route` sorokkal; `show interfaces status`: `routed`.
+- **Új RouterOS-parancsok:** `/ip route add | set | remove | enable | disable | print | export` – **írható** lett
+  (switchen és routeren is), a statikus sorok külön számozódnak (a dinamikusak szám nélkül), flag: `As` (aktív,
+  statikus), `X` (letiltva); a gateway lehet IP-cím vagy interfész; `/ip address add … interface=etherN` a switchen is.
+- **Két új feladat, mindkettő Cisco és MikroTik változattal:**
+  - **VLAN-ok közötti routing SVI-vel (többrétegű switch)** (VLAN témakör, közepes, `svi-1`): három VLAN, három gép,
+    egy L3 switch. Cisco: VLAN-ok, access portok, SVI-k, `ip routing`; a bemutató megmutatja, hogy az `ip routing`
+    nélkül a ping nem megy át. MikroTik: VLAN-tábla `tagged=bridge`-dzsel, PVID-ek, VLAN-interfészek, `vlan-filtering`.
+  - **Routolt port két többrétegű switch között (statikus útvonalakkal)** (új témakör: **Statikus routing**, közepes,
+    `routed-1`): két L3 switch, a köztük lévő port routolt port (10.0.0.0/30), statikus útvonalak mindkét irányban,
+    ellenpróba: a szórás nem jut át. A LAN-ok készen vannak (kiindulo: VLAN, access port, SVI / bridge-cím).
+- **Új céltípusok az ellenőrzőben:** `svi`, `routed-port`, `ip-routing` (Cisco és MikroTik); a `pc-ip` új, opcionális
+  mezője: `atjaro`. Az ellenőrzés hibaüzenete megmondja az okot (pl. „az SVI down: a VLAN-nak léteznie kell …”,
+  „a port még a bridge tagja”).
+- A betöltő (`kiindulo`) új mezői switchre: `portok` (mod, accessVlan, encapsulation, be, routed, ip, maszk),
+  `svik`, `ipRouting`, `statikus` (Cisco L3), `ipCimek`, `mtUtak`, `letiltva` (MikroTik switch).
+- Értelmező-javítás: a „még nincs meg” jelölésű parancs után paraméteres folytatás is lehet (pl.
+  `show interfaces <port> switchport`). A router első csomagja (ARP ismeretlen) Ciscón továbbra is elvész, MikroTiken
+  legfeljebb 3 csomag várakozik az ARP-ra. A topológia a 3560-at „L3 switch”-ként írja ki.
+- 240 teszt (új: l3switch.test.js, 15 teszt – hibás esetekkel: `ip routing` nélkül, down SVI, rossz oldali routolt
+  port, törölt útvonal, bridge-ben maradt port, letiltott útvonal; a bemutató mindkét feladatban mindkét gyártóval,
+  4 adatváltozattal végigjátszva). Böngészőben (file://) az svi-1 mindkét gyártóval végiggépelve: minden cél zöld,
+  konzolhiba nincs, TTL=127 a routolt úton.
+
+## v0.12 – 2026-11-27 – BGP (eBGP, három AS) Cisco és MikroTik routerekkel
+
+- **Új protokoll: BGP-4** (src/mag/bgp.js), IPv4-re, gyártófüggetlenül: kézzel megadott szomszédok, a kapcsolat
+  állapotai (Idle → Active → OpenConfirm → Established), OPEN / KEEPALIVE / UPDATE / NOTIFICATION üzenetek (a rajzon
+  narancssárga pöttyök, a buborék megmutatja a tartalmukat), rossz AS-szám esetén `NOTIFICATION 2/2 (peer in wrong AS)`,
+  AS_PATH (eBGP-n a router a saját AS-ét az elejére teszi, a NEXT_HOP a saját címe), hurokvédelem (a saját AS-t
+  tartalmazó hirdetést eldobja), legjobb út (saját hálózat, rövidebb AS_PATH, ORIGIN, MED, eBGP az iBGP előtt, régebbi
+  út, kisebb router ID), a legjobb utak a routing táblába kerülnek (**B**, AD 20; iBGP 200). A saját hálózat csak akkor
+  megy ki, ha **pontosan** ilyen útvonal van a routing táblában. Közvetlen eBGP-szomszédnál az interfész leesésekor
+  a kapcsolat azonnal bomlik, egyébként a Hold-időzítő (180 mp).
+- **Új eszköz: MikroTik router** (RB5009 jellegű, ether1–ether8, saját rajz, RouterOS-szerű parancssor). Új menük:
+  `/ip address`, `/ip route` (a tartalék BGP-utakkal: `DAb` / `D b`), `/ip firewall address-list`,
+  `/routing bgp instance`, `/routing bgp connection`, `/routing bgp session`, `/routing bgp advertisements`,
+  `/routing route` (az AS_PATH-tal), `/interface`, `/system identity`; `/ping` a routerről (`count=`, `src-address=`),
+  `/export`, Safe Mode. A RouterOS-parancssor menüfája mostantól eszközönként más (switch / router).
+- **Új feladat: BGP alapok (eBGP, három AS)** a Dinamikus routing csoportban, **Cisco és MikroTik változattal**
+  (gyártóváltó). Három router háromszögben (AS 65001, 65002, 65003), mindegyik mögött egy LAN. R3-at „egy kolléga
+  már beállította”, de rossz maszkkal hirdeti a LAN-ját (beépített hiba). A tanuló felépíti a szomszédságokat,
+  meghirdeti a LAN-okat, megkeresi és kijavítja a hibát, megfigyeli az AS_PATH-t és a legjobb utat (a közvetlen út nyer),
+  végül kipróbálja a hibatűrést (egy link lekapcsolásakor a forgalom a hosszabb úton megy tovább). 21 lépéses bemutató
+  gyártónként, 19 cél (két ellenpróbával), véletlen LAN-címek, magyarázat Cisco–MikroTik összevetéssel.
+- **Új IOS-parancsok:** `router bgp` (új almód), `bgp router-id`, `bgp log-neighbor-changes`, `neighbor … remote-as`,
+  `neighbor … shutdown`, `neighbor … description`, `no neighbor …`, `network … [mask …]`; `show ip bgp`,
+  `show ip bgp <hálózat> [<maszk>]`, `show ip bgp summary`, `show ip bgp neighbors [<cím> [advertised-routes | routes |
+  received-routes]]`, `show ip route bgp`, `clear ip bgp * | <cím> [soft]`, `debug ip bgp [updates]`; a `show ip protocols`
+  és a `show running-config` BGP-része.
+- **Új céltípusok az ellenőrzőben:** `bgp` (AS, router ID, a ténylegesen hirdetett saját hálózatok, a NEM kívánt
+  hálózat), `bgp-szomszed`, `bgp-ut` (a legjobb út AS_PATH-ja és NEXT_HOP-ja); az `utvonal` céltípus új mezője:
+  `kovetkezo` (a következő ugrás).
+- A PC „Destination net unreachable” tippje MikroTik-routernél a `/ip route print` parancsot ajánlja.
+- 213 teszt (új: bgp.test.js, 11 teszt; a bemutató mindkét gyártói változatban, 4 adatváltozattal végigjátszva);
+  böngészőben (file://) mindkét változat végiggépelve: mind a 19 cél zöld, konzolhiba nincs, telefonszélességen sincs
+  vízszintes görgetés.
+
 ## v0.11 – 2026-11-14 – EIGRP: metrika, successor és feasible successor, DUAL, auto-summary, EIGRP for IPv6
 
 - **Új protokoll: EIGRP** (src/mag/eigrp.js) IPv4-re (`router eigrp AS`) és IPv6-ra (`ipv6 router eigrp AS`):

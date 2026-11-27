@@ -16,6 +16,7 @@ import { portValtozott } from '../../../mag/halozat.js';
 import { vtpVlanValtozas, vtpTrunkValtozas } from '../../../mag/vtp.js';
 
 const IF_MODOK = ['konfig-if', 'konfig-if-tartomany'];
+export const SWITCHPORT_SZO = { szo: 'switchport', sugo: 'Kapcsolóport-beállítások (VLAN, üzemmód)' };
 const SWITCHPORT = { szo: 'switchport', sugo: 'Kapcsolóport-beállítások (VLAN, üzemmód)' };
 const MODE = { szo: 'mode', sugo: 'A port üzemmódja (access, trunk …)' };
 const ACCESS = { szo: 'access', sugo: 'Access mód beállításai' };
@@ -42,6 +43,11 @@ function modParancs(szavak, mod) {
     modok: IF_MODOK,
     szavak: [SWITCHPORT, MODE, ...szavak],
     vegrehajt(ctx) {
+      // A 3560-on a trunk módhoz előbb meg kell adni a becsomagolást (dot1q) – a gyári „auto” nem elég.
+      if (mod === 'trunk' && ctx.eszkoz.l3 && ctx.kontextus.portok.some((n) => portKeres(ctx.eszkoz, n).encapsulation !== 'dot1q')) {
+        ctx.kiir('Command rejected: An interface whose trunk encapsulation is "Auto" can not be configured to "trunk" mode.');
+        return;
+      }
       portokra(ctx, (p) => {
         p.mod = mod;
       });

@@ -1,4 +1,4 @@
-/* Haloszim v0.11.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.13.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -547,7 +547,7 @@
       }
       const t = tokenek[i];
       const jeloltek = kulcsszoJeloltek(cs, t.szoveg);
-      if (cs.parancs && cs.parancs.nincsMeg && jeloltek.length === 0) break;
+      if (cs.parancs && cs.parancs.nincsMeg && jeloltek.length === 0 && cs.parameterek.length === 0) break;
       if (jeloltek.length === 1) {
         cs = jeloltek[0].csomopont;
         i++;
@@ -762,9 +762,9 @@
     /** @private */
     tortenetbe(sor2) {
       const csoport = this.szemelyiseg.modok[this.mod].tortenet;
-      const lista4 = this.tortenetek[csoport] = this.tortenetek[csoport] || [];
-      if (lista4[lista4.length - 1] !== sor2) lista4.push(sor2);
-      while (lista4.length > TORTENET_MERET) lista4.shift();
+      const lista5 = this.tortenetek[csoport] = this.tortenetek[csoport] || [];
+      if (lista5[lista5.length - 1] !== sor2) lista5.push(sor2);
+      while (lista5.length > TORTENET_MERET) lista5.shift();
     }
     /**
      * A parancsoknak átadott „eszköztár”.
@@ -916,6 +916,20 @@
       tortenet: "konfig",
       sugoFejlec: "Interface configuration commands:"
     },
+    "konfig-if-l3": {
+      prompt: (h) => `${h}(config-if)#`,
+      konfig: true,
+      visszaesik: "konfig",
+      tortenet: "konfig",
+      sugoFejlec: "Interface configuration commands:"
+    },
+    "konfig-if-svi": {
+      prompt: (h) => `${h}(config-if)#`,
+      konfig: true,
+      visszaesik: "konfig",
+      tortenet: "konfig",
+      sugoFejlec: "Interface configuration commands:"
+    },
     "konfig-if-tartomany": {
       prompt: (h) => `${h}(config-if-range)#`,
       konfig: true,
@@ -960,6 +974,13 @@
     },
     "konfig-eigrp6": {
       prompt: (h) => `${h}(config-rtr)#`,
+      konfig: true,
+      visszaesik: "konfig",
+      tortenet: "konfig",
+      sugoFejlec: "Router configuration commands:"
+    },
+    "konfig-bgp": {
+      prompt: (h) => `${h}(config-router)#`,
       konfig: true,
       visszaesik: "konfig",
       tortenet: "konfig",
@@ -1052,466 +1073,11 @@
     return mac.toUpperCase().match(/../g).join("-");
   }
 
-  // src/modell/switch.js
-  var ALAP_HOSTNAME = "Switch";
-  function gyariVlanok() {
-    return {
-      1: { nev: "default", gyari: true, tamogatott: true },
-      1002: { nev: "fddi-default", gyari: true, tamogatott: false },
-      1003: { nev: "token-ring-default", gyari: true, tamogatott: false },
-      1004: { nev: "fddinet-default", gyari: true, tamogatott: false },
-      1005: { nev: "trnet-default", gyari: true, tamogatott: false }
-    };
-  }
-  var ROVID_TIPUSNEV = { FastEthernet: "Fa", GigabitEthernet: "Gi" };
-  function ujPort(tipus, szam) {
-    return {
-      nev: tipus + szam,
-      rovid: ROVID_TIPUSNEV[tipus] + szam,
-      tipus,
-      szam,
-      leallitva: false,
-      accessVlan: 1,
-      mod: "dinamikus-auto",
-      nativVlan: 1,
-      fent: false
-    };
-  }
-  function ujSwitch2960(beallitasok = {}) {
-    const portok = [];
-    for (let i = 1; i <= 24; i++) portok.push(ujPort("FastEthernet", `0/${i}`));
-    for (let i = 1; i <= 2; i++) portok.push(ujPort("GigabitEthernet", `0/${i}`));
-    return {
-      tipus: "switch",
-      modell: "2960-24",
-      hostname: beallitasok.hostname || ALAP_HOSTNAME,
-      vtpMod: "server",
-      vlanok: gyariVlanok(),
-      portok,
-      macTabla: [],
-      mac: macNevbol("switch:" + (beallitasok.hostname || ALAP_HOSTNAME)),
-      vtpTartomany: "",
-      vtpJelszo: "",
-      vtpVerzio: 1,
-      vtpRevizio: 0,
-      vtpModositva: null,
-      vtpMd5Hiba: null
-    };
-  }
-  function portKeres(sw, nev) {
-    return sw.portok.find((p) => p.nev === nev);
-  }
-  function portTipusok(sw) {
-    const eredmeny = {};
-    for (const p of sw.portok) {
-      (eredmeny[p.tipus] = eredmeny[p.tipus] || []).push(p.szam);
-    }
-    return eredmeny;
-  }
-  function alapVlanNev(szam) {
-    return "VLAN" + String(szam).padStart(4, "0");
-  }
-
-  // src/gyartok/ios/parancsok/alap.js
-  var SZO = {
-    no: { szo: "no", sugo: "Parancs visszavonása, alapérték visszaállítása" }
-  };
-  function kijelentkezes(ctx) {
-    ctx.kiir("", `${ctx.eszkoz.hostname} con0 is now available`, "", "", "", "", "", "Press RETURN to get started.", "");
-    ctx.modValt("felhasznalo");
-    ctx.kerdez("", () => {
-    });
-  }
-  function konfigBe(ctx) {
-    ctx.kiir("Enter configuration commands, one per line.  End with CNTL/Z.");
-    ctx.modValt("konfig");
-  }
-  function ervenyesGepnev(nev) {
-    return /^[A-Za-z][\x21-\x7e]*$/.test(nev);
-  }
-  var alapParancsok = [
-    // ---------- felhasználói és privilegizált mód ----------
-    {
-      modok: ["felhasznalo", "priv"],
-      szavak: [{ szo: "enable", sugo: "Belépés privilegizált (rendszergazdai) módba" }],
-      vegrehajt(ctx) {
-        if (ctx.mod === "felhasznalo") ctx.modValt("priv");
-      }
-    },
-    {
-      modok: ["priv"],
-      szavak: [{ szo: "disable", sugo: "Vissza a felhasználói módba" }],
-      vegrehajt(ctx) {
-        ctx.modValt("felhasznalo");
-      }
-    },
-    {
-      modok: ["felhasznalo", "priv"],
-      szavak: [{ szo: "exit", sugo: "Kilépés az eszközről (a munkamenet bezárása)" }],
-      vegrehajt: kijelentkezes
-    },
-    {
-      modok: ["felhasznalo", "priv"],
-      szavak: [{ szo: "logout", sugo: "Kilépés az eszközről (ugyanaz, mint az exit)" }],
-      vegrehajt: kijelentkezes
-    },
-    {
-      modok: ["priv"],
-      szavak: [
-        { szo: "configure", sugo: "Belépés konfigurációs módba" },
-        { szo: "terminal", sugo: "Beállítás innen, a parancssorból" }
-      ],
-      vegrehajt: konfigBe
-    },
-    {
-      // Csak „configure”: az eszköz megkérdezi, honnan jön a konfiguráció.
-      modok: ["priv"],
-      szavak: [{ szo: "configure", sugo: "Belépés konfigurációs módba" }],
-      vegrehajt(ctx) {
-        ctx.kerdez("Configuring from terminal, memory, or network [terminal]? ", (valasz, c) => {
-          const v = valasz.trim().toLowerCase();
-          if (v === "" || "terminal".startsWith(v)) konfigBe(c);
-          else if ("memory".startsWith(v) || "network".startsWith(v)) c.kiir("[Szimulátor] Ez a lehetőség a szimulátorban még nincs meg.");
-          else c.kiir('?Must be "terminal", "memory" or "network"');
-        });
-      }
-    },
-    // ---------- konfigurációs módok ----------
-    {
-      modok: ["konfig"],
-      szavak: [{ szo: "exit", sugo: "Kilépés a konfigurációs módból" }],
-      vegrehajt(ctx) {
-        ctx.modValt("priv");
-      }
-    },
-    {
-      modok: ALMODOK,
-      szavak: [{ szo: "exit", sugo: "Kilépés ebből az almódból (vissza a konfigurációs módba)" }],
-      vegrehajt(ctx) {
-        ctx.modValt("konfig");
-      }
-    },
-    {
-      modok: KONFIG_MODOK,
-      szavak: [{ szo: "end", sugo: "Kilépés a konfigurációból, vissza a privilegizált módba" }],
-      vegrehajt(ctx) {
-        ctx.modValt("priv");
-      }
-    },
-    {
-      modok: KONFIG_MODOK,
-      szavak: [{ szo: "do", sugo: "Privilegizált módú parancs futtatása (pl. do show vlan brief)" }, { tovabb: "priv" }]
-    },
-    {
-      modok: ["konfig"],
-      szavak: [
-        { szo: "hostname", sugo: "Az eszköz nevének beállítása" },
-        { param: "szo", kulcs: "nev", sugo: "Az eszköz új neve" }
-      ],
-      vegrehajt(ctx, { nev }) {
-        if (!ervenyesGepnev(nev)) {
-          ctx.kiir("% Hostname contains one or more illegal characters.");
-          return;
-        }
-        ctx.eszkoz.hostname = nev.slice(0, 63);
-      }
-    },
-    {
-      modok: ["konfig"],
-      szavak: [SZO.no, { szo: "hostname", sugo: "Az eszköz nevének visszaállítása az alapértékre" }],
-      vegrehajt(ctx) {
-        ctx.eszkoz.hostname = ALAP_HOSTNAME;
-      }
-    }
-  ];
-
-  // src/magyar.js
-  var EGYES = ["", "es", "es", "as", "es", "ös", "os", "es", "as", "es"];
-  var TIZES = ["", "es", "as", "as", "es", "es", "as", "es", "as", "es"];
-  function esRag(n) {
-    const x = Math.abs(Math.trunc(Number(n)));
-    let rag;
-    if (x === 0) rag = "s";
-    else if (x % 10 !== 0) rag = EGYES[x % 10];
-    else if (x % 100 !== 0) rag = TIZES[x % 100 / 10];
-    else if (x % 1e3 !== 0) rag = "as";
-    else rag = "es";
-    return `${n}-${rag}`;
-  }
-  function nevelo(n) {
-    const s = String(Math.abs(Math.trunc(Number(n))));
-    if (s === "1" || s[0] === "5") return "az";
-    if (s.length === 4 && s[0] === "1") return "az";
-    return "a";
-  }
-
-  // src/mag/vegpont.js
-  var ARP_VARAKOZAS = 3e3;
-  var PING_VARAKOZAS = 4e3;
-  var ALAP_TTL = 128;
-  var belso = /* @__PURE__ */ new WeakMap();
-  function allapot(pc) {
-    let a = belso.get(pc);
-    if (!a) belso.set(pc, a = { arpVarok: /* @__PURE__ */ new Map(), ndVarok: /* @__PURE__ */ new Map(), pingVarok: /* @__PURE__ */ new Map(), kovetkezoSorszam: 1 });
-    return a;
-  }
-  function nic(pc) {
-    return pc.portok[0];
-  }
-  function kuld(h, pc, keret2) {
-    h.kuld(pc, nic(pc), { azon: ujKeretAzon(), forrasMac: pc.mac, ...keret2 });
-  }
-  function vanIp(pc) {
-    return !!pc.ip && !!pc.maszk;
-  }
-  function vanIpv6(pc) {
-    return !!pc.ipv6;
-  }
-  function pcLinkLocal(pc) {
-    return ipv6Szoveg(eui64LinkLocal(pc.mac));
-  }
-  function kovetkezoUgras(pc, celIp) {
-    if (celIp.includes(":")) return kovetkezoUgras6(pc, celIp);
-    if (egyHalozat(pc.ip, celIp, pc.maszk)) return celIp;
-    if (pc.atjaro && egyHalozat(pc.ip, pc.atjaro, pc.maszk)) return pc.atjaro;
-    return null;
-  }
-  function kovetkezoUgras6(pc, cel) {
-    const c = ipv6Elemez(cel);
-    if (linkLocalE(c)) return cel;
-    if (pc.ipv6 && ipv6EgyHalozat(ipv6Elemez(pc.ipv6), c, pc.ipv6Hossz || 64)) return cel;
-    return pc.ipv6Atjaro || null;
-  }
-  function sajat6(pc, cim) {
-    return cim === pc.ipv6 || cim === pcLinkLocal(pc);
-  }
-  function arpFelold(h, pc, ip, cb) {
-    if (ip.includes(":")) return ndFelold(h, pc, ip, cb);
-    const b = pc.arpTabla[ip];
-    if (b) return cb(b.mac);
-    const a = allapot(pc);
-    const var_ = a.arpVarok.get(ip);
-    if (var_) {
-      var_.cbk.push(cb);
-      return;
-    }
-    const uj = { cbk: [cb], idozito: null };
-    a.arpVarok.set(ip, uj);
-    uj.idozito = h.ora.utemez(ARP_VARAKOZAS, () => {
-      a.arpVarok.delete(ip);
-      for (const f of uj.cbk) f(null);
-    });
-    kuld(h, pc, {
-      celMac: SZORAS,
-      tipus: "arp",
-      adat: { muvelet: "keres", kuldoMac: pc.mac, kuldoIp: pc.ip, celMac: "000000000000", celIp: ip }
-    });
-  }
-  function ndFelold(h, pc, cim, cb) {
-    const b = pc.ndTabla[cim];
-    if (b) return cb(b.mac);
-    const a = allapot(pc);
-    const var_ = a.ndVarok.get(cim);
-    if (var_) {
-      var_.cbk.push(cb);
-      return;
-    }
-    const uj = { cbk: [cb], idozito: null };
-    a.ndVarok.set(cim, uj);
-    uj.idozito = h.ora.utemez(ARP_VARAKOZAS, () => {
-      a.ndVarok.delete(cim);
-      for (const f of uj.cbk) f(null);
-    });
-    const sn = solicitedNode(ipv6Elemez(cim));
-    kuld(h, pc, {
-      celMac: ipv6CsoportMac(sn),
-      tipus: "ipv6",
-      adat: { forras: pcLinkLocal(pc), cel: ipv6Szoveg(sn), hop: 255, protokoll: "icmpv6", icmp: { tipus: "ns", cel: cim }, keses: 0 }
-    });
-  }
-  function arpTanul(h, pc, ip, mac) {
-    pc.arpTabla[ip] = { mac, ido: h.ora.ido };
-    const a = allapot(pc);
-    const var_ = a.arpVarok.get(ip);
-    if (var_) {
-      a.arpVarok.delete(ip);
-      h.ora.lemond(var_.idozito);
-      for (const f of var_.cbk) f(mac);
-    }
-  }
-  function ndTanul(h, pc, cim, mac) {
-    pc.ndTabla[cim] = { mac, ido: h.ora.ido };
-    const a = allapot(pc);
-    const var_ = a.ndVarok.get(cim);
-    if (var_) {
-      a.ndVarok.delete(cim);
-      h.ora.lemond(var_.idozito);
-      for (const f of var_.cbk) f(mac);
-    }
-  }
-  function ipKuld(h, pc, celIp, adat, hibaCb) {
-    const v6 = celIp.includes(":");
-    const ugras = kovetkezoUgras(pc, celIp);
-    if (!ugras) return hibaCb && hibaCb("nincs-ut");
-    arpFelold(h, pc, ugras, (mac) => {
-      if (!mac) return hibaCb && hibaCb("arp");
-      if (v6) {
-        const forras = linkLocalE(ipv6Elemez(celIp)) ? pcLinkLocal(pc) : pc.ipv6;
-        kuld(h, pc, { celMac: mac, tipus: "ipv6", adat: { forras, cel: celIp, hop: ALAP_TTL, keses: 0, ...adat } });
-      } else {
-        kuld(h, pc, { celMac: mac, tipus: "ipv4", adat: { forrasIp: pc.ip, celIp, ttl: ALAP_TTL, keses: 0, ...adat } });
-      }
-    });
-  }
-  function egyPing(h, pc, celIp, cb, { ttl = ALAP_TTL } = {}) {
-    const v6 = celIp.includes(":");
-    const cel = v6 ? ipv6Normal(celIp) : celIp;
-    if (!nic(pc).fent) return cb({ fajta: "hiba" });
-    if (v6) {
-      if (!cel) return cb({ fajta: "hiba" });
-      if (sajat6(pc, cel)) return cb({ fajta: "valasz", ttl: ALAP_TTL, keses: 0 });
-      if (!vanIpv6(pc) && !linkLocalE(ipv6Elemez(cel))) return cb({ fajta: "hiba" });
-    } else {
-      if (!vanIp(pc)) return cb({ fajta: "hiba" });
-      if (cel === pc.ip) return cb({ fajta: "valasz", ttl: ALAP_TTL, keses: 0 });
-    }
-    const a = allapot(pc);
-    const sorszam = a.kovetkezoSorszam++;
-    let kesz = false;
-    const vege = (e) => {
-      if (kesz) return;
-      kesz = true;
-      a.pingVarok.delete(sorszam);
-      cb(e);
-    };
-    const ugras = kovetkezoUgras(pc, cel);
-    if (!ugras) return vege({ fajta: "hiba" });
-    arpFelold(h, pc, ugras, (mac) => {
-      if (!mac) return vege({ fajta: "elerhetetlen" });
-      const idozito = h.ora.utemez(PING_VARAKOZAS, () => vege({ fajta: "idotullepes" }));
-      a.pingVarok.set(sorszam, (v) => {
-        h.ora.lemond(idozito);
-        vege(v);
-      });
-      if (v6) {
-        const forras = linkLocalE(ipv6Elemez(cel)) ? pcLinkLocal(pc) : pc.ipv6;
-        kuld(h, pc, {
-          celMac: mac,
-          tipus: "ipv6",
-          adat: { forras, cel, hop: ttl, protokoll: "icmpv6", icmp: { tipus: "echo-keres", sorszam }, keses: 0 }
-        });
-      } else {
-        kuld(h, pc, {
-          celMac: mac,
-          tipus: "ipv4",
-          adat: { forrasIp: pc.ip, celIp: cel, ttl, protokoll: "icmp", icmp: { tipus: "echo-keres", sorszam }, keses: 0 }
-        });
-      }
-    });
-  }
-  function szorasProba(h, pc, cb) {
-    const azon = ujKeretAzon();
-    const kik = [];
-    const leiratkozas = h.figyel((e) => {
-      if (e.tipus === "fogadva" && e.keret.azon === azon && !kik.includes(e.eszkoz)) kik.push(e.eszkoz);
-    });
-    h.kuld(pc, nic(pc), {
-      azon,
-      forrasMac: pc.mac,
-      celMac: SZORAS,
-      tipus: "arp",
-      adat: { muvelet: "keres", kuldoMac: pc.mac, kuldoIp: "0.0.0.0", celMac: "000000000000", celIp: pc.ip || "0.0.0.0" }
-    });
-    h.ora.utemez(h.kesleltetes * 12 + 50, () => {
-      leiratkozas();
-      cb(kik);
-    });
-  }
-  function pingnek(pc, icmp, kitol, ttl, keses) {
-    const a = allapot(pc);
-    if (icmp.tipus === "echo-valasz") {
-      const v2 = a.pingVarok.get(icmp.sorszam);
-      if (v2) v2({ fajta: "valasz", ttl, kitol, keses });
-      return;
-    }
-    const v = icmp.eredeti && a.pingVarok.get(icmp.eredeti.sorszam);
-    if (!v) return;
-    if (icmp.tipus === "ido-lejart") v({ fajta: "ttl-lejart", kitol, keses });
-    else if (icmp.tipus === "elerhetetlen") v({ fajta: "halozat-elerhetetlen", kitol, keses });
-  }
-  function vegpontFogad(h, pc, port2, keret2) {
-    if (keret2.vlan !== void 0) return h.eldob(pc, port2, keret2, "A PC nem ismeri a 802.1Q-címkés keretet.");
-    const csoport = keret2.celMac.startsWith("3333");
-    if (keret2.celMac !== pc.mac && keret2.celMac !== SZORAS && !csoport) return;
-    if (keret2.tipus === "ipv6") return ipv6Fogad(h, pc, port2, keret2);
-    if (csoport) return;
-    h.esemeny({ tipus: "fogadva", eszkoz: pc, port: port2, keret: keret2 });
-    if (keret2.tipus === "arp") {
-      const arp = keret2.adat;
-      if (!vanIp(pc) || arp.kuldoIp === "0.0.0.0") return;
-      if (arp.celIp !== pc.ip) return;
-      arpTanul(h, pc, arp.kuldoIp, arp.kuldoMac);
-      if (arp.muvelet === "keres") {
-        kuld(h, pc, {
-          celMac: arp.kuldoMac,
-          tipus: "arp",
-          adat: { muvelet: "valasz", kuldoMac: pc.mac, kuldoIp: pc.ip, celMac: arp.kuldoMac, celIp: arp.kuldoIp }
-        });
-      }
-      return;
-    }
-    if (keret2.tipus === "ipv4") {
-      const ip = keret2.adat;
-      if (!vanIp(pc) || ip.celIp !== pc.ip) return;
-      if (ip.protokoll === "icmp" && ip.icmp.tipus === "echo-keres") {
-        ipKuld(h, pc, ip.forrasIp, { protokoll: "icmp", icmp: { tipus: "echo-valasz", sorszam: ip.icmp.sorszam }, keses: ip.keses || 0 });
-      } else if (ip.protokoll === "icmp") {
-        pingnek(pc, ip.icmp, ip.forrasIp, ip.ttl, ip.keses || 0);
-      }
-    }
-  }
-  function ipv6Fogad(h, pc, port2, keret2) {
-    const cs = keret2.adat;
-    if (cs.protokoll === "icmpv6" && cs.icmp.tipus === "ns") {
-      if (!sajat6(pc, cs.icmp.cel)) return;
-      h.esemeny({ tipus: "fogadva", eszkoz: pc, port: port2, keret: keret2 });
-      ndTanul(h, pc, cs.forras, keret2.forrasMac);
-      kuld(h, pc, {
-        celMac: keret2.forrasMac,
-        tipus: "ipv6",
-        adat: { forras: cs.icmp.cel, cel: cs.forras, hop: 255, protokoll: "icmpv6", icmp: { tipus: "na", cel: cs.icmp.cel }, keses: 0 }
-      });
-      return;
-    }
-    if (!sajat6(pc, cs.cel)) return;
-    h.esemeny({ tipus: "fogadva", eszkoz: pc, port: port2, keret: keret2 });
-    if (cs.protokoll !== "icmpv6") return;
-    if (cs.icmp.tipus === "na") {
-      ndTanul(h, pc, cs.icmp.cel, keret2.forrasMac);
-      return;
-    }
-    if (cs.icmp.tipus === "echo-keres") {
-      ipKuld(h, pc, cs.forras, { protokoll: "icmpv6", icmp: { tipus: "echo-valasz", sorszam: cs.icmp.sorszam }, keses: cs.keses || 0 });
-      return;
-    }
-    pingnek(pc, cs.icmp, cs.forras, cs.hop, cs.keses || 0);
-  }
-  function ipBeallit(pc, { ip, maszk, atjaro, ipv6, ipv6Hossz, ipv6Atjaro }) {
-    if (ip !== void 0) pc.ip = ip;
-    if (maszk !== void 0) pc.maszk = maszk;
-    if (atjaro !== void 0) pc.atjaro = atjaro;
-    if (ipv6 !== void 0) pc.ipv6 = ipv6 ? ipv6Normal(ipv6) || "" : "";
-    if (ipv6Hossz !== void 0) pc.ipv6Hossz = ipv6Hossz;
-    if (ipv6Atjaro !== void 0) pc.ipv6Atjaro = ipv6Atjaro ? ipv6Normal(ipv6Atjaro) || "" : "";
-    pc.arpTabla = {};
-    pc.ndTabla = {};
-  }
-
   // src/modell/mikrotik.js
   var MODELL = "CRS326-24G-2S+";
   var ROS_VERZIO = "7.24";
   var KERETTIPUSOK = ["admit-all", "admit-only-untagged-and-priority-tagged", "admit-only-vlan-tagged"];
-  function ujPort2(tipus, szam) {
+  function ujPort(tipus, szam) {
     const nev = tipus + szam;
     return { nev, rovid: nev, tipus, szam: String(szam), leallitva: false, fent: false, mac: "", komment: "" };
   }
@@ -1524,8 +1090,8 @@
   function ujCrs326(b = {}) {
     const hostname = b.hostname || "MikroTik";
     const portok = [];
-    for (let i = 1; i <= 24; i++) portok.push(ujPort2("ether", i));
-    for (let i = 1; i <= 2; i++) portok.push(ujPort2("sfp-sfpplus", i));
+    for (let i = 1; i <= 24; i++) portok.push(ujPort("ether", i));
+    for (let i = 1; i <= 2; i++) portok.push(ujPort("sfp-sfpplus", i));
     for (const p of portok) p.mac = macNevbol(`mikrotik:${hostname}:${p.nev}`);
     const sw = {
       tipus: "switch",
@@ -1540,7 +1106,27 @@
       vlanIfek: [],
       ipCimek: [],
       macTabla: [],
-      mac: portok[0].mac
+      mac: portok[0].mac,
+      // A RouterOS routol is (a switch-chip L3-képességét a szimulátor szoftveres routolásként modellezi):
+      // a routermag mezői – ARP, statikus útvonalak – a Cisco-routeréval egyeznek (modell/router.js).
+      arpTabla: {},
+      ndTabla: {},
+      /** /ip route: { dst, gateway, komment, letiltva } (az útvonal a statikus listából számolódik, lásd mtUtSzinkron) */
+      mtUtak: [],
+      statikus: [],
+      statikus6: [],
+      ipv6Routing: false,
+      rip: null,
+      ripng: {},
+      ospf: null,
+      ospf6: null,
+      eigrp: null,
+      eigrp6: null,
+      bgp: null,
+      cimListak: [],
+      bgpPeldanyok: [],
+      bgpKapcsolatok: [],
+      debug: { rip: false, ripng: false }
     };
     if (b.gyari !== false) {
       const h = ujHid("bridge", portok[0].mac);
@@ -1551,6 +1137,17 @@
       sw.ipCimek.push({ cim: "192.168.88.1", hossz: 24, interfesz: "bridge", komment: "defconf", letiltva: false });
     }
     return sw;
+  }
+  function mtUtSzinkron(r) {
+    r.statikus = [];
+    for (const u of r.mtUtak || []) {
+      if (u.letiltva) continue;
+      const [halozat, hossz] = u.dst.split("/");
+      const e = { halozat, maszk: maszkSzoveg(Number(hossz)) };
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(u.gateway)) e.kovetkezo = u.gateway;
+      else e.interfesz = u.gateway;
+      r.statikus.push(e);
+    }
   }
   function mtPort(sw, nev) {
     return sw.portok.find((p) => p.nev === nev);
@@ -1593,7 +1190,8 @@
       hidPortok: sw.hidPortok,
       hidVlanok: sw.hidVlanok,
       vlanIfek: sw.vlanIfek,
-      ipCimek: sw.ipCimek
+      ipCimek: sw.ipCimek,
+      mtUtak: sw.mtUtak
     }));
     m.portok = sw.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
     return m;
@@ -1605,554 +1203,20 @@
     sw.hidVlanok = m.hidVlanok;
     sw.vlanIfek = m.vlanIfek;
     sw.ipCimek = m.ipCimek;
-    const valtozott4 = [];
+    sw.mtUtak = m.mtUtak || [];
+    mtUtSzinkron(sw);
+    const valtozott6 = [];
     for (const mp of m.portok) {
       const p = mtPort(sw, mp.nev);
       p.komment = mp.komment;
       if (p.leallitva !== mp.leallitva) {
         p.leallitva = mp.leallitva;
-        valtozott4.push(p);
+        valtozott6.push(p);
       }
     }
     sw.macTabla = [];
-    return valtozott4;
+    return valtozott6;
   }
-
-  // src/mag/hid.js
-  var HID_MAC_ELETKOR = 3e5;
-  function hidPortja(sw, interfesz) {
-    return sw.hidPortok.find((hp) => hp.interfesz === interfesz && !hp.letiltva) || null;
-  }
-  function aktivTag(sw, hid, nev) {
-    if (nev === hid.nev) return !hid.letiltva;
-    const p = sw.portok.find((x) => x.nev === nev);
-    return !!(p && p.fent && hidPortja(sw, nev) && hidPortja(sw, nev).hid === hid.nev);
-  }
-  function tagsag(sw, hid, vlan, { csakAktiv = false } = {}) {
-    const cimkezett = [];
-    const cimkezetlen = [];
-    const hozza = (lista4, nev) => {
-      if (!lista4.includes(nev) && (!csakAktiv || aktivTag(sw, hid, nev))) lista4.push(nev);
-    };
-    for (const s of sw.hidVlanok) {
-      if (s.letiltva || s.hid !== hid.nev || !sorVlanjai(s).includes(vlan)) continue;
-      for (const n of s.cimkezett) hozza(cimkezett, n);
-      for (const n of s.cimkezetlen) if (!cimkezett.includes(n)) hozza(cimkezetlen, n);
-    }
-    for (const d of dinamikusTagok(sw, hid, vlan)) if (!cimkezett.includes(d)) hozza(cimkezetlen, d);
-    return { cimkezett, cimkezetlen };
-  }
-  function dinamikusTagok(sw, hid, vlan) {
-    const ki = [];
-    if (hid.pvid === vlan && hid.kerettipus !== "admit-only-vlan-tagged") ki.push(hid.nev);
-    for (const hp of sw.hidPortok) {
-      if (hp.hid !== hid.nev || hp.letiltva) continue;
-      if (hp.pvid === vlan && hp.kerettipus !== "admit-only-vlan-tagged") ki.push(hp.interfesz);
-    }
-    return ki;
-  }
-  function ismertVlanok(sw, hid) {
-    const v = /* @__PURE__ */ new Set();
-    for (const s of sw.hidVlanok) if (s.hid === hid.nev && !s.letiltva) for (const n of sorVlanjai(s)) v.add(n);
-    v.add(hid.pvid);
-    for (const hp of sw.hidPortok) if (hp.hid === hid.nev && !hp.letiltva) v.add(hp.pvid);
-    return [...v].sort((a, b) => a - b);
-  }
-  function bemenetBeall(sw, hid, bemenet) {
-    return bemenet === hid.nev ? hid : hidPortja(sw, bemenet);
-  }
-  function hidBe(sw, hid, bemenet, cimke) {
-    if (!hid.vlanSzures) return { ok: true, vlan: null };
-    const b = bemenetBeall(sw, hid, bemenet);
-    if (cimke === void 0 && b.kerettipus === "admit-only-vlan-tagged") {
-      return { ok: false, miert: `${bemenet}: csak címkés keretet fogad (frame-types=admit-only-vlan-tagged), ez pedig címke nélküli.` };
-    }
-    if (cimke !== void 0 && b.kerettipus === "admit-only-untagged-and-priority-tagged") {
-      return { ok: false, miert: `${bemenet}: csak címke nélküli keretet fogad (frame-types=admit-only-untagged-and-priority-tagged), ez pedig ${cimke}-es címkével jött.` };
-    }
-    const vlan = cimke !== void 0 ? cimke : b.pvid;
-    if (b.bemenetiSzures) {
-      const t = tagsag(sw, hid, vlan);
-      if (!t.cimkezett.includes(bemenet) && !t.cimkezetlen.includes(bemenet)) {
-        return { ok: false, miert: `${bemenet} nem tagja a ${vlan}-es VLAN-nak (bemeneti szűrés), ezért ${sw.hostname} eldobta a keretet.` };
-      }
-    }
-    return { ok: true, vlan };
-  }
-  function hidKi(sw, hid, vlan, kimenet, eredetiCimke) {
-    if (vlan === null) return { ok: true, cimke: eredetiCimke };
-    const t = tagsag(sw, hid, vlan);
-    if (t.cimkezett.includes(kimenet)) return { ok: true, cimke: vlan };
-    if (t.cimkezetlen.includes(kimenet)) return { ok: true, cimke: void 0 };
-    return { ok: false };
-  }
-  function hidUzemmod(sw, port2) {
-    const hp = hidPortja(sw, port2.nev);
-    if (!hp) return "access";
-    const hid = hidKeres(sw, hp.hid);
-    if (!hid || !hid.vlanSzures) return "access";
-    const trunk = sw.hidVlanok.some((s) => !s.letiltva && s.hid === hid.nev && s.cimkezett.includes(port2.nev));
-    return trunk ? "trunk" : "access";
-  }
-  function hidMacTabla(sw) {
-    const ido = sw.halozat ? sw.halozat.ora.ido : 0;
-    sw.macTabla = (sw.macTabla || []).filter((b) => ido - b.ido < HID_MAC_ELETKOR);
-    return sw.macTabla;
-  }
-  function macTanul(sw, hid, vlan, mac, port2, ido) {
-    const t = hidMacTabla(sw);
-    const v = vlan === null ? 0 : vlan;
-    const b = t.find((x) => x.hid === hid.nev && x.vlan === v && x.mac === mac);
-    if (b) {
-      b.port = port2;
-      b.ido = ido;
-    } else {
-      t.push({ hid: hid.nev, vlan: v, mac, port: port2, ido });
-    }
-  }
-  function hidFogad(h, sw, port2, keret2) {
-    if (keret2.tipus === "vtp") return;
-    const hp = hidPortja(sw, port2.nev);
-    if (!hp) return h.eldob(sw, port2, keret2, `${port2.nev} nincs egyetlen bridge-ben sem, ezért ${sw.hostname} nem továbbítja a keretet.`);
-    const hid = hidKeres(sw, hp.hid);
-    if (!hid || hid.letiltva) return h.eldob(sw, port2, keret2, `A(z) ${hp.hid} bridge le van tiltva.`);
-    const be = hidBe(sw, hid, port2.nev, keret2.vlan);
-    if (!be.ok) return h.eldob(sw, port2, keret2, be.miert);
-    tovabbit(h, sw, hid, port2.nev, be.vlan, keret2);
-  }
-  function tovabbit(h, sw, hid, forras, vlan, keret2) {
-    if (forras !== hid.nev && keret2.forrasMac !== SZORAS) macTanul(sw, hid, vlan, keret2.forrasMac, forras, h.ora.ido);
-    const v = vlan === null ? 0 : vlan;
-    let celok;
-    if (keret2.celMac === hid.mac) {
-      celok = [hid.nev];
-    } else {
-      const ismert = keret2.celMac !== SZORAS && hidMacTabla(sw).find((b) => b.hid === hid.nev && b.vlan === v && b.mac === keret2.celMac);
-      if (ismert) {
-        if (ismert.port === forras) return;
-        celok = [ismert.port];
-      } else {
-        celok = [hid.nev, ...sw.hidPortok.filter((hp) => hp.hid === hid.nev && !hp.letiltva).map((hp) => hp.interfesz)].filter((n) => n !== forras);
-      }
-    }
-    for (const cel of celok) {
-      const ki = hidKi(sw, hid, vlan, cel, keret2.vlan);
-      if (!ki.ok) continue;
-      if (cel === hid.nev) {
-        cpuFogad(h, sw, hid, ki.cimke, keret2);
-        continue;
-      }
-      const p = sw.portok.find((x) => x.nev === cel);
-      if (!p || !p.fent) continue;
-      h.kuld(sw, p, { ...keret2, vlan: ki.cimke });
-    }
-  }
-  var vegpontTar = /* @__PURE__ */ new WeakMap();
-  function l3Kapcsolat(sw, ifNev) {
-    const hid = hidKeres(sw, ifNev);
-    if (hid) return hid.letiltva ? null : { hid, cimke: void 0 };
-    const v = sw.vlanIfek.find((x) => x.nev === ifNev);
-    if (!v || v.letiltva) return null;
-    const szulo = hidKeres(sw, v.interfesz);
-    if (!szulo || szulo.letiltva) return null;
-    return { hid: szulo, cimke: v.vlanId };
-  }
-  function sajatVegpontok(sw) {
-    let tar = vegpontTar.get(sw);
-    if (!tar) vegpontTar.set(sw, tar = /* @__PURE__ */ new Map());
-    const kell = /* @__PURE__ */ new Map();
-    for (const c of sw.ipCimek) {
-      if (c.letiltva) continue;
-      const k = l3Kapcsolat(sw, c.interfesz);
-      if (!k) continue;
-      kell.set(`${c.interfesz}|${c.cim}/${c.hossz}`, { c, k });
-    }
-    for (const kulcs3 of [...tar.keys()]) if (!kell.has(kulcs3)) tar.delete(kulcs3);
-    for (const [kulcs3, { c, k }] of kell) {
-      if (tar.has(kulcs3)) continue;
-      const ifNev = c.interfesz;
-      const ep = {
-        tipus: "sajat",
-        hostname: sw.hostname,
-        ifNev,
-        mac: k.hid.mac,
-        ip: c.cim,
-        maszk: maszkSzoveg(c.hossz),
-        atjaro: "",
-        arpTabla: {},
-        ipv6: "",
-        ipv6Hossz: 64,
-        ipv6Atjaro: "",
-        ndTabla: {},
-        portok: [{ nev: ifNev, rovid: ifNev, fent: true, virtualis: true, kuld: (keret2) => cpuKuld(sw, ifNev, keret2) }]
-      };
-      tar.set(kulcs3, ep);
-    }
-    return [...tar.values()];
-  }
-  function cpuFogad(h, sw, hid, cimke, keret2) {
-    let ifNev = hid.nev;
-    if (cimke !== void 0) {
-      const v = sw.vlanIfek.find((x) => !x.letiltva && x.interfesz === hid.nev && x.vlanId === cimke);
-      if (!v) return;
-      ifNev = v.nev;
-    }
-    for (const ep of sajatVegpontok(sw)) {
-      if (ep.ifNev !== ifNev) continue;
-      vegpontFogad(h, ep, ep.portok[0], { ...keret2, vlan: void 0 });
-    }
-  }
-  function cpuKuld(sw, ifNev, keret2) {
-    const h = sw.halozat;
-    if (!h) return;
-    const k = l3Kapcsolat(sw, ifNev);
-    if (!k) return;
-    const be = hidBe(sw, k.hid, k.hid.nev, k.cimke);
-    if (!be.ok) return;
-    tovabbit(h, sw, k.hid, k.hid.nev, be.vlan, { ...keret2, vlan: k.cimke });
-  }
-  function vegpontCelhoz(sw, celIp) {
-    const c = ipSzam(celIp);
-    if (c === null) return null;
-    return sajatVegpontok(sw).find((ep) => {
-      const hossz = sw.ipCimek.find((x) => x.cim === ep.ip && x.interfesz === ep.ifNev).hossz;
-      return halozatSzam(ipSzam(ep.ip), hossz) === halozatSzam(c, hossz);
-    }) || null;
-  }
-  function elarasztas(h, kezdo) {
-    const pc = [];
-    const cpu = [];
-    const latott = /* @__PURE__ */ new Set();
-    const sor2 = [];
-    const kuldPortrol = (eszkoz, port2, cimke) => {
-      if (!port2.fent) return;
-      const tul = h.szomszed(eszkoz, port2);
-      if (tul) sor2.push({ eszkoz: tul.eszkoz, port: tul.port, cimke });
-    };
-    const hidban = (sw, hid, forras, vlan, eredetiCimke) => {
-      const tagok = [hid.nev, ...sw.hidPortok.filter((hp) => hp.hid === hid.nev && !hp.letiltva).map((hp) => hp.interfesz)];
-      for (const cel of tagok) {
-        if (cel === forras) continue;
-        const ki = hidKi(sw, hid, vlan, cel, eredetiCimke);
-        if (!ki.ok) continue;
-        if (cel === hid.nev) {
-          let ifNev = hid.nev;
-          if (ki.cimke !== void 0) {
-            const v = sw.vlanIfek.find((x) => !x.letiltva && x.interfesz === hid.nev && x.vlanId === ki.cimke);
-            if (!v) continue;
-            ifNev = v.nev;
-          }
-          cpu.push({ sw, ifNev });
-          continue;
-        }
-        const p = sw.portok.find((x) => x.nev === cel);
-        if (p) kuldPortrol(sw, p, ki.cimke);
-      }
-    };
-    if (kezdo.hid) {
-      const be = hidBe(kezdo.sw, kezdo.hid, kezdo.hid.nev, kezdo.cimke);
-      if (be.ok) hidban(kezdo.sw, kezdo.hid, kezdo.hid.nev, be.vlan, kezdo.cimke);
-    } else {
-      kuldPortrol(kezdo.eszkoz, kezdo.port, void 0);
-    }
-    while (sor2.length) {
-      const { eszkoz, port: port2, cimke } = sor2.shift();
-      const kulcs3 = `${eszkoz.hostname}|${port2.nev}|${cimke}`;
-      if (latott.has(kulcs3) || !port2.fent) continue;
-      latott.add(kulcs3);
-      if (eszkoz.tipus === "pc") {
-        if (cimke === void 0 && !pc.includes(eszkoz)) pc.push(eszkoz);
-        continue;
-      }
-      if (eszkoz.gyarto !== "mikrotik") continue;
-      const hp = hidPortja(eszkoz, port2.nev);
-      if (!hp) continue;
-      const hid = hidKeres(eszkoz, hp.hid);
-      if (!hid || hid.letiltva) continue;
-      const be = hidBe(eszkoz, hid, port2.nev, cimke);
-      if (be.ok) hidban(eszkoz, hid, port2.nev, be.vlan, cimke);
-    }
-    return { pc, cpu };
-  }
-  function kezelhetoE(h, pc, sw, ip) {
-    if (!pc.ip || !pc.maszk || !pc.portok[0].fent) return false;
-    const ep = sajatVegpontok(sw).find((x) => x.ip === ip);
-    if (!ep) return false;
-    const hossz = sw.ipCimek.find((x) => x.cim === ip && x.interfesz === ep.ifNev).hossz;
-    const maszkHossz = pc.maszk.split(".").reduce((a, o) => a + (Number(o) >>> 0).toString(2).replace(/0/g, "").length, 0);
-    if (halozatSzam(ipSzam(pc.ip), maszkHossz) !== halozatSzam(ipSzam(ip), maszkHossz)) return false;
-    if (halozatSzam(ipSzam(pc.ip), hossz) !== halozatSzam(ipSzam(ip), hossz)) return false;
-    const oda = elarasztas(h, { eszkoz: pc, port: pc.portok[0] });
-    if (!oda.cpu.some((c) => c.sw === sw && c.ifNev === ep.ifNev)) return false;
-    const k = l3Kapcsolat(sw, ep.ifNev);
-    const vissza = elarasztas(h, { sw, hid: k.hid, cimke: k.cimke });
-    return vissza.pc.includes(pc);
-  }
-
-  // src/mag/kapcsolas.js
-  var MAC_ELETKOR = 3e5;
-  function uzemmod(sw, port2) {
-    if (sw.gyarto === "mikrotik") return hidUzemmod(sw, port2);
-    if (port2.mod === "trunk") return "trunk";
-    if (port2.mod === "access") return "access";
-    if (!port2.fent || !sw.halozat) return "access";
-    const tul = sw.halozat.szomszed(sw, port2);
-    if (!tul || tul.eszkoz.tipus !== "switch" || tul.eszkoz.gyarto === "mikrotik") return "access";
-    const m = tul.port.mod;
-    const t1 = sw.vtpTartomany;
-    const t2 = tul.eszkoz.vtpTartomany;
-    if (t1 && t2 && t1 !== t2 && m !== "trunk") return "access";
-    if (port2.mod === "dinamikus-auto") return m === "trunk" || m === "dinamikus-kezdemenyezo" ? "trunk" : "access";
-    if (port2.mod === "dinamikus-kezdemenyezo") return m === "access" ? "access" : "trunk";
-    return "access";
-  }
-  function vlanAktiv(sw, vlan) {
-    const v = sw.vlanok[vlan];
-    return !!v && v.tamogatott !== false;
-  }
-  function portTagja(sw, port2, vlan) {
-    if (uzemmod(sw, port2) === "trunk") return vlanAktiv(sw, vlan);
-    return port2.accessVlan === vlan;
-  }
-  function macTabla(sw) {
-    const ido = sw.halozat ? sw.halozat.ora.ido : 0;
-    sw.macTabla = (sw.macTabla || []).filter((b) => ido - b.ido < MAC_ELETKOR);
-    return sw.macTabla;
-  }
-  function macTorolPort(sw, portNev) {
-    sw.macTabla = (sw.macTabla || []).filter((b) => b.port !== portNev);
-  }
-  function macTanul2(sw, vlan, mac, portNev, ido) {
-    const t = macTabla(sw);
-    const b = t.find((x) => x.vlan === vlan && x.mac === mac);
-    if (b) {
-      b.port = portNev;
-      b.ido = ido;
-    } else {
-      t.push({ vlan, mac, port: portNev, ido });
-    }
-  }
-  function kapcsoloFogad(h, sw, port2, keret2) {
-    if (keret2.tipus === "vtp") return vtpFogad(h, sw, port2, keret2);
-    let vlan;
-    if (uzemmod(sw, port2) === "trunk") {
-      vlan = keret2.vlan !== void 0 ? keret2.vlan : port2.nativVlan;
-    } else {
-      if (keret2.vlan !== void 0) return h.eldob(sw, port2, keret2, "Címkés (802.1Q) keret érkezett egy access portra.");
-      vlan = port2.accessVlan;
-    }
-    if (!vlanAktiv(sw, vlan)) {
-      return h.eldob(sw, port2, keret2, `${nevelo(vlan) === "az" ? "Az" : "A"} ${esRag(vlan)} VLAN nem létezik ezen a switchen (${sw.hostname}), ezért a keretet eldobta.`);
-    }
-    if (keret2.forrasMac !== SZORAS) macTanul2(sw, vlan, keret2.forrasMac, port2.nev, h.ora.ido);
-    let kimenok;
-    const ismert = keret2.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret2.celMac);
-    if (ismert) {
-      if (ismert.port === port2.nev) return;
-      kimenok = sw.portok.filter((p) => p.nev === ismert.port);
-    } else {
-      kimenok = sw.portok.filter((p) => p !== port2);
-    }
-    for (const p of kimenok) {
-      if (!p.fent || !portTagja(sw, p, vlan)) continue;
-      const trunk = uzemmod(sw, p) === "trunk";
-      const cimke = trunk && vlan !== p.nativVlan ? vlan : void 0;
-      h.kuld(sw, p, { ...keret2, vlan: cimke });
-    }
-  }
-
-  // src/mag/vtp.js
-  var VTP_IDOKOZ = 3e5;
-  var VTP_MAC = "01000ccccccc";
-  function kivonat(szoveg) {
-    let h1 = 2166136261;
-    let h2 = 16777619;
-    for (let i = 0; i < szoveg.length; i++) {
-      const c = szoveg.charCodeAt(i);
-      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
-      h2 = Math.imul(h2 ^ c, 1540483477) >>> 0;
-    }
-    return [h1, h2, Math.imul(h1 ^ h2, 2246822507) >>> 0, Math.imul(h2 + 2654435769, 3266489909) >>> 0];
-  }
-  function jelszoKivonat(jelszo) {
-    return kivonat("jelszo:" + jelszo).join("-");
-  }
-  function vtpVlanok(sw) {
-    const v = {};
-    for (const [szam, adat] of Object.entries(sw.vlanok)) if (!adat.gyari) v[szam] = adat.nev;
-    return v;
-  }
-  function vtpMd5(sw) {
-    const szoveg = JSON.stringify([sw.vtpTartomany, sw.vtpJelszo, sw.vtpRevizio, vtpVlanok(sw)]);
-    const bajtok = [];
-    for (const sz of kivonat(szoveg)) for (let i = 0; i < 4; i++) bajtok.push(sz >>> 24 - 8 * i & 255);
-    return bajtok;
-  }
-  function trunkPortok(sw) {
-    return sw.portok.filter((p) => p.fent && uzemmod(sw, p) === "trunk");
-  }
-  function hirdethet(sw) {
-    return !!sw.halozat && !!sw.vtpTartomany && sw.vtpMod !== "transparent";
-  }
-  function keret(sw, keres) {
-    return {
-      forrasMac: sw.mac,
-      celMac: VTP_MAC,
-      tipus: "vtp",
-      adat: {
-        kuldo: sw.hostname,
-        tartomany: sw.vtpTartomany,
-        revizio: sw.vtpRevizio,
-        verzio: sw.vtpVerzio,
-        jelszoKivonat: jelszoKivonat(sw.vtpJelszo),
-        vlanok: vtpVlanok(sw),
-        keres
-      }
-    };
-  }
-  function vtpHirdet(sw, { keres = false, kiveve = null, csak = null } = {}) {
-    if (!hirdethet(sw)) return;
-    const portok = csak ? [csak] : trunkPortok(sw).filter((p) => p !== kiveve);
-    for (const p of portok) sw.halozat.kuld(sw, p, keret(sw, keres));
-  }
-  function vtpVlanValtozas(sw) {
-    if (sw.vtpMod === "transparent") return;
-    sw.vtpRevizio++;
-    sw.vtpModositva = sw.halozat ? sw.halozat.ora.ido : 0;
-    vtpHirdet(sw);
-    if (sw.halozat) sw.halozat.esemeny({ tipus: "allapot" });
-  }
-  function vtpBeallitasValtozas(sw) {
-    vtpHirdet(sw, { keres: true });
-  }
-  function vtpTrunkValtozas(sw, port2) {
-    if (!sw.halozat) return;
-    const tul = sw.halozat.szomszed(sw, port2);
-    for (const [e, p] of [[sw, port2], tul ? [tul.eszkoz, tul.port] : [null, null]]) {
-      if (e && e.tipus === "switch" && p.fent && uzemmod(e, p) === "trunk") vtpHirdet(e, { keres: true, csak: p });
-    }
-  }
-  function atvesz(sw, a) {
-    for (const szam of Object.keys(sw.vlanok)) {
-      if (!sw.vlanok[szam].gyari && !(szam in a.vlanok)) delete sw.vlanok[szam];
-    }
-    for (const [szam, nev] of Object.entries(a.vlanok)) {
-      const v = sw.vlanok[szam];
-      if (v && v.gyari) continue;
-      sw.vlanok[szam] = { nev: nev || alapVlanNev(szam), gyari: false, tamogatott: true };
-    }
-    sw.vtpRevizio = a.revizio;
-    if (a.verzio === 2) sw.vtpVerzio = 2;
-    sw.vtpModositva = sw.halozat.ora.ido;
-  }
-  function vtpFogad(h, sw, port2, k) {
-    if (uzemmod(sw, port2) !== "trunk") return;
-    const a = k.adat;
-    if (sw.vtpMod === "transparent") {
-      if (sw.vtpVerzio === 2 || a.tartomany === sw.vtpTartomany) {
-        for (const p of trunkPortok(sw)) if (p !== port2) h.kuld(sw, p, k);
-      }
-      return;
-    }
-    if (!sw.vtpTartomany && a.tartomany) {
-      sw.vtpTartomany = a.tartomany;
-    }
-    if (a.tartomany !== sw.vtpTartomany) return;
-    if (a.jelszoKivonat !== jelszoKivonat(sw.vtpJelszo)) {
-      sw.vtpMd5Hiba = port2.rovid;
-      return h.eldob(sw, port2, k, `A VTP-hirdetés jelszava nem egyezik (${sw.hostname}), ezért nem fogadta el.`);
-    }
-    sw.vtpMd5Hiba = null;
-    if (a.revizio > sw.vtpRevizio) {
-      atvesz(sw, a);
-      h.esemeny({ tipus: "allapot" });
-      vtpHirdet(sw, { kiveve: port2 });
-    } else if (a.revizio < sw.vtpRevizio || a.keres) {
-      vtpHirdet(sw, { csak: port2 });
-    }
-  }
-  function vtpIdozitoIndit(h) {
-    const kor2 = () => {
-      for (const e of h.eszkozok) if (e.tipus === "switch") vtpHirdet(e);
-      h.ora.utemez(VTP_IDOKOZ, kor2);
-    };
-    h.ora.utemez(VTP_IDOKOZ, kor2);
-  }
-
-  // src/gyartok/ios/parancsok/vlan.js
-  var VLAN_SZO = { szo: "vlan", sugo: "VLAN létrehozása vagy szerkesztése" };
-  var VLAN_SZAM = { param: "szam", kulcs: "vlan", min: 1, max: 4094, sugo: "A VLAN száma" };
-  var KITERJESZTETT_TOL = 1006;
-  function kliensTiltas(ctx) {
-    if (ctx.eszkoz.vtpMod !== "client") return false;
-    ctx.kiir("VTP VLAN configuration not allowed when device is in CLIENT mode.");
-    return true;
-  }
-  var vlanParancsok = [
-    {
-      modok: ["konfig"],
-      szavak: [VLAN_SZO, VLAN_SZAM],
-      vegrehajt(ctx, { vlan }) {
-        const sw = ctx.eszkoz;
-        if (kliensTiltas(ctx)) return;
-        if (vlan >= KITERJESZTETT_TOL && sw.vtpMod !== "transparent") {
-          ctx.kiir("Extended VLAN(s) not allowed in current VTP mode.", "%Failed to commit extended VLAN(s) changes.");
-          return;
-        }
-        if (!sw.vlanok[vlan]) {
-          sw.vlanok[vlan] = { nev: alapVlanNev(vlan), gyari: false, tamogatott: true };
-          vtpVlanValtozas(sw);
-        }
-        ctx.modValt("konfig-vlan", { vlan });
-      }
-    },
-    {
-      modok: ["konfig"],
-      szavak: [SZO.no, { szo: "vlan", sugo: "VLAN törlése" }, VLAN_SZAM],
-      vegrehajt(ctx, { vlan }) {
-        const sw = ctx.eszkoz;
-        if (kliensTiltas(ctx)) return;
-        const v = sw.vlanok[vlan];
-        if (v && v.gyari) {
-          ctx.kiir(`%Default VLAN ${vlan} may not be deleted.`);
-          return;
-        }
-        if (!v) return;
-        delete sw.vlanok[vlan];
-        vtpVlanValtozas(sw);
-      }
-    },
-    {
-      modok: ["konfig-vlan"],
-      szavak: [
-        { szo: "name", sugo: "A VLAN nevének megadása" },
-        { param: "szo", kulcs: "nev", maxHossz: 32, sugo: "A VLAN neve (legfeljebb 32 karakter, szóköz nélkül)" }
-      ],
-      vegrehajt(ctx, { nev }) {
-        const szam = ctx.kontextus.vlan;
-        const v = ctx.eszkoz.vlanok[szam];
-        if (v.gyari) {
-          ctx.kiir(`%Default VLAN ${szam} may not have its name changed.`);
-          return;
-        }
-        if (v.nev === nev) return;
-        v.nev = nev;
-        vtpVlanValtozas(ctx.eszkoz);
-      }
-    },
-    {
-      modok: ["konfig-vlan"],
-      szavak: [SZO.no, { szo: "name", sugo: "A VLAN nevének visszaállítása (VLANxxxx)" }],
-      vegrehajt(ctx) {
-        const szam = ctx.kontextus.vlan;
-        const v = ctx.eszkoz.vlanok[szam];
-        if (!v.gyari && v.nev !== alapVlanNev(szam)) {
-          v.nev = alapVlanNev(szam);
-          vtpVlanValtozas(ctx.eszkoz);
-        }
-      }
-    }
-  ];
 
   // src/mag/rip.js
   var VEGTELEN = 16;
@@ -2160,7 +1224,7 @@
   var MAX_UT = 4;
   var RIPNG_IDOZITOK = { frissites: 30, ervenytelen: 180, visszatartas: 0, torles: 120 };
   var VILLAM_KESES = 1e3;
-  var belso2 = /* @__PURE__ */ new WeakMap();
+  var belso = /* @__PURE__ */ new WeakMap();
   function ujCsaladAllapot() {
     return {
       /** kulcs → { halozat, hossz, metrika, utak: [{kovetkezo, port, ido}], le, leKezd, utolsoJo, eloMetrika } */
@@ -2176,8 +1240,8 @@
     };
   }
   function all(r, csalad) {
-    let a = belso2.get(r);
-    if (!a) belso2.set(r, a = { 4: ujCsaladAllapot(), 6: ujCsaladAllapot() });
+    let a = belso.get(r);
+    if (!a) belso.set(r, a = { 4: ujCsaladAllapot(), 6: ujCsaladAllapot() });
     return a[csalad];
   }
   function most(r) {
@@ -2282,7 +1346,7 @@
     const a = all(r, csalad);
     const t = idozitok(r, csalad);
     const ido = most(r);
-    let valtozott4 = false;
+    let valtozott6 = false;
     for (const [k, e] of a.db) {
       if (e.le) {
         const torles = csalad === 4 ? e.utolsoJo + t.torles : e.leKezd + t.torles;
@@ -2291,11 +1355,11 @@
       }
       const maradt = e.utak.filter((u) => ido - u.ido < t.ervenytelen);
       if (maradt.length === e.utak.length) continue;
-      valtozott4 = true;
+      valtozott6 = true;
       if (maradt.length) e.utak = maradt;
       else leTesz(r, csalad, e);
     }
-    return valtozott4;
+    return valtozott6;
   }
   function kapcsoltak(r, csalad) {
     const l = [];
@@ -2337,7 +1401,7 @@
     }
     if (alap) tesz(nulla, 0, 1);
     if (csalad === 4 && (r.rip.autoSummary || r.rip.verzio !== 2)) {
-      const sajat = osztalyos(ipSzam(p.ip));
+      const sajat2 = osztalyos(ipSzam(p.ip));
       const v1 = r.rip.verzio !== 2;
       const osszegzett = /* @__PURE__ */ new Map();
       for (const [k, e] of ki) {
@@ -2346,7 +1410,7 @@
           continue;
         }
         const o = osztalyos(e.halozat);
-        if (o.halozat !== sajat.halozat) {
+        if (o.halozat !== sajat2.halozat) {
           if (e.hossz < o.hossz) continue;
           const ok = kulcs(4, o.halozat, o.hossz);
           const regi = osszegzett.get(ok);
@@ -2367,7 +1431,7 @@
     const v = kuldVerzio(r);
     const celIp = v === 2 ? "224.0.0.9" : "255.255.255.255";
     const celMac = v === 2 ? "01005e000009" : SZORAS;
-    const lista4 = bejegyzesek.map((e) => ({
+    const lista5 = bejegyzesek.map((e) => ({
       halozat: ipSzoveg(e.halozat),
       maszk: v === 2 ? maszkSzoveg(e.hossz) : null,
       kovetkezo: "0.0.0.0",
@@ -2377,13 +1441,13 @@
       if (parancs === "keres") naplo(r, `RIP: sending request on ${p.nev} to ${celIp}`);
       else {
         naplo(r, `RIP: sending v${v} update to ${celIp} via ${p.nev} (${p.ip})`, "RIP: build update entries");
-        for (const e of lista4) {
+        for (const e of lista5) {
           naplo(r, v === 2 ? `      ${e.halozat}/${prefixHossz(e.maszk)} via 0.0.0.0, metric ${e.metrika}, tag 0` : `      network ${e.halozat} metric ${e.metrika}`);
         }
       }
     }
     const darabok = parancs === "keres" ? [[]] : [];
-    for (let i = 0; i < lista4.length; i += UZENET_MERET) darabok.push(lista4.slice(i, i + UZENET_MERET));
+    for (let i = 0; i < lista5.length; i += UZENET_MERET) darabok.push(lista5.slice(i, i + UZENET_MERET));
     for (const d of darabok) {
       keretKuld(h, r, p, celMac, "ipv4", {
         forrasIp: p.ip,
@@ -2398,7 +1462,7 @@
   function csomagKuld6(r, p, bejegyzesek, parancs = "valasz") {
     const h = r.halozat;
     const forras = ipv6Szoveg(portLinkLocal(p));
-    const lista4 = bejegyzesek.map((e) => ({ prefix: ipv6Szoveg(e.halozat), hossz: e.hossz, metrika: e.metrika }));
+    const lista5 = bejegyzesek.map((e) => ({ prefix: ipv6Szoveg(e.halozat), hossz: e.hossz, metrika: e.metrika }));
     if (r.debug.ripng) {
       if (parancs === "keres") {
         naplo(r, `RIPng: Sending multicast request on ${p.nev} for ${p.ripng}`, `       src=${forras}`, `       dst=FF02::9 (${p.nev})`);
@@ -2408,14 +1472,14 @@
           `RIPng: Sending multicast update on ${p.nev} for ${p.ripng}`,
           `       src=${forras}`,
           `       dst=FF02::9 (${p.nev})`,
-          `       sport=521, dport=521, length=${4 + 20 * lista4.length}`,
-          `       command=2, version=1, mbz=0, #rte=${lista4.length}`
+          `       sport=521, dport=521, length=${4 + 20 * lista5.length}`,
+          `       command=2, version=1, mbz=0, #rte=${lista5.length}`
         );
-        for (const e of lista4) naplo(r, `       tag=0, metric=${e.metrika}, prefix=${e.prefix}/${e.hossz}`);
+        for (const e of lista5) naplo(r, `       tag=0, metric=${e.metrika}, prefix=${e.prefix}/${e.hossz}`);
       }
     }
     const darabok = parancs === "keres" ? [[]] : [];
-    for (let i = 0; i < lista4.length; i += UZENET_MERET) darabok.push(lista4.slice(i, i + UZENET_MERET));
+    for (let i = 0; i < lista5.length; i += UZENET_MERET) darabok.push(lista5.slice(i, i + UZENET_MERET));
     for (const d of darabok) {
       keretKuld(h, r, p, "333300000009", "ipv6", {
         forras,
@@ -2493,19 +1557,19 @@
         naplo(r, e.maszk ? `     ${e.halozat}/${prefixHossz(e.maszk)} via ${e.kovetkezo} in ${e.metrika} hops` : `     ${e.halozat} in ${e.metrika} hops`);
       }
     }
-    let valtozott4 = false;
-    const sajat = osztalyos(ipSzam(p.ip));
+    let valtozott6 = false;
+    const sajat2 = osztalyos(ipSzam(p.ip));
     for (const e of u.bejegyzesek) {
       if (e.metrika < 1 || e.metrika > VEGTELEN) continue;
       const n = ipSzam(e.halozat);
       let hossz;
       if (e.maszk) hossz = prefixHossz(e.maszk);
       else if (n === 0) hossz = 0;
-      else if (osztalyos(n).halozat === sajat.halozat) hossz = halozatSzam(n, prefixHossz(p.maszk)) === n ? prefixHossz(p.maszk) : 32;
+      else if (osztalyos(n).halozat === sajat2.halozat) hossz = halozatSzam(n, prefixHossz(p.maszk)) === n ? prefixHossz(p.maszk) : 32;
       else hossz = osztalyos(n).hossz;
-      if (frissit(r, 4, halozatSzam(n, hossz), hossz, { kovetkezo: ipSzam(cs.forrasIp), port: p.nev, metrika: e.metrika })) valtozott4 = true;
+      if (frissit(r, 4, halozatSzam(n, hossz), hossz, { kovetkezo: ipSzam(cs.forrasIp), port: p.nev, metrika: e.metrika })) valtozott6 = true;
     }
-    if (valtozott4) {
+    if (valtozott6) {
       valtozas(r);
       villamUtemez(r, 4);
     }
@@ -2532,14 +1596,14 @@
       );
       for (const e of u.bejegyzesek) naplo(r, `       tag=0, metric=${e.metrika}, prefix=${e.prefix}/${e.hossz}`);
     }
-    let valtozott4 = false;
+    let valtozott6 = false;
     for (const e of u.bejegyzesek) {
       if (e.metrika < 1 || e.metrika > VEGTELEN) continue;
       const m = Math.min(VEGTELEN, e.metrika + 1);
       const hal = ipv6Halozat(ipv6Elemez(e.prefix), e.hossz);
-      if (frissit(r, 6, hal, e.hossz, { kovetkezo: ipv6Elemez(cs.forras), port: p.nev, metrika: m })) valtozott4 = true;
+      if (frissit(r, 6, hal, e.hossz, { kovetkezo: ipv6Elemez(cs.forras), port: p.nev, metrika: m })) valtozott6 = true;
     }
-    if (valtozott4) {
+    if (valtozott6) {
       valtozas(r);
       villamUtemez(r, 6);
     }
@@ -2727,7 +1791,7 @@
     if (o.passzivAlap) return !o.nemPassziv.includes(p.nev);
     return o.passziv.includes(p.nev);
   }
-  var belso3 = /* @__PURE__ */ new WeakMap();
+  var belso2 = /* @__PURE__ */ new WeakMap();
   function ujAllapot() {
     return {
       fut: false,
@@ -2753,8 +1817,8 @@
     };
   }
   function all2(r, csalad) {
-    let a = belso3.get(r);
-    if (!a) belso3.set(r, a = { 4: ujAllapot(), 6: ujAllapot() });
+    let a = belso2.get(r);
+    if (!a) belso2.set(r, a = { 4: ujAllapot(), 6: ujAllapot() });
     return a[csalad];
   }
   function most2(r) {
@@ -2770,10 +1834,10 @@
   function rovid(nev) {
     return nev.replace(/^GigabitEthernet/, "Gi").replace(/^Serial/, "Se").replace(/^Loopback/, "Lo");
   }
-  function dbgElo(r, csalad, fajta, p) {
+  function dbgElo(r, csalad, fajta2, p) {
     const o = ospfBeall(r, csalad);
     const fej = csalad === 4 ? `OSPF-${o ? o.folyamat : 1}` : `OSPFv3-${o ? o.folyamat : 1}-IPv6`;
-    return `${fej} ${fajta.padEnd(5)} ${rovid(p.nev)}: `;
+    return `${fej} ${fajta2.padEnd(5)} ${rovid(p.nev)}: `;
   }
   function dbgHello(r, csalad, p, szoveg) {
     if (csalad === 4 ? r.debug.ospfHello : r.debug.ospf6Hello) naplo2(r, dbgElo(r, csalad, "HELLO", p) + szoveg);
@@ -2790,13 +1854,13 @@
     return csalad === 4 ? p.ip : ipv6Szoveg(portLinkLocal(p));
   }
   function autoRouterId(r) {
-    const valaszt = (lista4) => lista4.reduce((m, p) => m === null || ipSzam(p.ip) > ipSzam(m) ? p.ip : m, null);
+    const valaszt = (lista5) => lista5.reduce((m, p) => m === null || ipSzam(p.ip) > ipSzam(m) ? p.ip : m, null);
     const lo = r.portok.filter((p) => p.tipus === "Loopback" && p.ip && portFent(p));
     if (lo.length) return valaszt(lo);
     const tobbi = r.portok.filter((p) => p.ip && portFent(p));
     return tobbi.length ? valaszt(tobbi) : null;
   }
-  function kuld2(r, p, csalad, ospf, cel) {
+  function kuld(r, p, csalad, ospf, cel) {
     const h = r.halozat;
     if (!h) return;
     const cs = CSOPORT[csalad];
@@ -2846,7 +1910,7 @@
       ifId: interfeszAzon(r, p)
     };
     dbgHello(r, csalad, p, `Send hello to ${CSOPORT[csalad].minden} area ${I.terulet} from ${sajatCim(p, csalad)}`);
-    kuld2(r, p, csalad, h, "minden");
+    kuld(r, p, csalad, h, "minden");
   }
   function ifIndit(r, csalad, p, terulet) {
     const a = all2(r, csalad);
@@ -2933,8 +1997,8 @@
     if (a.prioritas !== b.prioritas) return a.prioritas > b.prioritas;
     return ipSzam(a.rid) > ipSzam(b.rid);
   }
-  function legjobb(lista4) {
-    return lista4.reduce((m, x) => !m || nagyobb(x, m) ? x : m, null);
+  function legjobb(lista5) {
+    return lista5.reduce((m, x) => !m || nagyobb(x, m) ? x : m, null);
   }
   function valasztas(r, csalad, p, I) {
     const a = all2(r, csalad);
@@ -2988,13 +2052,13 @@
     if (csalad === 4 && !portHalozataban(p, forras)) return;
     if ((cs.celIp || cs.cel) === CSOPORT[csalad].dr && I.allapot !== "DR" && I.allapot !== "BDR") return;
     if (csalad === 4) {
-      const sajat = hitelesites(p, 4);
+      const sajat2 = hitelesites(p, 4);
       const jott = o.hit || { tipus: 0 };
-      if (sajat.tipus !== jott.tipus) {
-        dbgAdj(r, csalad, p, `Rcv pkt from ${forras} : Mismatched Authentication type. Input packet specified type ${jott.tipus}, we use type ${sajat.tipus}`);
+      if (sajat2.tipus !== jott.tipus) {
+        dbgAdj(r, csalad, p, `Rcv pkt from ${forras} : Mismatched Authentication type. Input packet specified type ${jott.tipus}, we use type ${sajat2.tipus}`);
         return;
       }
-      if (sajat.tipus === 2) {
+      if (sajat2.tipus === 2) {
         const kulcs3 = p.ospf.kulcsok[jott.kulcsId];
         if (kulcs3 === void 0) {
           dbgAdj(r, csalad, p, `Rcv pkt from ${forras} : Mismatched Authentication Key - No message digest key ${jott.kulcsId} on interface`);
@@ -3005,7 +2069,7 @@
           return;
         }
       }
-      if (sajat.tipus === 1 && sajat.jelszo !== jott.jelszo) {
+      if (sajat2.tipus === 1 && sajat2.jelszo !== jott.jelszo) {
         dbgAdj(r, csalad, p, `Rcv pkt from ${forras} : Mismatched Authentication Key - Clear Text`);
         return;
       }
@@ -3098,7 +2162,7 @@
   function dbdKuld(r, csalad, p, I, n, init) {
     const dbd = { tipus: "dbd", init, mtu: I.mtu, fejlecek: init ? [] : fejlecek(r, csalad, I.terulet, p.nev), kerValaszt: !n.fejlecKapott };
     dbgAdj(r, csalad, p, `Send DBD to ${n.rid} ${init ? "flag 0x7" : "flag 0x0"} len ${32 + dbd.fejlecek.length * 20}`);
-    kuld2(r, p, csalad, dbd, { cim: n.cim, mac: n.mac });
+    kuld(r, p, csalad, dbd, { cim: n.cim, mac: n.mac });
     n.rxmtKov = most2(r) + RXMT;
   }
   function dbdFogad(r, csalad, p, I, n, d) {
@@ -3123,8 +2187,8 @@
     if (n.fejlecKapott) return;
     n.fejlecKapott = true;
     for (const f of d.fejlecek) {
-      const sajat = lsaKeres(r, csalad, I.terulet, f.kulcs);
-      if (!sajat || sajat.sorszam < f.sorszam) n.keresek.add(f.kulcs);
+      const sajat2 = lsaKeres(r, csalad, I.terulet, f.kulcs);
+      if (!sajat2 || sajat2.sorszam < f.sorszam) n.keresek.add(f.kulcs);
     }
     if (n.allapot === "EXCHANGE") {
       dbgAdj(r, csalad, p, `Exchange Done with ${n.rid}`);
@@ -3140,13 +2204,13 @@
     }
   }
   function lsrKuld(r, csalad, p, n) {
-    kuld2(r, p, csalad, { tipus: "lsr", kulcsok: [...n.keresek] }, { cim: n.cim, mac: n.mac });
+    kuld(r, p, csalad, { tipus: "lsr", kulcsok: [...n.keresek] }, { cim: n.cim, mac: n.mac });
     n.rxmtKov = most2(r) + RXMT;
   }
   function lsrFogad(r, csalad, p, I, n, k) {
     if (SZINT[n.allapot] < SZINT.EXCHANGE) return;
     const lsak = k.kulcsok.map((x) => lsaKeres(r, csalad, I.terulet, x)).filter(Boolean);
-    if (lsak.length) kuld2(r, p, csalad, { tipus: "lsu", lsak: lsak.map(masol) }, { cim: n.cim, mac: n.mac });
+    if (lsak.length) kuld(r, p, csalad, { tipus: "lsu", lsak: lsak.map(masol) }, { cim: n.cim, mac: n.mac });
   }
   function masol(l) {
     return JSON.parse(JSON.stringify(l));
@@ -3172,7 +2236,7 @@
       else db.set(l.kulcs, { ...l, link: l.hatokor === "link" ? p.nev : void 0 });
       if (l.hatokor !== "link") ujak.push(l);
     }
-    kuld2(r, p, csalad, { tipus: "ack", db: u.lsak.length }, { cim: n.cim, mac: n.mac });
+    kuld(r, p, csalad, { tipus: "ack", db: u.lsak.length }, { cim: n.cim, mac: n.mac });
     if (sajatVissza) lsaFrissit(r, csalad);
     if (ujak.length) {
       elaraszt(r, csalad, ujak, { port: p.nev, rid: n.rid });
@@ -3199,7 +2263,7 @@
       const kimegy = lsak.filter((l) => (l.terulet === I.terulet || l.tipus === "kulso") && (l.hatokor !== "link" || l.link === nev));
       if (!kimegy.length) continue;
       const cel = I.tipus === "BROADCAST" && I.allapot === "DROTHER" ? "dr" : "minden";
-      kuld2(r, p, csalad, { tipus: "lsu", lsak: kimegy.map(masol) }, cel);
+      kuld(r, p, csalad, { tipus: "lsu", lsak: kimegy.map(masol) }, cel);
     }
   }
   function lsdb(r, csalad, terulet) {
@@ -3445,7 +2509,7 @@
         for (const u of ugrasok) if (!regi.utak.some((x) => x.port === u.port && x.kovetkezo === u.kovetkezo)) regi.utak.push({ ...u });
       }
     };
-    const elerheto = /* @__PURE__ */ new Map();
+    const elerheto2 = /* @__PURE__ */ new Map();
     for (const T of a.lsdb.keys()) {
       if (T === "K") continue;
       const { tav, elso, db } = dijkstra(r, csalad, T, a);
@@ -3454,7 +2518,7 @@
         const ugr = elso.get(c);
         if (c.startsWith("R:")) {
           const rid = c.slice(2);
-          if (!elerheto.has(rid)) elerheto.set(rid, ugr);
+          if (!elerheto2.has(rid)) elerheto2.set(rid, ugr);
           if (csalad === 4) {
             const l = routerLsa(db, 4, rid);
             for (const e of l.torzs.linkek) {
@@ -3481,17 +2545,17 @@
       }
     }
     for (const l of lsdb(r, csalad, "K").values()) {
-      if (l.maxAge || l.adv === a.rid || !elerheto.has(l.adv)) continue;
-      tesz(l.torzs.prefix, l.torzs.metrika, elerheto.get(l.adv), "E2");
+      if (l.maxAge || l.adv === a.rid || !elerheto2.has(l.adv)) continue;
+      tesz(l.torzs.prefix, l.torzs.metrika, elerheto2.get(l.adv), "E2");
     }
     const ido = most2(r);
     const ujIdok = /* @__PURE__ */ new Map();
     a.utvonalak = [...legjobbak.values()].map((e) => {
       const [h, hossz] = e.prefix.split("/");
-      const alairas = `${e.metrika}|${e.utak.map((u) => u.port + u.kovetkezo).sort().join(",")}`;
+      const alairas2 = `${e.metrika}|${e.utak.map((u) => u.port + u.kovetkezo).sort().join(",")}`;
       const regi = a.utvonalIdo.get(e.prefix);
-      const t = regi && regi.alairas === alairas ? regi.ido : ido;
-      ujIdok.set(e.prefix, { alairas, ido: t });
+      const t = regi && regi.alairas === alairas2 ? regi.ido : ido;
+      ujIdok.set(e.prefix, { alairas: alairas2, ido: t });
       e.utak.sort((x, y) => x.port < y.port ? -1 : x.port > y.port ? 1 : 0);
       return {
         halozat: csalad === 4 ? ipSzam(h) : ipv6Elemez(h),
@@ -3737,7 +2801,7 @@
   function eigrpPortok(r, csalad) {
     return r.portok.filter((p) => eigrpPorton(r, p, csalad) && portFent(p));
   }
-  var belso4 = /* @__PURE__ */ new WeakMap();
+  var belso3 = /* @__PURE__ */ new WeakMap();
   function ujAllapot2() {
     return {
       fut: false,
@@ -3757,8 +2821,8 @@
     };
   }
   function all3(r, csalad) {
-    let a = belso4.get(r);
-    if (!a) belso4.set(r, a = { 4: ujAllapot2(), 6: ujAllapot2() });
+    let a = belso3.get(r);
+    if (!a) belso3.set(r, a = { 4: ujAllapot2(), 6: ujAllapot2() });
     return a[csalad];
   }
   function most3(r) {
@@ -3802,13 +2866,13 @@
     return p.ipv6.map((c) => ({ halozat: ipv6Halozat(ipv6Elemez(c.cim), c.hossz), hossz: c.hossz }));
   }
   function autoRouterId2(r) {
-    const valaszt = (lista4) => lista4.reduce((m, p) => m === null || ipSzam(p.ip) > ipSzam(m) ? p.ip : m, null);
+    const valaszt = (lista5) => lista5.reduce((m, p) => m === null || ipSzam(p.ip) > ipSzam(m) ? p.ip : m, null);
     const lo = r.portok.filter((p) => p.tipus === "Loopback" && p.ip && portFent(p));
     if (lo.length) return valaszt(lo);
     const tobbi = r.portok.filter((p) => p.ip && portFent(p));
     return tobbi.length ? valaszt(tobbi) : null;
   }
-  function kuld3(r, p, csalad, torzs, cel) {
+  function kuld2(r, p, csalad, torzs, cel) {
     const h = r.halozat;
     if (!h) return;
     const a = all3(r, csalad);
@@ -3838,15 +2902,15 @@
   }
   function helloKuld2(r, csalad, p, I) {
     dbgCsomag(r, `Sending HELLO on ${p.nev}`);
-    kuld3(r, p, csalad, { tipus: "hello", hold: I.hold }, "minden");
+    kuld2(r, p, csalad, { tipus: "hello", hold: I.hold }, "minden");
   }
   function ackKuld(r, csalad, p, n) {
-    kuld3(r, p, csalad, { tipus: "ack" }, { cim: n.cim, mac: n.mac });
+    kuld2(r, p, csalad, { tipus: "ack" }, { cim: n.cim, mac: n.mac });
   }
   function updateKuld(r, csalad, p, bejegyzesek, { n = null, init = false } = {}) {
     if (!bejegyzesek.length && !init) return;
     dbgCsomag(r, `Sending UPDATE on ${p.nev}${n ? ` nbr ${n.cim}` : ""} (${bejegyzesek.length} prefix)`);
-    kuld3(r, p, csalad, { tipus: "update", init, bejegyzesek }, n ? { cim: n.cim, mac: n.mac } : "minden");
+    kuld2(r, p, csalad, { tipus: "update", init, bejegyzesek }, n ? { cim: n.cim, mac: n.mac } : "minden");
   }
   function hirdetes2(r, csalad, p) {
     const a = all3(r, csalad);
@@ -3868,11 +2932,11 @@
       tesz(t.halozat, t.hossz, t.legjobbVektor, t.honnan || a.rid);
     }
     if (csalad === 6 || !eigrpBeall(r, 4).autoSummary) return [...ki.values()];
-    const sajat = osztalyos(ipSzam(p.ip));
+    const sajat2 = osztalyos(ipSzam(p.ip));
     const vegso = /* @__PURE__ */ new Map();
     for (const [k, e] of ki) {
       const o = osztalyos(e.halozat);
-      if (o.halozat === sajat.halozat || e.hossz <= o.hossz) {
+      if (o.halozat === sajat2.halozat || e.hossz <= o.hossz) {
         vegso.set(k, e);
         continue;
       }
@@ -3945,7 +3009,7 @@
   }
   function sajatokIgazit(r, csalad) {
     const a = all3(r, csalad);
-    let valtozott4 = false;
+    let valtozott6 = false;
     const kell = /* @__PURE__ */ new Map();
     for (const p of r.portok) {
       if (!eigrpPorton(r, p, csalad) || !portFent(p)) continue;
@@ -3954,7 +3018,7 @@
     for (const [k, t] of a.topologia) {
       if (t.sajat && !kell.has(k)) {
         t.sajat = null;
-        valtozott4 = true;
+        valtozott6 = true;
       }
     }
     for (const [k, { h, p }] of kell) {
@@ -3962,11 +3026,11 @@
       const v = sajatVektor(p);
       if (!t.sajat || t.sajat.savszel !== v.savszel || t.sajat.keses !== v.keses) {
         t.sajat = v;
-        valtozott4 = true;
+        valtozott6 = true;
       }
       void k;
     }
-    return valtozott4;
+    return valtozott6;
   }
   function forrasokUjraszamol(r, csalad) {
     const a = all3(r, csalad);
@@ -4064,10 +3128,10 @@
   }
   function utvonalakOssze(r, csalad) {
     const a = all3(r, csalad);
-    const lista4 = [];
+    const lista5 = [];
     for (const t of a.topologia.values()) {
       if (t.sajat || !t.utak.length || t.allapot === "A") continue;
-      lista4.push({
+      lista5.push({
         halozat: t.halozat,
         hossz: t.hossz,
         metrika: t.legjobb,
@@ -4079,7 +3143,7 @@
         }))
       });
     }
-    a.utvonalak = lista4;
+    a.utvonalak = lista5;
     valtozas3(r);
   }
   function kerdezKuld(r, csalad, t) {
@@ -4092,7 +3156,7 @@
       for (const n of I.szomszedok.values()) {
         t.kerdezett.add(n.kulcs);
         dbgCsomag(r, `Sending QUERY on ${nev} nbr ${n.cim}`);
-        kuld3(r, p, csalad, { tipus: "query", bejegyzesek: [b] }, { cim: n.cim, mac: n.mac });
+        kuld2(r, p, csalad, { tipus: "query", bejegyzesek: [b] }, { cim: n.cim, mac: n.mac });
       }
     }
     if (!t.kerdezett.size) {
@@ -4251,7 +3315,7 @@
       void k;
     }
     dbgCsomag(r, `Sending REPLY on ${p.nev} nbr ${n.cim}`);
-    kuld3(r, p, csalad, { tipus: "reply", bejegyzesek: valasz }, { cim: n.cim, mac: n.mac });
+    kuld2(r, p, csalad, { tipus: "reply", bejegyzesek: valasz }, { cim: n.cim, mac: n.mac });
     dualErtekel(r, csalad);
     hirdetMindenhol(r, csalad);
     void a;
@@ -4464,8 +3528,670 @@
     return eigrpTopologia(r, csalad).find((t) => t.kulcs === kulcs2(csalad, cim, hossz)) || null;
   }
 
+  // src/mag/bgp.js
+  var BGP_AD = { ebgp: 20, ibgp: 200 };
+  var ALAP_HOLD2 = 180;
+  var ALAP_KEEPALIVE = 60;
+  var UJRAPROBA = 5e3;
+  var SAJAT_SULY = 32768;
+  var ORIGIN_SORREND = { i: 0, e: 1, "?": 2 };
+  function bgpKonfig(r) {
+    if (r.gyarto === "mikrotik") {
+      const peldanyok = (r.bgpPeldanyok || []).filter((p) => !p.letiltva);
+      const kapcsolatok = r.bgpKapcsolatok || [];
+      if (!peldanyok.length && !kapcsolatok.length) return null;
+      const szomszedok = [];
+      for (const k of kapcsolatok) {
+        const p = peldanyok.find((x) => x.nev === k.peldany);
+        if (!p || !k.remoteCim) continue;
+        const halozatok2 = (r.cimListak || []).filter((c) => !c.letiltva && k.halozatLista && c.lista === k.halozatLista).map((c) => ({ halozat: halozatSzam(ipSzam(c.cim), c.hossz), hossz: c.hossz }));
+        szomszedok.push({
+          kulcs: k.nev,
+          cim: k.remoteCim,
+          remoteAs: k.remoteAs || null,
+          helyiAs: k.as || p.as || null,
+          leallitva: !!k.letiltva,
+          halozatok: halozatok2,
+          nev: k.nev,
+          routerId: p.routerId || "",
+          szerep: k.szerep
+        });
+      }
+      const p0 = peldanyok[0];
+      return { as: p0 ? p0.as || null : null, routerId: p0 ? p0.routerId || "" : "", naplo: false, szomszedok, ros: true };
+    }
+    const b = r.bgp;
+    if (!b) return null;
+    const halozatok = b.halozatok.map((n) => ({ halozat: halozatSzam(ipSzam(n.cim), n.hossz), hossz: n.hossz }));
+    return {
+      as: b.as,
+      routerId: b.routerId,
+      naplo: b.naplo !== false,
+      ros: false,
+      szomszedok: b.szomszedok.map((n) => ({
+        kulcs: n.cim,
+        cim: n.cim,
+        remoteAs: n.remoteAs,
+        helyiAs: b.as,
+        leallitva: !!n.leallitva,
+        halozatok,
+        nev: n.cim,
+        leiras: n.leiras || ""
+      }))
+    };
+  }
+  var belso4 = /* @__PURE__ */ new WeakMap();
+  function all4(r) {
+    let a = belso4.get(r);
+    if (!a) {
+      belso4.set(r, a = {
+        fut: false,
+        rid: null,
+        /** kulcs → szomszéd-állapot */
+        szomszedok: /* @__PURE__ */ new Map(),
+        /** 'X/n' → az összes ismert út (a legjobb az első) */
+        tabla: /* @__PURE__ */ new Map(),
+        /** a routing táblának átadott útvonalak */
+        utvonalak: [],
+        verzio: 1,
+        /** a saját, ténylegesen hirdethető hálózatok kulcsai */
+        sajatok: /* @__PURE__ */ new Set(),
+        ridHiba: false
+      });
+    }
+    return a;
+  }
+  function most4(r) {
+    return r.halozat ? r.halozat.ora.ido : 0;
+  }
+  function naplo4(r, ...sorok2) {
+    if (!r.halozat) return;
+    for (const s of sorok2) r.halozat.naplo(r, s);
+  }
+  function valtozas4(r) {
+    if (r.halozat) r.halozat.esemeny({ tipus: "allapot" });
+  }
+  function dbg(r, szoveg) {
+    if (r.debug && r.debug.bgp) naplo4(r, `BGP: ${szoveg}`);
+  }
+  function dbgUpd(r, szoveg) {
+    if (r.debug && r.debug.bgpUpdate) naplo4(r, `BGP(0): ${szoveg}`);
+  }
+  function bgpKulcs(halozat, hossz) {
+    return `${ipSzoveg(halozat)}/${hossz}`;
+  }
+  function kulcsBont2(k) {
+    const [h, l] = k.split("/");
+    return { halozat: ipSzam(h), hossz: Number(l) };
+  }
+  function asHex(n) {
+    return (Number(n) >>> 0).toString(16).toUpperCase().padStart(4, "0");
+  }
+  function bgpAutoRouterId(r) {
+    const valaszt = (lista5) => lista5.reduce((m, p) => m === null || ipSzam(p.ip) > ipSzam(m) ? p.ip : m, null);
+    const lo = r.portok.filter((p) => p.tipus === "Loopback" && p.ip && portFent(p));
+    if (lo.length) return valaszt(lo);
+    const tobbi = r.portok.filter((p) => p.ip && portFent(p));
+    return tobbi.length ? valaszt(tobbi) : null;
+  }
+  function szomszedPortja(r, cim) {
+    const nev = kapcsoltPort4(r, ipSzam(cim));
+    return nev ? r.portok.find((p) => p.nev === nev) : null;
+  }
+  function fajta(n) {
+    return n.remoteAs !== null && n.helyiAs !== null && n.remoteAs === n.helyiAs ? "ibgp" : "ebgp";
+  }
+  function kuld3(r, N, torzs, { szamol = true } = {}) {
+    const h = r.halozat;
+    if (!h) return false;
+    const a = all4(r);
+    const adat = { ...torzs, as: N.b.helyiAs, rid: N.b.routerId || a.rid };
+    if (szamol) {
+      N.kuldott++;
+      if (N.stat[torzs.tipus]) N.stat[torzs.tipus][0]++;
+    }
+    return routerKuld4(h, r, N.b.cim, { protokoll: "bgp", bgp: adat }, { ttl: fajta(N.b) === "ebgp" ? 1 : 255 });
+  }
+  function allapotValt2(r, N, uj) {
+    if (N.allapot === uj) return;
+    dbg(r, `${N.b.cim} went from ${N.allapot} to ${uj}`);
+    N.allapot = uj;
+  }
+  function ujSzomszed(b) {
+    return {
+      b,
+      allapot: "Idle",
+      /** mióta Established (ms), vagy null */
+      fel: null,
+      /** mikor bomlott utoljára (ms), vagy null = még soha nem volt fent */
+      le: null,
+      remoteRid: null,
+      tanultAs: null,
+      /** kapott utak: 'X/n' → út */
+      kapott: /* @__PURE__ */ new Map(),
+      /** amit kihirdettünk neki: 'X/n' → aláírás */
+      hirdetett: /* @__PURE__ */ new Map(),
+      kuldott: 0,
+      kapottDb: 0,
+      /** üzenetfajtánként: [küldött, kapott] */
+      stat: { open: [0, 0], notification: [0, 0], update: [0, 0], keepalive: [0, 0] },
+      /** hányszor épült fel (Connections established) */
+      felepulesek: 0,
+      kovProba: 0,
+      probak: 0,
+      holdLejar: 0,
+      kovKeepalive: 0,
+      utolsoOlvas: 0,
+      utolsoIr: 0,
+      flapok: 0,
+      utolsoOk: "",
+      port: null,
+      utolsoFrissites: 0
+    };
+  }
+  function lebont(r, N, ok, { ertesit = null, naplozz = true } = {}) {
+    const fent = N.allapot === "Established";
+    if (ertesit) kuld3(r, N, { tipus: "notification", kod: ertesit });
+    if (fent) {
+      N.le = most4(r);
+      N.flapok++;
+      N.utolsoOk = ok;
+      const cfg = bgpKonfig(r);
+      if (naplozz && cfg && cfg.naplo) {
+        naplo4(
+          r,
+          `%BGP-5-ADJCHANGE: neighbor ${N.b.cim} Down ${ok}`,
+          `%BGP_SESSION-5-ADJCHANGE: neighbor ${N.b.cim} IPv4 Unicast topology base removed from session  ${ok}`
+        );
+      }
+    }
+    allapotValt2(r, N, "Idle");
+    N.fel = null;
+    N.kapott = /* @__PURE__ */ new Map();
+    N.hirdetett = /* @__PURE__ */ new Map();
+    N.kovProba = most4(r) + UJRAPROBA;
+    N.probak = 0;
+  }
+  function felepult(r, N) {
+    allapotValt2(r, N, "Established");
+    N.fel = most4(r);
+    N.felepulesek++;
+    N.holdLejar = most4(r) + ALAP_HOLD2 * 1e3;
+    N.kovKeepalive = most4(r) + ALAP_KEEPALIVE * 1e3;
+    N.kapott = /* @__PURE__ */ new Map();
+    N.hirdetett = /* @__PURE__ */ new Map();
+    const cfg = bgpKonfig(r);
+    if (cfg && cfg.naplo) naplo4(r, `%BGP-5-ADJCHANGE: neighbor ${N.b.cim} Up `);
+  }
+  function proba(r, N) {
+    const ido = most4(r);
+    N.probak++;
+    N.kovProba = ido + (N.probak <= 2 ? 1e3 : UJRAPROBA);
+    const p = szomszedPortja(r, N.b.cim);
+    if (!p && fajta(N.b) === "ebgp") {
+      allapotValt2(r, N, keres4(r, ipSzam(N.b.cim)) ? "Active" : "Idle");
+      return;
+    }
+    if (N.b.helyiAs === null) return;
+    allapotValt2(r, N, "Active");
+    N.port = p ? p.nev : null;
+    if (kuld3(r, N, { tipus: "open", hold: ALAP_HOLD2, valasz: false }, { szamol: false })) N.utolsoIr = ido;
+  }
+  function bgpFogad(h, r, p, cs) {
+    const a = all4(r);
+    const cfg = bgpKonfig(r);
+    if (!cfg || !a.fut) return;
+    const d = cs.bgp;
+    const N = [...a.szomszedok.values()].find((x) => x.b.cim === cs.forrasIp);
+    if (!N || N.b.leallitva) {
+      if (d.tipus === "open") dbg(r, `passive open failed - ${cs.forrasIp} is not configured as a neighbor`);
+      return;
+    }
+    N.kapottDb++;
+    if (N.stat[d.tipus]) N.stat[d.tipus][1]++;
+    N.utolsoOlvas = most4(r);
+    if (d.tipus === "open") return openFogad(r, N, d);
+    if (d.tipus === "notification") return ertesitesFogad(r, N, d);
+    if (d.tipus === "keepalive") {
+      N.holdLejar = most4(r) + ALAP_HOLD2 * 1e3;
+      if (N.allapot === "OpenConfirm") {
+        felepult(r, N);
+        igazit3(r);
+      }
+      return;
+    }
+    if (d.tipus === "update" && N.allapot === "Established") {
+      N.holdLejar = most4(r) + ALAP_HOLD2 * 1e3;
+      frissitesFogad2(r, N, d);
+      igazit3(r);
+    }
+  }
+  function openFogad(r, N, d) {
+    if (N.b.remoteAs !== null && d.as !== N.b.remoteAs) {
+      const cfg = bgpKonfig(r);
+      if (cfg.naplo) naplo4(r, `%BGP-3-NOTIFICATION: sent to neighbor ${N.b.cim} passive 2/2 (peer in wrong AS) 2 bytes ${asHex(d.as)}`);
+      kuld3(r, N, { tipus: "notification", kod: "2/2", szoveg: "peer in wrong AS", adat: asHex(d.as) });
+      if (N.allapot === "Established") lebont(r, N, "BGP Notification sent");
+      else allapotValt2(r, N, "Active");
+      return;
+    }
+    if (N.b.helyiAs === null) return;
+    N.remoteRid = d.rid;
+    N.tanultAs = d.as;
+    N.port = (szomszedPortja(r, N.b.cim) || {}).nev || null;
+    if (N.allapot === "Established") {
+      lebont(r, N, "Peer closed the session");
+    }
+    if (d.valasz) {
+      N.kuldott++;
+      N.stat.open[0]++;
+    } else kuld3(r, N, { tipus: "open", hold: ALAP_HOLD2, valasz: true });
+    kuld3(r, N, { tipus: "keepalive" });
+    N.utolsoIr = most4(r);
+    allapotValt2(r, N, "OpenConfirm");
+  }
+  function ertesitesFogad(r, N, d) {
+    const cfg = bgpKonfig(r);
+    const szoveg = d.szoveg ? ` (${d.szoveg})` : "";
+    if (cfg.naplo) {
+      naplo4(r, `%BGP-3-NOTIFICATION: received from neighbor ${N.b.cim} ${N.allapot === "Established" ? "" : "active "}${d.kod}${szoveg} ${d.adat ? `2 bytes ${d.adat}` : "0 bytes"}`);
+    }
+    if (N.allapot === "Established") lebont(r, N, "BGP Notification received");
+    else {
+      allapotValt2(r, N, "Idle");
+      N.kovProba = most4(r) + UJRAPROBA;
+    }
+    igazit3(r);
+  }
+  function frissitesFogad2(r, N, d) {
+    const helyi = N.b.helyiAs;
+    for (const v of d.visszavont || []) {
+      const k = bgpKulcs(v.halozat, v.hossz);
+      if (N.kapott.delete(k)) dbgUpd(r, `${N.b.cim} rcv UPDATE about ${k} -- withdrawn`);
+    }
+    for (const u of d.uj || []) {
+      const k = bgpKulcs(u.halozat, u.hossz);
+      if (fajta(N.b) === "ebgp" && u.asPath.includes(helyi)) {
+        dbgUpd(r, `${N.b.cim} rcv UPDATE about ${k} -- DENIED due to: AS-PATH contains our own AS;`);
+        N.kapott.delete(k);
+        continue;
+      }
+      dbgUpd(r, `${N.b.cim} rcvd UPDATE w/ attr: nexthop ${u.kovetkezo}, origin ${u.origin}${u.med !== void 0 ? `, metric ${u.med}` : ""}, path ${u.asPath.join(" ")}`);
+      dbgUpd(r, `${N.b.cim} rcvd ${k}`);
+      const regi = N.kapott.get(k);
+      const azonos = regi && regi.asPath.join(" ") === u.asPath.join(" ") && regi.kovetkezo === u.kovetkezo;
+      N.kapott.set(k, {
+        halozat: u.halozat,
+        hossz: u.hossz,
+        asPath: [...u.asPath],
+        kovetkezo: u.kovetkezo,
+        origin: u.origin,
+        med: u.med,
+        honnan: N.b.kulcs,
+        cim: N.b.cim,
+        rid: N.remoteRid,
+        fajta: fajta(N.b),
+        ido: azonos ? regi.ido : most4(r)
+      });
+    }
+    N.utolsoFrissites = most4(r);
+  }
+  function igpTabla(r) {
+    return tabla4(r, { bgpNelkul: true });
+  }
+  function elerheto(tabla, ip) {
+    const n = ipSzam(ip);
+    return tabla.some((e) => !e.lehetLe && halozatSzam(n, e.hossz) === e.halozat);
+  }
+  function osszehasonlit(a, b, ros) {
+    const s = (x) => x.honnan === null ? SAJAT_SULY : 0;
+    if (s(a) !== s(b)) return s(b) - s(a);
+    if (a.asPath.length !== b.asPath.length) return a.asPath.length - b.asPath.length;
+    if (a.origin !== b.origin) return ORIGIN_SORREND[a.origin] - ORIGIN_SORREND[b.origin];
+    const ma = a.med || 0;
+    const mb = b.med || 0;
+    if (a.asPath[0] === b.asPath[0] && ma !== mb) return ma - mb;
+    if (a.fajta !== b.fajta) return a.fajta === "ebgp" ? -1 : 1;
+    if (!ros && a.fajta === "ebgp" && b.fajta === "ebgp" && a.ido !== b.ido) return a.ido - b.ido;
+    const ra = ipSzam(a.rid || "0.0.0.0");
+    const rb = ipSzam(b.rid || "0.0.0.0");
+    if (ra !== rb) return ra - rb;
+    return ipSzam(a.cim || "0.0.0.0") - ipSzam(b.cim || "0.0.0.0");
+  }
+  function sajatHalozatok(r, cfg, igp) {
+    const ki = /* @__PURE__ */ new Map();
+    for (const n of cfg.szomszedok) {
+      for (const x of n.halozatok) {
+        const k = bgpKulcs(x.halozat, x.hossz);
+        if (ki.has(k)) continue;
+        const e = igp.find((t) => t.halozat === x.halozat && t.hossz === x.hossz && t.kod !== "L" && !t.lehetLe);
+        if (e) ki.set(k, { halozat: x.halozat, hossz: x.hossz, med: e.metrika || 0 });
+      }
+    }
+    return ki;
+  }
+  function tablaSzamol(r, cfg) {
+    const a = all4(r);
+    const igp = igpTabla(r);
+    const sajat2 = sajatHalozatok(r, cfg, igp);
+    a.sajatok = new Set(sajat2.keys());
+    const uj = /* @__PURE__ */ new Map();
+    if (!cfg.ros) {
+      for (const [k, s] of sajat2) {
+        uj.set(k, [{
+          halozat: s.halozat,
+          hossz: s.hossz,
+          asPath: [],
+          kovetkezo: "0.0.0.0",
+          origin: "i",
+          med: s.med,
+          honnan: null,
+          cim: null,
+          rid: a.rid,
+          fajta: "sajat",
+          ido: 0,
+          ervenyes: true
+        }]);
+      }
+    }
+    for (const N of a.szomszedok.values()) {
+      if (N.allapot !== "Established") continue;
+      for (const [k, u] of N.kapott) {
+        const ut = { ...u, ervenyes: elerheto(igp, u.kovetkezo) };
+        if (!uj.has(k)) uj.set(k, []);
+        uj.get(k).push(ut);
+      }
+    }
+    const utvonalak = [];
+    let valtozott6 = false;
+    for (const [k, utak] of uj) {
+      utak.sort((x, y) => x.ervenyes !== y.ervenyes ? x.ervenyes ? -1 : 1 : osszehasonlit(x, y, cfg.ros));
+      const legjobb2 = utak[0];
+      legjobb2.legjobb = legjobb2.ervenyes;
+      const regi = a.tabla.get(k);
+      const regiLegjobb = regi && regi[0];
+      if (!regiLegjobb || regiLegjobb.honnan !== legjobb2.honnan || regiLegjobb.asPath.join() !== legjobb2.asPath.join()) valtozott6 = true;
+      const ad = BGP_AD[legjobb2.fajta === "ibgp" ? "ibgp" : "ebgp"];
+      const igpBej = igp.find((t) => t.halozat === legjobb2.halozat && t.hossz === legjobb2.hossz && t.kod !== "L");
+      legjobb2.ribHiba = legjobb2.honnan !== null && !!igpBej && igpBej.ad <= ad;
+      if (legjobb2.ervenyes && legjobb2.honnan !== null && !legjobb2.ribHiba) {
+        utvonalak.push({
+          halozat: legjobb2.halozat,
+          hossz: legjobb2.hossz,
+          ad,
+          metrika: legjobb2.med || 0,
+          belso: legjobb2.fajta === "ibgp",
+          utak: [{ kovetkezo: ipSzam(legjobb2.kovetkezo), port: null, ido: legjobb2.ido }]
+        });
+      }
+    }
+    for (const k of a.tabla.keys()) if (!uj.has(k)) valtozott6 = true;
+    if (valtozott6) a.verzio++;
+    a.tabla = uj;
+    a.utvonalak = utvonalak;
+    return valtozott6;
+  }
+  function kimeno(r, N, cfg) {
+    const a = all4(r);
+    const ki = /* @__PURE__ */ new Map();
+    const p = szomszedPortja(r, N.b.cim);
+    const sajatCim3 = p ? p.ip : bgpAutoRouterId(r) || "0.0.0.0";
+    const eb = fajta(N.b) === "ebgp";
+    const hozzaad2 = (k, u) => {
+      ki.set(k, {
+        halozat: u.halozat,
+        hossz: u.hossz,
+        asPath: eb ? [N.b.helyiAs, ...u.asPath] : [...u.asPath],
+        kovetkezo: eb || u.honnan === null ? sajatCim3 : u.kovetkezo,
+        origin: u.origin,
+        // A MED csak a szomszéd AS-ig jut el: a saját hálózatnál megy, a tanultnál nem.
+        med: u.honnan === null ? u.med : void 0
+      });
+    };
+    const igp = igpTabla(r);
+    for (const x of N.b.halozatok) {
+      const k = bgpKulcs(x.halozat, x.hossz);
+      if (!a.sajatok.has(k)) continue;
+      const e = igp.find((t) => t.halozat === x.halozat && t.hossz === x.hossz && t.kod !== "L");
+      hozzaad2(k, { halozat: x.halozat, hossz: x.hossz, asPath: [], origin: "i", med: cfg.ros ? void 0 : e ? e.metrika || 0 : 0, honnan: null });
+    }
+    for (const [k, utak] of a.tabla) {
+      if (ki.has(k)) continue;
+      const u = utak[0];
+      if (!u.ervenyes || u.honnan === null) continue;
+      if (u.honnan === N.b.kulcs && (cfg.ros || !eb)) continue;
+      if (!eb && u.fajta === "ibgp") continue;
+      hozzaad2(k, u);
+    }
+    return ki;
+  }
+  function alairas(u) {
+    return `${u.asPath.join(" ")}|${u.kovetkezo}|${u.origin}|${u.med === void 0 ? "" : u.med}`;
+  }
+  function hirdetMindenkinek(r, cfg) {
+    const a = all4(r);
+    for (const N of a.szomszedok.values()) {
+      if (N.allapot !== "Established") continue;
+      const ki = kimeno(r, N, cfg);
+      const uj = [];
+      const visszavont = [];
+      for (const [k, u] of ki) {
+        const s = alairas(u);
+        if (N.hirdetett.get(k) !== s) {
+          uj.push(u);
+          N.hirdetett.set(k, s);
+        }
+      }
+      for (const k of [...N.hirdetett.keys()]) {
+        if (!ki.has(k)) {
+          visszavont.push(kulcsBont2(k));
+          N.hirdetett.delete(k);
+        }
+      }
+      if (uj.length || visszavont.length) {
+        kuld3(r, N, { tipus: "update", uj, visszavont });
+        N.utolsoIr = most4(r);
+      }
+    }
+  }
+  function leallit3(r) {
+    const a = all4(r);
+    for (const N of a.szomszedok.values()) lebont(r, N, "Neighbor deleted", { ertesit: N.allapot === "Established" ? "6/3" : null });
+    a.szomszedok = /* @__PURE__ */ new Map();
+    a.tabla = /* @__PURE__ */ new Map();
+    a.utvonalak = [];
+    a.sajatok = /* @__PURE__ */ new Set();
+    a.fut = false;
+  }
+  function igazit3(r) {
+    const a = all4(r);
+    const cfg = bgpKonfig(r);
+    if (!cfg) {
+      if (a.fut) leallit3(r);
+      return;
+    }
+    const rid = cfg.routerId || bgpAutoRouterId(r);
+    if (!rid) {
+      if (a.fut) leallit3(r);
+      return;
+    }
+    if (a.fut && a.rid !== rid) {
+      for (const N of a.szomszedok.values()) lebont(r, N, "Router ID changed", { ertesit: N.allapot === "Established" ? "6/6" : null });
+    }
+    a.fut = true;
+    a.rid = rid;
+    const kulcsok = new Set(cfg.szomszedok.map((n) => n.kulcs));
+    for (const [k, N] of [...a.szomszedok]) {
+      if (!kulcsok.has(k)) {
+        lebont(r, N, "Neighbor deleted", { ertesit: N.allapot === "Established" ? "6/3" : null });
+        a.szomszedok.delete(k);
+      }
+    }
+    for (const b of cfg.szomszedok) {
+      let N = a.szomszedok.get(b.kulcs);
+      if (!N) {
+        N = ujSzomszed(b);
+        a.szomszedok.set(b.kulcs, N);
+        N.kovProba = most4(r);
+      } else {
+        const regi = N.b;
+        N.b = b;
+        if (regi.cim !== b.cim || regi.remoteAs !== b.remoteAs || regi.helyiAs !== b.helyiAs) {
+          if (N.allapot !== "Idle") lebont(r, N, "Remote AS changed", { ertesit: N.allapot === "Established" ? "6/6" : null });
+          N.kovProba = most4(r);
+        }
+      }
+      if (b.leallitva) {
+        if (N.allapot === "Established") lebont(r, N, "Admin. shutdown", { ertesit: "6/2" });
+        allapotValt2(r, N, "Idle");
+        N.adminLe = true;
+        continue;
+      }
+      if (N.adminLe) {
+        N.adminLe = false;
+        N.kovProba = most4(r);
+      }
+      if (N.allapot === "Established" && fajta(b) === "ebgp") {
+        const p = szomszedPortja(r, b.cim);
+        if (!p) lebont(r, N, "Interface flap");
+      }
+    }
+    tablaSzamol(r, cfg);
+    hirdetMindenkinek(r, cfg);
+    valtozas4(r);
+  }
+  function bgpValtozott(r) {
+    if (!r.halozat) return;
+    igazit3(r);
+  }
+  function bgpPortValtozott(h, r) {
+    if (bgpKonfig(r) || all4(r).fut) igazit3(r);
+  }
+  function bgpTorol(r, cim = null, { soft = false } = {}) {
+    const a = all4(r);
+    if (!a.fut) return;
+    for (const N of a.szomszedok.values()) {
+      if (cim && N.b.cim !== cim) continue;
+      if (soft) {
+        N.hirdetett = /* @__PURE__ */ new Map();
+        continue;
+      }
+      if (N.allapot === "Established") lebont(r, N, "User reset", { ertesit: "6/4" });
+      N.kovProba = most4(r) + 1e3;
+    }
+    igazit3(r);
+  }
+  function bgpIndit(h) {
+    const routerek = h.eszkozok.filter((e) => e.tipus === "router");
+    if (!routerek.length) return;
+    const lep = () => {
+      for (const r of routerek) {
+        const a = all4(r);
+        const cfg = bgpKonfig(r);
+        if (!cfg) {
+          if (a.fut) igazit3(r);
+          continue;
+        }
+        if (!a.fut) {
+          igazit3(r);
+          if (!a.fut) continue;
+        }
+        const ido = h.ora.ido;
+        for (const N of [...a.szomszedok.values()]) {
+          if (N.b.leallitva) continue;
+          if (N.allapot === "Established") {
+            if (ido >= N.holdLejar) {
+              if (cfg.naplo) naplo4(r, `%BGP-3-NOTIFICATION: sent to neighbor ${N.b.cim} 4/0 (hold time expired) 0 bytes`);
+              lebont(r, N, "BGP Notification sent", { ertesit: "4/0" });
+              continue;
+            }
+            if (ido >= N.kovKeepalive) {
+              kuld3(r, N, { tipus: "keepalive" });
+              N.utolsoIr = ido;
+              N.kovKeepalive = ido + ALAP_KEEPALIVE * 1e3;
+            }
+          } else if (ido >= N.kovProba) {
+            proba(r, N);
+          }
+        }
+        tablaSzamol(r, cfg);
+        hirdetMindenkinek(r, cfg);
+      }
+      h.ora.utemez(1e3, lep);
+    };
+    h.ora.utemez(1e3, lep);
+  }
+  function bgpUtvonalak(r) {
+    const a = belso4.get(r);
+    if (!a || !a.fut) return [];
+    return a.utvonalak.map((e) => ({ ...e, utak: e.utak.map((u) => ({ ...u })) }));
+  }
+  function bgpAllapot(r) {
+    const a = all4(r);
+    const cfg = bgpKonfig(r);
+    return { fut: a.fut, rid: a.rid, verzio: a.verzio, as: cfg ? cfg.as : null, sajatok: [...a.sajatok] };
+  }
+  function bgpSzomszedok(r) {
+    const a = all4(r);
+    const ido = most4(r);
+    return [...a.szomszedok.values()].map((N) => ({
+      kulcs: N.b.kulcs,
+      nev: N.b.nev,
+      cim: N.b.cim,
+      remoteAs: N.b.remoteAs,
+      tanultAs: N.tanultAs,
+      helyiAs: N.b.helyiAs,
+      leallitva: N.b.leallitva,
+      leiras: N.b.leiras || "",
+      fajta: fajta(N.b),
+      allapot: N.allapot,
+      fel: N.fel,
+      le: N.le,
+      ido,
+      remoteRid: N.remoteRid,
+      kuldott: N.kuldott,
+      kapottDb: N.kapottDb,
+      stat: JSON.parse(JSON.stringify(N.stat)),
+      felepulesek: N.felepulesek,
+      elotag: N.kapott.size,
+      hirdetettDb: N.hirdetett.size,
+      flapok: N.flapok,
+      utolsoOk: N.utolsoOk,
+      utolsoOlvas: N.utolsoOlvas,
+      utolsoIr: N.utolsoIr,
+      utolsoFrissites: N.utolsoFrissites,
+      port: N.port,
+      helyiCim: (szomszedPortja(r, N.b.cim) || {}).ip || "",
+      routerId: N.b.routerId || a.rid
+    })).sort((x, y) => ipSzam(x.cim) - ipSzam(y.cim));
+  }
+  function bgpTabla(r) {
+    const a = all4(r);
+    if (!a.fut) return [];
+    return [...a.tabla.entries()].map(([kulcs3, utak]) => ({ kulcs: kulcs3, halozat: utak[0].halozat, hossz: utak[0].hossz, utak: utak.map((u) => ({ ...u, asPath: [...u.asPath] })) })).sort((x, y) => x.halozat - y.halozat || x.hossz - y.hossz);
+  }
+  function bgpBejegyzes(r, szoveg) {
+    const [h, l] = String(szoveg).split("/");
+    const hossz = Number(l);
+    const k = bgpKulcs(halozatSzam(ipSzam(h), hossz), hossz);
+    return bgpTabla(r).find((t) => t.kulcs === k) || null;
+  }
+  function bgpHirdetett(r, kulcs3) {
+    const a = all4(r);
+    const N = a.szomszedok.get(kulcs3);
+    const cfg = bgpKonfig(r);
+    if (!N || N.allapot !== "Established" || !cfg) return [];
+    return [...kimeno(r, N, cfg).entries()].map(([k, u]) => ({ kulcs: k, ...u })).sort((x, y) => x.halozat - y.halozat || x.hossz - y.hossz);
+  }
+  function bgpKapott(r, kulcs3) {
+    const a = all4(r);
+    const N = a.szomszedok.get(kulcs3);
+    if (!N) return [];
+    return [...N.kapott.entries()].map(([k, u]) => ({ kulcs: k, ...u, asPath: [...u.asPath] })).sort((x, y) => x.halozat - y.halozat || x.hossz - y.hossz);
+  }
+
   // src/mag/utvonal.js
-  var AD = { C: 0, L: 0, S: 1, D: 90, O: 110, R: 120 };
+  var AD = { C: 0, L: 0, S: 1, B: 20, D: 90, O: 110, R: 120 };
   var NULL0 = "Null0";
   function portFent(p) {
     if (p.leallitva) return false;
@@ -4480,7 +4206,7 @@
   }
   function kapcsolt4(r) {
     const t = [];
-    for (const p of r.portok) {
+    for (const p of l3Portok(r)) {
       if (!p.ip || !portFent(p)) continue;
       const ip = ipSzam(p.ip);
       const hossz = prefixHossz(p.maszk);
@@ -4489,6 +4215,14 @@
     }
     return t;
   }
+  function kapcsoltPort4(r, ip) {
+    for (const p of l3Portok(r)) {
+      if (!p.ip || !portFent(p)) continue;
+      const h = prefixHossz(p.maszk);
+      if (halozatSzam(ipSzam(p.ip), h) === halozatSzam(ip, h)) return p.nev;
+    }
+    return null;
+  }
   function statikus4(r, alap) {
     const t = [];
     for (const s of r.statikus) {
@@ -4496,7 +4230,7 @@
       const hossz = prefixHossz(s.maszk);
       let ut = null;
       if (s.interfesz) {
-        const p = r.portok.find((x) => x.nev === s.interfesz);
+        const p = l3Portok(r).find((x) => x.nev === s.interfesz);
         if (p && portFent(p)) ut = { kovetkezo: s.kovetkezo ? ipSzam(s.kovetkezo) : null, port: p.nev };
       } else {
         const kov = ipSzam(s.kovetkezo);
@@ -4519,7 +4253,7 @@
     }
     return jo;
   }
-  function tabla4(r, { ospfNelkul = false } = {}) {
+  function tabla4(r, { ospfNelkul = false, bgpNelkul = false } = {}) {
     const kapcsolt = kapcsolt4(r);
     const rip = ripUtvonalak(r, 4).map((e) => ({
       kod: "R",
@@ -4548,9 +4282,18 @@
       utak: e.utak,
       osszegzes: e.osszegzes
     }));
+    const bgp = bgpNelkul ? [] : bgpUtvonalak(r).map((e) => ({
+      kod: "B",
+      halozat: e.halozat,
+      hossz: e.hossz,
+      ad: e.ad,
+      metrika: e.metrika,
+      utak: e.utak,
+      belso: e.belso
+    }));
     const statikus = statikus4(r, [...kapcsolt, ...eigrp, ...ospf, ...rip]);
     const nyertes = /* @__PURE__ */ new Map();
-    for (const e of [...kapcsolt, ...statikus, ...eigrp, ...ospf, ...rip]) {
+    for (const e of [...kapcsolt, ...statikus, ...bgp, ...eigrp, ...ospf, ...rip]) {
       const kulcs3 = `${e.halozat}/${e.hossz}/${e.kod === "L" ? "L" : ""}`;
       const regi = nyertes.get(kulcs3);
       if (!regi || e.ad < regi.ad || regi.lehetLe && !e.lehetLe) nyertes.set(kulcs3, e);
@@ -4590,7 +4333,7 @@
   }
   function kapcsolt6(r) {
     const t = [];
-    for (const p of r.portok) {
+    for (const p of l3Portok(r)) {
       if (!portFent(p)) continue;
       for (const c of p.ipv6) {
         const cim = ipv6Elemez(c.cim);
@@ -4616,7 +4359,7 @@
       let ut = null;
       const kov = s.kovetkezo ? ipv6Elemez(s.kovetkezo) : null;
       if (s.interfesz) {
-        const p = r.portok.find((x) => x.nev === s.interfesz);
+        const p = l3Portok(r).find((x) => x.nev === s.interfesz);
         if (p && portFent(p) && ipv6Engedelyezve(p)) ut = { kovetkezo: kov, port: p.nev };
       } else if (kov && !linkLocalE(kov)) {
         if (legjobb6(alap, kov)) ut = { kovetkezo: kov, port: null };
@@ -4712,31 +4455,31 @@
   var ELERHETETLEN_KORLAT = 500;
   var ROUTER_PING_VARAKOZAS = 2e3;
   var belso5 = /* @__PURE__ */ new WeakMap();
-  function allapot2(r) {
+  function allapot(r) {
     let a = belso5.get(r);
-    if (!a) belso5.set(r, a = { varok: /* @__PURE__ */ new Map(), sorszam: 1, utolsoElerhetetlen: -Infinity, ndSor: /* @__PURE__ */ new Map() });
+    if (!a) belso5.set(r, a = { varok: /* @__PURE__ */ new Map(), sorszam: 1, utolsoElerhetetlen: -Infinity, ndSor: /* @__PURE__ */ new Map(), arpSor: /* @__PURE__ */ new Map() });
     return a;
   }
   function csoportMac(mac) {
     return mac.startsWith("01005e") || mac.startsWith("3333");
   }
   function port(r, nev) {
-    return r.portok.find((p) => p.nev === nev);
+    return l3Portok(r).find((p) => p.nev === nev);
   }
   function keretKuld(h, r, p, celMac, tipus, adat) {
     h.kuld(r, p, { azon: ujKeretAzon(), forrasMac: p.mac, celMac, tipus, adat });
   }
   function sajat4(r, ip) {
-    return r.portok.some((p) => p.ip === ip && portFent(p));
+    return l3Portok(r).some((p) => p.ip === ip && portFent(p));
   }
-  function sajat62(r, cel, bePort) {
+  function sajat6(r, cel, bePort) {
     const c = ipv6Elemez(cel);
     if (!c) return false;
     if (linkLocalE(c)) {
       const ll = bePort && portLinkLocal(bePort);
       return !!ll && ipv6Szoveg(ll) === cel;
     }
-    return r.portok.some((p) => portFent(p) && p.ipv6.some((x) => x.cim === cel));
+    return l3Portok(r).some((p) => portFent(p) && p.ipv6.some((x) => x.cim === cel));
   }
   function portForras6(p) {
     if (p.ipv6.length) return p.ipv6[0].cim;
@@ -4765,6 +4508,21 @@
       keretKuld(h, r, p, b.mac, "ipv4", csomag);
       return true;
     }
+    if (r.gyarto === "mikrotik") {
+      const a = allapot(r);
+      const kulcs3 = `${p.nev}|${kovetkezo}`;
+      let sor2 = a.arpSor.get(kulcs3);
+      if (sor2) {
+        if (sor2.csomagok.length >= 3) return false;
+        sor2.csomagok.push(csomag);
+        return true;
+      }
+      sor2 = { csomagok: [csomag], idozito: null };
+      a.arpSor.set(kulcs3, sor2);
+      sor2.idozito = h.ora.utemez(ND_VARAKOZAS, () => a.arpSor.delete(kulcs3));
+      arpKerdez(h, r, p, kovetkezo);
+      return true;
+    }
     arpKerdez(h, r, p, kovetkezo);
     return false;
   }
@@ -4775,7 +4533,7 @@
       keretKuld(h, r, p, b.mac, "ipv6", csomag);
       return true;
     }
-    const a = allapot2(r);
+    const a = allapot(r);
     const kulcs3 = `${p.nev}|${kovetkezo}`;
     let sor2 = a.ndSor.get(kulcs3);
     if (sor2) {
@@ -4789,9 +4547,9 @@
     ndKerdez(h, r, p, kovetkezo);
     return true;
   }
-  function ndTanul2(h, r, p, cim, mac) {
+  function ndTanul(h, r, p, cim, mac) {
     r.ndTabla[cim] = { mac, port: p.nev, ido: h.ora.ido };
-    const a = allapot2(r);
+    const a = allapot(r);
     const kulcs3 = `${p.nev}|${cim}`;
     const sor2 = a.ndSor.get(kulcs3);
     if (!sor2) return;
@@ -4819,7 +4577,7 @@
   function icmpHiba4(h, r, bePort, csomag, tipus) {
     if (hibaUzenet(csomag) || !bePort.ip) return;
     if (tipus === "elerhetetlen") {
-      const a = allapot2(r);
+      const a = allapot(r);
       if (h.ora.ido - a.utolsoElerhetetlen < ELERHETETLEN_KORLAT) return;
       a.utolsoElerhetetlen = h.ora.ido;
     }
@@ -4829,7 +4587,7 @@
   function icmpHiba6(h, r, bePort, csomag, tipus) {
     if (hibaUzenet(csomag)) return;
     if (tipus === "elerhetetlen") {
-      const a = allapot2(r);
+      const a = allapot(r);
       if (h.ora.ido - a.utolsoElerhetetlen < ELERHETETLEN_KORLAT) return;
       a.utolsoElerhetetlen = h.ora.ido;
     }
@@ -4851,12 +4609,18 @@
     h.esemeny({ tipus: "fogadva", eszkoz: r, port: p, keret: keret2 });
     if (keret2.tipus === "arp") return arpFogad(h, r, p, keret2.adat);
     if (keret2.tipus === "ipv4") return ipv4Fogad(h, r, p, keret2.adat, keret2);
-    if (keret2.tipus === "ipv6") return ipv6Fogad2(h, r, p, keret2);
+    if (keret2.tipus === "ipv6") return ipv6Fogad(h, r, p, keret2);
     return void 0;
   }
   function arpFogad(h, r, p, arp) {
     if (!p.ip || arp.celIp !== p.ip || arp.kuldoIp === "0.0.0.0") return;
     r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
+    const sor2 = allapot(r).arpSor.get(`${p.nev}|${arp.kuldoIp}`);
+    if (sor2) {
+      allapot(r).arpSor.delete(`${p.nev}|${arp.kuldoIp}`);
+      h.ora.lemond(sor2.idozito);
+      for (const cs of sor2.csomagok) keretKuld(h, r, p, arp.kuldoMac, "ipv4", cs);
+    }
     if (arp.muvelet === "keres") {
       keretKuld(h, r, p, arp.kuldoMac, "arp", { muvelet: "valasz", kuldoMac: p.mac, kuldoIp: p.ip, celMac: arp.kuldoMac, celIp: arp.kuldoIp });
     }
@@ -4865,6 +4629,7 @@
     if (!p.ip) return;
     if (cs.celIp === "255.255.255.255" || CSOPORT4.includes(cs.celIp) || sajat4(r, cs.celIp)) return helyi4(h, r, p, cs, keret2);
     if (cs.protokoll === "ospf" || cs.protokoll === "eigrp") return;
+    if (!tovabbitE(r)) return h.eldob(r, p, { tipus: "ipv4", adat: cs }, `${r.hostname}: az „ip routing” nincs bekapcsolva, ezért a switch nem továbbítja a csomagot a(z) ${cs.celIp} felé.`);
     const ttl = cs.ttl - 1;
     if (ttl <= 0) return icmpHiba4(h, r, p, cs, "ido-lejart");
     const ut = keres4(r, ipSzam(cs.celIp));
@@ -4896,20 +4661,21 @@
         return;
       }
       const sorszam = t === "echo-valasz" ? cs.icmp.sorszam : cs.icmp.eredeti && cs.icmp.eredeti.sorszam;
-      const v = allapot2(r).varok.get(sorszam);
+      const v = allapot(r).varok.get(sorszam);
       if (v) v({ tipus: t, kitol: cs.forrasIp, ttl: cs.ttl, keses: cs.keses || 0 });
       return;
     }
     if (cs.protokoll === "udp" && cs.udp.port === 520) ripFogad4(h, r, p, cs);
     if (cs.protokoll === "ospf") ospfFogad(h, r, p, cs, 4, keret2.forrasMac);
     if (cs.protokoll === "eigrp") eigrpFogad(h, r, p, cs, 4, keret2.forrasMac);
+    if (cs.protokoll === "bgp" && sajat4(r, cs.celIp)) bgpFogad(h, r, p, cs);
   }
-  function ipv6Fogad2(h, r, p, keret2) {
+  function ipv6Fogad(h, r, p, keret2) {
     const cs = keret2.adat;
     if (!ipv6Engedelyezve(p)) return;
     if (cs.protokoll === "icmpv6" && cs.icmp.tipus === "ns") {
-      if (!sajat62(r, cs.icmp.cel, p)) return;
-      ndTanul2(h, r, p, cs.forras, keret2.forrasMac);
+      if (!sajat6(r, cs.icmp.cel, p)) return;
+      ndTanul(h, r, p, cs.forras, keret2.forrasMac);
       keretKuld(h, r, p, keret2.forrasMac, "ipv6", {
         forras: cs.icmp.cel,
         cel: cs.forras,
@@ -4921,11 +4687,11 @@
       return;
     }
     if (cs.protokoll === "icmpv6" && cs.icmp.tipus === "na") {
-      ndTanul2(h, r, p, cs.icmp.cel, keret2.forrasMac);
+      ndTanul(h, r, p, cs.icmp.cel, keret2.forrasMac);
       return;
     }
     const c = ipv6Elemez(cs.cel);
-    if (csoportcimE(c) || sajat62(r, cs.cel, p)) return helyi6(h, r, p, cs, keret2);
+    if (csoportcimE(c) || sajat6(r, cs.cel, p)) return helyi6(h, r, p, cs, keret2);
     if (!r.ipv6Routing) return;
     const hop = cs.hop - 1;
     if (hop <= 0) return icmpHiba6(h, r, p, cs, "ido-lejart");
@@ -4945,7 +4711,7 @@
     }
   }
   function helyi6(h, r, p, cs, keret2) {
-    if (cs.forras && linkLocalE(ipv6Elemez(cs.forras))) ndTanul2(h, r, p, cs.forras, keret2.forrasMac);
+    if (cs.forras && linkLocalE(ipv6Elemez(cs.forras))) ndTanul(h, r, p, cs.forras, keret2.forrasMac);
     if (cs.protokoll === "icmpv6") {
       const t = cs.icmp.tipus;
       if (t === "echo-keres") {
@@ -4959,7 +4725,7 @@
         return;
       }
       const sorszam = t === "echo-valasz" ? cs.icmp.sorszam : cs.icmp.eredeti && cs.icmp.eredeti.sorszam;
-      const v = allapot2(r).varok.get(sorszam);
+      const v = allapot(r).varok.get(sorszam);
       if (v) v({ tipus: t, kitol: cs.forras, ttl: cs.hop, keses: cs.keses || 0 });
       return;
     }
@@ -4968,10 +4734,10 @@
     if (cs.protokoll === "eigrp") eigrpFogad(h, r, p, cs, 6, keret2.forrasMac);
   }
   function routerPing(h, r, cel, cb, { ttl, varakozas = ROUTER_PING_VARAKOZAS, forras = null } = {}) {
-    const a = allapot2(r);
+    const a = allapot(r);
     const v6 = cel.includes(":");
     const celNormal = v6 ? ipv6Normal(cel) : cel;
-    if (v6 ? sajat62(r, celNormal, null) : sajat4(r, celNormal)) {
+    if (v6 ? sajat6(r, celNormal, null) : sajat4(r, celNormal)) {
       return h.ora.utemez(1, () => cb({ fajta: "valasz", kitol: celNormal, keses: 0 }));
     }
     const sorszam = a.sorszam++;
@@ -4985,7 +4751,7 @@
     };
     const idozito = h.ora.utemez(varakozas, () => vege({ fajta: "idotullepes" }));
     a.varok.set(sorszam, (v) => {
-      if (v.tipus === "echo-valasz") vege({ fajta: "valasz", kitol: v.kitol, keses: v.keses });
+      if (v.tipus === "echo-valasz") vege({ fajta: "valasz", kitol: v.kitol, keses: v.keses, ttl: v.ttl });
       else if (v.tipus === "ido-lejart") vege({ fajta: "ido-lejart", kitol: v.kitol, keses: v.keses });
       else vege({ fajta: "elerhetetlen", kitol: v.kitol, keses: v.keses });
     });
@@ -5005,6 +4771,1268 @@
     if (!p.ip) return false;
     const hl = prefixHossz(p.maszk);
     return halozatSzam(ipSzam(p.ip), hl) === halozatSzam(ipSzam(ip), hl);
+  }
+
+  // src/mag/hid.js
+  var HID_MAC_ELETKOR = 3e5;
+  function hidPortja(sw, interfesz) {
+    return sw.hidPortok.find((hp) => hp.interfesz === interfesz && !hp.letiltva) || null;
+  }
+  function aktivTag(sw, hid, nev) {
+    if (nev === hid.nev) return !hid.letiltva;
+    const p = sw.portok.find((x) => x.nev === nev);
+    return !!(p && p.fent && hidPortja(sw, nev) && hidPortja(sw, nev).hid === hid.nev);
+  }
+  function tagsag(sw, hid, vlan, { csakAktiv = false } = {}) {
+    const cimkezett = [];
+    const cimkezetlen = [];
+    const hozza = (lista5, nev) => {
+      if (!lista5.includes(nev) && (!csakAktiv || aktivTag(sw, hid, nev))) lista5.push(nev);
+    };
+    for (const s of sw.hidVlanok) {
+      if (s.letiltva || s.hid !== hid.nev || !sorVlanjai(s).includes(vlan)) continue;
+      for (const n of s.cimkezett) hozza(cimkezett, n);
+      for (const n of s.cimkezetlen) if (!cimkezett.includes(n)) hozza(cimkezetlen, n);
+    }
+    for (const d of dinamikusTagok(sw, hid, vlan)) if (!cimkezett.includes(d)) hozza(cimkezetlen, d);
+    return { cimkezett, cimkezetlen };
+  }
+  function dinamikusTagok(sw, hid, vlan) {
+    const ki = [];
+    if (hid.pvid === vlan && hid.kerettipus !== "admit-only-vlan-tagged") ki.push(hid.nev);
+    for (const hp of sw.hidPortok) {
+      if (hp.hid !== hid.nev || hp.letiltva) continue;
+      if (hp.pvid === vlan && hp.kerettipus !== "admit-only-vlan-tagged") ki.push(hp.interfesz);
+    }
+    return ki;
+  }
+  function ismertVlanok(sw, hid) {
+    const v = /* @__PURE__ */ new Set();
+    for (const s of sw.hidVlanok) if (s.hid === hid.nev && !s.letiltva) for (const n of sorVlanjai(s)) v.add(n);
+    v.add(hid.pvid);
+    for (const hp of sw.hidPortok) if (hp.hid === hid.nev && !hp.letiltva) v.add(hp.pvid);
+    return [...v].sort((a, b) => a - b);
+  }
+  function bemenetBeall(sw, hid, bemenet) {
+    return bemenet === hid.nev ? hid : hidPortja(sw, bemenet);
+  }
+  function hidBe(sw, hid, bemenet, cimke) {
+    if (!hid.vlanSzures) return { ok: true, vlan: null };
+    const b = bemenetBeall(sw, hid, bemenet);
+    if (cimke === void 0 && b.kerettipus === "admit-only-vlan-tagged") {
+      return { ok: false, miert: `${bemenet}: csak címkés keretet fogad (frame-types=admit-only-vlan-tagged), ez pedig címke nélküli.` };
+    }
+    if (cimke !== void 0 && b.kerettipus === "admit-only-untagged-and-priority-tagged") {
+      return { ok: false, miert: `${bemenet}: csak címke nélküli keretet fogad (frame-types=admit-only-untagged-and-priority-tagged), ez pedig ${cimke}-es címkével jött.` };
+    }
+    const vlan = cimke !== void 0 ? cimke : b.pvid;
+    if (b.bemenetiSzures) {
+      const t = tagsag(sw, hid, vlan);
+      if (!t.cimkezett.includes(bemenet) && !t.cimkezetlen.includes(bemenet)) {
+        return { ok: false, miert: `${bemenet} nem tagja a ${vlan}-es VLAN-nak (bemeneti szűrés), ezért ${sw.hostname} eldobta a keretet.` };
+      }
+    }
+    return { ok: true, vlan };
+  }
+  function hidKi(sw, hid, vlan, kimenet, eredetiCimke) {
+    if (vlan === null) return { ok: true, cimke: eredetiCimke };
+    const t = tagsag(sw, hid, vlan);
+    if (t.cimkezett.includes(kimenet)) return { ok: true, cimke: vlan };
+    if (t.cimkezetlen.includes(kimenet)) return { ok: true, cimke: void 0 };
+    return { ok: false };
+  }
+  function hidUzemmod(sw, port2) {
+    const hp = hidPortja(sw, port2.nev);
+    if (!hp) return "access";
+    const hid = hidKeres(sw, hp.hid);
+    if (!hid || !hid.vlanSzures) return "access";
+    const trunk = sw.hidVlanok.some((s) => !s.letiltva && s.hid === hid.nev && s.cimkezett.includes(port2.nev));
+    return trunk ? "trunk" : "access";
+  }
+  function hidMacTabla(sw) {
+    const ido = sw.halozat ? sw.halozat.ora.ido : 0;
+    sw.macTabla = (sw.macTabla || []).filter((b) => ido - b.ido < HID_MAC_ELETKOR);
+    return sw.macTabla;
+  }
+  function macTanul(sw, hid, vlan, mac, port2, ido) {
+    const t = hidMacTabla(sw);
+    const v = vlan === null ? 0 : vlan;
+    const b = t.find((x) => x.hid === hid.nev && x.vlan === v && x.mac === mac);
+    if (b) {
+      b.port = port2;
+      b.ido = ido;
+    } else {
+      t.push({ hid: hid.nev, vlan: v, mac, port: port2, ido });
+    }
+  }
+  function hidFogad(h, sw, port2, keret2) {
+    if (keret2.tipus === "vtp") return;
+    const hp = hidPortja(sw, port2.nev);
+    if (!hp) return h.eldob(sw, port2, keret2, `${port2.nev} nincs egyetlen bridge-ben sem, ezért ${sw.hostname} nem továbbítja a keretet.`);
+    const hid = hidKeres(sw, hp.hid);
+    if (!hid || hid.letiltva) return h.eldob(sw, port2, keret2, `A(z) ${hp.hid} bridge le van tiltva.`);
+    const be = hidBe(sw, hid, port2.nev, keret2.vlan);
+    if (!be.ok) return h.eldob(sw, port2, keret2, be.miert);
+    tovabbit(h, sw, hid, port2.nev, be.vlan, keret2);
+  }
+  function tovabbit(h, sw, hid, forras, vlan, keret2) {
+    if (forras !== hid.nev && keret2.forrasMac !== SZORAS) macTanul(sw, hid, vlan, keret2.forrasMac, forras, h.ora.ido);
+    const v = vlan === null ? 0 : vlan;
+    let celok;
+    if (keret2.celMac === hid.mac) {
+      celok = [hid.nev];
+    } else {
+      const ismert = keret2.celMac !== SZORAS && hidMacTabla(sw).find((b) => b.hid === hid.nev && b.vlan === v && b.mac === keret2.celMac);
+      if (ismert) {
+        if (ismert.port === forras) return;
+        celok = [ismert.port];
+      } else {
+        celok = [hid.nev, ...sw.hidPortok.filter((hp) => hp.hid === hid.nev && !hp.letiltva).map((hp) => hp.interfesz)].filter((n) => n !== forras);
+      }
+    }
+    for (const cel of celok) {
+      const ki = hidKi(sw, hid, vlan, cel, keret2.vlan);
+      if (!ki.ok) continue;
+      if (cel === hid.nev) {
+        cpuFogad(h, sw, hid, ki.cimke, keret2);
+        continue;
+      }
+      const p = sw.portok.find((x) => x.nev === cel);
+      if (!p || !p.fent) continue;
+      h.kuld(sw, p, { ...keret2, vlan: ki.cimke });
+    }
+  }
+  function l3Kapcsolat(sw, ifNev) {
+    const hid = hidKeres(sw, ifNev);
+    if (hid) return hid.letiltva ? null : { hid, cimke: void 0 };
+    const v = sw.vlanIfek.find((x) => x.nev === ifNev);
+    if (!v || v.letiltva) return null;
+    const szulo = hidKeres(sw, v.interfesz);
+    if (!szulo || szulo.letiltva) return null;
+    return { hid: szulo, cimke: v.vlanId };
+  }
+  function sajatVegpontok(sw) {
+    return l3Portok(sw).filter((p) => p.virtualis && p.fent).map((p) => ({ ip: p.ip, ifNev: p.nev, mac: p.mac }));
+  }
+  function cpuFogad(h, sw, hid, cimke, keret2) {
+    let ifNev = hid.nev;
+    if (cimke !== void 0) {
+      const v = sw.vlanIfek.find((x) => !x.letiltva && x.interfesz === hid.nev && x.vlanId === cimke);
+      if (!v) return;
+      ifNev = v.nev;
+    }
+    const p = l3Portok(sw).find((x) => x.nev === ifNev);
+    if (p) routerFogad(h, sw, p, { ...keret2, vlan: void 0 });
+  }
+  function cpuKuld(sw, ifNev, keret2) {
+    const h = sw.halozat;
+    if (!h) return;
+    const k = l3Kapcsolat(sw, ifNev);
+    if (!k) return;
+    const be = hidBe(sw, k.hid, k.hid.nev, k.cimke);
+    if (!be.ok) return;
+    tovabbit(h, sw, k.hid, k.hid.nev, be.vlan, { ...keret2, vlan: k.cimke });
+  }
+  function elarasztas(h, kezdo) {
+    const pc = [];
+    const cpu = [];
+    const latott = /* @__PURE__ */ new Set();
+    const sor2 = [];
+    const kuldPortrol = (eszkoz, port2, cimke) => {
+      if (!port2.fent) return;
+      const tul = h.szomszed(eszkoz, port2);
+      if (tul) sor2.push({ eszkoz: tul.eszkoz, port: tul.port, cimke });
+    };
+    const hidban = (sw, hid, forras, vlan, eredetiCimke) => {
+      const tagok = [hid.nev, ...sw.hidPortok.filter((hp) => hp.hid === hid.nev && !hp.letiltva).map((hp) => hp.interfesz)];
+      for (const cel of tagok) {
+        if (cel === forras) continue;
+        const ki = hidKi(sw, hid, vlan, cel, eredetiCimke);
+        if (!ki.ok) continue;
+        if (cel === hid.nev) {
+          let ifNev = hid.nev;
+          if (ki.cimke !== void 0) {
+            const v = sw.vlanIfek.find((x) => !x.letiltva && x.interfesz === hid.nev && x.vlanId === ki.cimke);
+            if (!v) continue;
+            ifNev = v.nev;
+          }
+          cpu.push({ sw, ifNev });
+          continue;
+        }
+        const p = sw.portok.find((x) => x.nev === cel);
+        if (p) kuldPortrol(sw, p, ki.cimke);
+      }
+    };
+    if (kezdo.hid) {
+      const be = hidBe(kezdo.sw, kezdo.hid, kezdo.hid.nev, kezdo.cimke);
+      if (be.ok) hidban(kezdo.sw, kezdo.hid, kezdo.hid.nev, be.vlan, kezdo.cimke);
+    } else {
+      kuldPortrol(kezdo.eszkoz, kezdo.port, void 0);
+    }
+    while (sor2.length) {
+      const { eszkoz, port: port2, cimke } = sor2.shift();
+      const kulcs3 = `${eszkoz.hostname}|${port2.nev}|${cimke}`;
+      if (latott.has(kulcs3) || !port2.fent) continue;
+      latott.add(kulcs3);
+      if (eszkoz.tipus === "pc") {
+        if (cimke === void 0 && !pc.includes(eszkoz)) pc.push(eszkoz);
+        continue;
+      }
+      if (eszkoz.gyarto !== "mikrotik") continue;
+      const hp = hidPortja(eszkoz, port2.nev);
+      if (!hp) continue;
+      const hid = hidKeres(eszkoz, hp.hid);
+      if (!hid || hid.letiltva) continue;
+      const be = hidBe(eszkoz, hid, port2.nev, cimke);
+      if (be.ok) hidban(eszkoz, hid, port2.nev, be.vlan, cimke);
+    }
+    return { pc, cpu };
+  }
+  function kezelhetoE(h, pc, sw, ip) {
+    if (!pc.ip || !pc.maszk || !pc.portok[0].fent) return false;
+    const ep = sajatVegpontok(sw).find((x) => x.ip === ip);
+    if (!ep) return false;
+    const hossz = sw.ipCimek.find((x) => x.cim === ip && x.interfesz === ep.ifNev).hossz;
+    const maszkHossz = pc.maszk.split(".").reduce((a, o) => a + (Number(o) >>> 0).toString(2).replace(/0/g, "").length, 0);
+    if (halozatSzam(ipSzam(pc.ip), maszkHossz) !== halozatSzam(ipSzam(ip), maszkHossz)) return false;
+    if (halozatSzam(ipSzam(pc.ip), hossz) !== halozatSzam(ipSzam(ip), hossz)) return false;
+    const oda = elarasztas(h, { eszkoz: pc, port: pc.portok[0] });
+    if (!oda.cpu.some((c) => c.sw === sw && c.ifNev === ep.ifNev)) return false;
+    const k = l3Kapcsolat(sw, ep.ifNev);
+    const vissza = elarasztas(h, { sw, hid: k.hid, cimke: k.cimke });
+    return vissza.pc.includes(pc);
+  }
+
+  // src/mag/vtp.js
+  var VTP_IDOKOZ = 3e5;
+  var VTP_MAC = "01000ccccccc";
+  function kivonat(szoveg) {
+    let h1 = 2166136261;
+    let h2 = 16777619;
+    for (let i = 0; i < szoveg.length; i++) {
+      const c = szoveg.charCodeAt(i);
+      h1 = Math.imul(h1 ^ c, 16777619) >>> 0;
+      h2 = Math.imul(h2 ^ c, 1540483477) >>> 0;
+    }
+    return [h1, h2, Math.imul(h1 ^ h2, 2246822507) >>> 0, Math.imul(h2 + 2654435769, 3266489909) >>> 0];
+  }
+  function jelszoKivonat(jelszo) {
+    return kivonat("jelszo:" + jelszo).join("-");
+  }
+  function vtpVlanok(sw) {
+    const v = {};
+    for (const [szam, adat] of Object.entries(sw.vlanok)) if (!adat.gyari) v[szam] = adat.nev;
+    return v;
+  }
+  function vtpMd5(sw) {
+    const szoveg = JSON.stringify([sw.vtpTartomany, sw.vtpJelszo, sw.vtpRevizio, vtpVlanok(sw)]);
+    const bajtok2 = [];
+    for (const sz of kivonat(szoveg)) for (let i = 0; i < 4; i++) bajtok2.push(sz >>> 24 - 8 * i & 255);
+    return bajtok2;
+  }
+  function trunkPortok(sw) {
+    return sw.portok.filter((p) => p.fent && uzemmod(sw, p) === "trunk");
+  }
+  function hirdethet(sw) {
+    return !!sw.halozat && !!sw.vtpTartomany && sw.vtpMod !== "transparent";
+  }
+  function keret(sw, keres) {
+    return {
+      forrasMac: sw.mac,
+      celMac: VTP_MAC,
+      tipus: "vtp",
+      adat: {
+        kuldo: sw.hostname,
+        tartomany: sw.vtpTartomany,
+        revizio: sw.vtpRevizio,
+        verzio: sw.vtpVerzio,
+        jelszoKivonat: jelszoKivonat(sw.vtpJelszo),
+        vlanok: vtpVlanok(sw),
+        keres
+      }
+    };
+  }
+  function vtpHirdet(sw, { keres = false, kiveve = null, csak = null } = {}) {
+    if (!hirdethet(sw)) return;
+    const portok = csak ? [csak] : trunkPortok(sw).filter((p) => p !== kiveve);
+    for (const p of portok) sw.halozat.kuld(sw, p, keret(sw, keres));
+  }
+  function vtpVlanValtozas(sw) {
+    if (sw.vtpMod === "transparent") return;
+    sw.vtpRevizio++;
+    sw.vtpModositva = sw.halozat ? sw.halozat.ora.ido : 0;
+    vtpHirdet(sw);
+    if (sw.halozat) sw.halozat.esemeny({ tipus: "allapot" });
+  }
+  function vtpBeallitasValtozas(sw) {
+    vtpHirdet(sw, { keres: true });
+  }
+  function vtpTrunkValtozas(sw, port2) {
+    if (!sw.halozat) return;
+    const tul = sw.halozat.szomszed(sw, port2);
+    for (const [e, p] of [[sw, port2], tul ? [tul.eszkoz, tul.port] : [null, null]]) {
+      if (e && e.tipus === "switch" && p.fent && uzemmod(e, p) === "trunk") vtpHirdet(e, { keres: true, csak: p });
+    }
+  }
+  function atvesz(sw, a) {
+    for (const szam of Object.keys(sw.vlanok)) {
+      if (!sw.vlanok[szam].gyari && !(szam in a.vlanok)) delete sw.vlanok[szam];
+    }
+    for (const [szam, nev] of Object.entries(a.vlanok)) {
+      const v = sw.vlanok[szam];
+      if (v && v.gyari) continue;
+      sw.vlanok[szam] = { nev: nev || alapVlanNev(szam), gyari: false, tamogatott: true };
+    }
+    sw.vtpRevizio = a.revizio;
+    if (a.verzio === 2) sw.vtpVerzio = 2;
+    sw.vtpModositva = sw.halozat.ora.ido;
+  }
+  function vtpFogad(h, sw, port2, k) {
+    if (uzemmod(sw, port2) !== "trunk") return;
+    const a = k.adat;
+    if (sw.vtpMod === "transparent") {
+      if (sw.vtpVerzio === 2 || a.tartomany === sw.vtpTartomany) {
+        for (const p of trunkPortok(sw)) if (p !== port2) h.kuld(sw, p, k);
+      }
+      return;
+    }
+    if (!sw.vtpTartomany && a.tartomany) {
+      sw.vtpTartomany = a.tartomany;
+    }
+    if (a.tartomany !== sw.vtpTartomany) return;
+    if (a.jelszoKivonat !== jelszoKivonat(sw.vtpJelszo)) {
+      sw.vtpMd5Hiba = port2.rovid;
+      return h.eldob(sw, port2, k, `A VTP-hirdetés jelszava nem egyezik (${sw.hostname}), ezért nem fogadta el.`);
+    }
+    sw.vtpMd5Hiba = null;
+    if (a.revizio > sw.vtpRevizio) {
+      atvesz(sw, a);
+      h.esemeny({ tipus: "allapot" });
+      vtpHirdet(sw, { kiveve: port2 });
+    } else if (a.revizio < sw.vtpRevizio || a.keres) {
+      vtpHirdet(sw, { csak: port2 });
+    }
+  }
+  function vtpIdozitoIndit(h) {
+    const kor2 = () => {
+      for (const e of h.eszkozok) if (e.tipus === "switch") vtpHirdet(e);
+      h.ora.utemez(VTP_IDOKOZ, kor2);
+    };
+    h.ora.utemez(VTP_IDOKOZ, kor2);
+  }
+
+  // src/magyar.js
+  var EGYES = ["", "es", "es", "as", "es", "ös", "os", "es", "as", "es"];
+  var TIZES = ["", "es", "as", "as", "es", "es", "as", "es", "as", "es"];
+  function esRag(n) {
+    const x = Math.abs(Math.trunc(Number(n)));
+    let rag;
+    if (x === 0) rag = "s";
+    else if (x % 10 !== 0) rag = EGYES[x % 10];
+    else if (x % 100 !== 0) rag = TIZES[x % 100 / 10];
+    else if (x % 1e3 !== 0) rag = "as";
+    else rag = "es";
+    return `${n}-${rag}`;
+  }
+  function nevelo(n) {
+    const s = String(Math.abs(Math.trunc(Number(n))));
+    if (s === "1" || s[0] === "5") return "az";
+    if (s.length === 4 && s[0] === "1") return "az";
+    return "a";
+  }
+
+  // src/mag/kapcsolas.js
+  var MAC_ELETKOR = 3e5;
+  function uzemmod(sw, port2) {
+    if (sw.gyarto === "mikrotik") return hidUzemmod(sw, port2);
+    if (port2.mod === "trunk") return "trunk";
+    if (port2.mod === "access") return "access";
+    if (!port2.fent || !sw.halozat) return "access";
+    const tul = sw.halozat.szomszed(sw, port2);
+    if (!tul || tul.eszkoz.tipus !== "switch" || tul.eszkoz.gyarto === "mikrotik") return "access";
+    const m = tul.port.mod;
+    const t1 = sw.vtpTartomany;
+    const t2 = tul.eszkoz.vtpTartomany;
+    if (t1 && t2 && t1 !== t2 && m !== "trunk") return "access";
+    if (port2.mod === "dinamikus-auto") return m === "trunk" || m === "dinamikus-kezdemenyezo" ? "trunk" : "access";
+    if (port2.mod === "dinamikus-kezdemenyezo") return m === "access" ? "access" : "trunk";
+    return "access";
+  }
+  function vlanAktiv(sw, vlan) {
+    const v = sw.vlanok[vlan];
+    return !!v && v.tamogatott !== false;
+  }
+  function portTagja(sw, port2, vlan) {
+    if (port2.routed) return false;
+    if (uzemmod(sw, port2) === "trunk") return vlanAktiv(sw, vlan);
+    return port2.accessVlan === vlan;
+  }
+  function macTabla(sw) {
+    const ido = sw.halozat ? sw.halozat.ora.ido : 0;
+    sw.macTabla = (sw.macTabla || []).filter((b) => ido - b.ido < MAC_ELETKOR);
+    return sw.macTabla;
+  }
+  function macTorolPort(sw, portNev) {
+    sw.macTabla = (sw.macTabla || []).filter((b) => b.port !== portNev);
+  }
+  function macTanul2(sw, vlan, mac, portNev, ido) {
+    const t = macTabla(sw);
+    const b = t.find((x) => x.vlan === vlan && x.mac === mac);
+    if (b) {
+      b.port = portNev;
+      b.ido = ido;
+    } else {
+      t.push({ vlan, mac, port: portNev, ido });
+    }
+  }
+  function kapcsoloFogad(h, sw, port2, keret2) {
+    if (keret2.tipus === "vtp") return vtpFogad(h, sw, port2, keret2);
+    let vlan;
+    if (uzemmod(sw, port2) === "trunk") {
+      vlan = keret2.vlan !== void 0 ? keret2.vlan : port2.nativVlan;
+    } else {
+      if (keret2.vlan !== void 0) return h.eldob(sw, port2, keret2, "Címkés (802.1Q) keret érkezett egy access portra.");
+      vlan = port2.accessVlan;
+    }
+    if (!vlanAktiv(sw, vlan)) {
+      return h.eldob(sw, port2, keret2, `${nevelo(vlan) === "az" ? "Az" : "A"} ${esRag(vlan)} VLAN nem létezik ezen a switchen (${sw.hostname}), ezért a keretet eldobta.`);
+    }
+    if (keret2.forrasMac !== SZORAS) macTanul2(sw, vlan, keret2.forrasMac, port2.nev, h.ora.ido);
+    const svi = sw.l3 ? sviKeres(sw, vlan) : null;
+    if (svi && portFent(svi)) {
+      routerFogad(h, sw, svi, { ...keret2, vlan: void 0 });
+      if (keret2.celMac === svi.mac) return;
+    }
+    let kimenok;
+    const ismert = keret2.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret2.celMac);
+    if (ismert) {
+      if (ismert.port === port2.nev) return;
+      kimenok = sw.portok.filter((p) => p.nev === ismert.port);
+    } else {
+      kimenok = sw.portok.filter((p) => p !== port2);
+    }
+    for (const p of kimenok) {
+      if (!p.fent || !portTagja(sw, p, vlan)) continue;
+      const trunk = uzemmod(sw, p) === "trunk";
+      const cimke = trunk && vlan !== p.nativVlan ? vlan : void 0;
+      h.kuld(sw, p, { ...keret2, vlan: cimke });
+    }
+  }
+  function sviKuld(h, sw, svi, keret2) {
+    if (!h || !portFent(svi)) return;
+    const vlan = svi.vlan;
+    const ismert = keret2.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret2.celMac);
+    const kimenok = ismert ? sw.portok.filter((p) => p.nev === ismert.port) : sw.portok;
+    for (const p of kimenok) {
+      if (!p.fent || !portTagja(sw, p, vlan)) continue;
+      const trunk = uzemmod(sw, p) === "trunk";
+      const cimke = trunk && vlan !== p.nativVlan ? vlan : void 0;
+      h.kuld(sw, p, { ...keret2, azon: keret2.azon || ujKeretAzon(), vlan: cimke });
+    }
+  }
+
+  // src/modell/router.js
+  var ALAP_ROUTER_HOSTNAME = "Router";
+  var ROUTER_ROVID = { GigabitEthernet: "Gi", Serial: "Se", Loopback: "Lo" };
+  var LOOPBACK_MAX = 99;
+  function ujOspfPort() {
+    return { folyamat: null, terulet: null, koltseg: null, prioritas: 1, halozatTipus: "", hello: null, dead: null, hitelesites: "", kulcsok: {}, jelszo: "" };
+  }
+  function ujPort2(hostname, tipus, szam) {
+    return ujRouterPort(hostname, tipus, szam, tipus + szam, ROUTER_ROVID[tipus] + szam);
+  }
+  function ujRouterPort(hostname, tipus, szam, nev, rovid5) {
+    return {
+      nev,
+      rovid: rovid5,
+      tipus,
+      szam,
+      leallitva: tipus !== "Loopback",
+      fent: false,
+      mac: macNevbol(`router:${hostname}:${nev}`),
+      ip: "",
+      maszk: "",
+      ipv6: [],
+      linkLocal: "",
+      ipv6Be: false,
+      ripng: "",
+      ripngAlap: "",
+      eigrp6: null,
+      ospf: ujOspfPort(),
+      ospf6: ujOspfPort(),
+      mtu: null,
+      mtu6: null,
+      leiras: ""
+    };
+  }
+  function ujRip() {
+    return {
+      verzio: null,
+      halozatok: [],
+      passziv: [],
+      autoSummary: true,
+      alapUtvonal: false,
+      idozitok: { frissites: 30, ervenytelen: 180, visszatartas: 180, torles: 240 }
+    };
+  }
+  function ujOspf(folyamat) {
+    return { folyamat, routerId: "", halozatok: [], passziv: [], passzivAlap: false, nemPassziv: [], referencia: 100, alapUtvonal: "", maxUtak: 4 };
+  }
+  function ujEigrp(as, csalad = 4) {
+    return {
+      as,
+      routerId: "",
+      halozatok: [],
+      passziv: [],
+      passzivAlap: false,
+      nemPassziv: [],
+      autoSummary: true,
+      leallitva: csalad === 6,
+      maxUtak: 4
+    };
+  }
+  function ujBgp(as) {
+    return { as, routerId: "", szomszedok: [], halozatok: [], naplo: true };
+  }
+  function ujRouter4331(b = {}) {
+    const hostname = b.hostname || ALAP_ROUTER_HOSTNAME;
+    const portok = [];
+    for (let i = 0; i <= 2; i++) portok.push(ujPort2(hostname, "GigabitEthernet", `0/0/${i}`));
+    for (let i = 0; i <= 1; i++) portok.push(ujPort2(hostname, "Serial", `0/1/${i}`));
+    return {
+      tipus: "router",
+      modell: "ISR4331",
+      hostname,
+      portok,
+      /** IPv4 ARP-gyorstár: ip → { mac, port, ido } */
+      arpTabla: {},
+      /** IPv6-szomszédok (ND): cím (normál alak) → { mac, port, ido } */
+      ndTabla: {},
+      /** ip route: { halozat, maszk, kovetkezo?, interfesz? } (szövegként) */
+      statikus: [],
+      /** ipv6 route: { prefix: 'X::/n', kovetkezo?, interfesz? } */
+      statikus6: [],
+      ipv6Routing: false,
+      /** @type {RipBeallitas|null} */
+      rip: null,
+      /** RIPng-folyamatok: név → {} (a beállítások az interfészeken vannak) */
+      ripng: {},
+      /** @type {OspfBeallitas|null} router ospf N */
+      ospf: null,
+      /** @type {OspfBeallitas|null} ipv6 router ospf N */
+      ospf6: null,
+      /** @type {EigrpBeallitas|null} router eigrp AS */
+      eigrp: null,
+      /** @type {EigrpBeallitas|null} ipv6 router eigrp AS */
+      eigrp6: null,
+      /** @type {BgpBeallitas|null} router bgp AS */
+      bgp: null,
+      /** debug ip rip, debug ipv6 rip, debug ip|ipv6 ospf hello/adj, debug eigrp packets/neighbors, debug ip eigrp */
+      debug: {
+        rip: false,
+        ripng: false,
+        ospfHello: false,
+        ospfAdj: false,
+        ospf6Hello: false,
+        ospf6Adj: false,
+        eigrp: false,
+        eigrpCsomag: false,
+        eigrpSzomszed: false,
+        bgp: false,
+        bgpUpdate: false
+      }
+    };
+  }
+  function routerPort(r, nev) {
+    return r.portok.find((p) => p.nev === nev) || r.sviK && r.sviK.find((p) => p.nev === nev);
+  }
+  function loopbackLetrehoz(r, szam) {
+    const nev = `Loopback${szam}`;
+    let p = routerPort(r, nev);
+    if (!p) {
+      p = ujPort2(r.hostname, "Loopback", String(szam));
+      p.fent = true;
+      r.portok.push(p);
+      r.portok.sort(portSorrend);
+    }
+    return p;
+  }
+  var TIPUS_SORREND = { GigabitEthernet: 0, Serial: 1, Loopback: 2 };
+  function portSorrend(a, b) {
+    if (a.tipus !== b.tipus) return TIPUS_SORREND[a.tipus] - TIPUS_SORREND[b.tipus];
+    const x = a.szam.split("/").map(Number);
+    const y = b.szam.split("/").map(Number);
+    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
+    return 0;
+  }
+  function routerPortTipusok(r) {
+    const e = {};
+    for (const p of r.portok) if (p.tipus !== "Loopback") (e[p.tipus] = e[p.tipus] || []).push(p.szam);
+    e.Loopback = [];
+    for (let i = 0; i <= LOOPBACK_MAX; i++) e.Loopback.push(String(i));
+    return e;
+  }
+
+  // src/mag/l3.js
+  function l3Mezok() {
+    return {
+      ip: "",
+      maszk: "",
+      ipv6: [],
+      linkLocal: "",
+      ipv6Be: false,
+      ripng: "",
+      ripngAlap: "",
+      eigrp6: null,
+      ospf: ujOspfPort(),
+      ospf6: ujOspfPort(),
+      mtu: null,
+      mtu6: null,
+      leiras: ""
+    };
+  }
+  function l3PortKeszit(p) {
+    if (!p.ipv6) {
+      const m = l3Mezok();
+      for (const k of Object.keys(m)) if (!(k in p)) p[k] = m[k];
+    }
+    return p;
+  }
+  function l3Portok(r) {
+    if (r.tipus !== "switch") return r.portok;
+    if (r.gyarto === "mikrotik") return mtL3Portok(r);
+    if (!r.l3) return [];
+    return [...r.portok.filter((p) => p.routed), ...r.sviK];
+  }
+  function tovabbitE(r) {
+    return r.ipRouting !== false;
+  }
+  function routoltPortE(sw, port2) {
+    if (sw.gyarto === "mikrotik") return !port2.virtualis && l3Portok(sw).includes(port2);
+    return !!(sw.l3 && port2.routed);
+  }
+  function sviFent(sw, svi) {
+    if (!vlanAktiv(sw, svi.vlan)) return false;
+    return sw.portok.some((q) => !q.routed && !q.leallitva && q.fent && portTagja(sw, q, svi.vlan));
+  }
+  function ujSvi(sw, vlan) {
+    const p = {
+      nev: `Vlan${vlan}`,
+      rovid: `Vl${vlan}`,
+      tipus: "Vlan",
+      szam: String(vlan),
+      vlan,
+      virtualis: true,
+      leallitva: vlan === 1,
+      mac: sw.mac,
+      ...l3Mezok()
+    };
+    Object.defineProperty(p, "fent", { get: () => sviFent(sw, p), enumerable: false, configurable: true });
+    p.kuld = (keret2) => sviKuld(sw.halozat, sw, p, keret2);
+    return p;
+  }
+  function sviKeres(sw, vlan) {
+    return (sw.sviK || []).find((s) => s.vlan === vlan) || null;
+  }
+  function sviLetrehoz(sw, vlan) {
+    let s = sviKeres(sw, vlan);
+    if (!s) {
+      s = ujSvi(sw, vlan);
+      sw.sviK.push(s);
+      sw.sviK.sort((a, b) => a.vlan - b.vlan);
+    }
+    return s;
+  }
+  var mtVirtualisak = /* @__PURE__ */ new WeakMap();
+  function mtVirtualisPort(sw, nev, tipus) {
+    const p = {
+      nev,
+      rovid: nev,
+      tipus,
+      szam: "",
+      virtualis: true,
+      leallitva: false,
+      ...l3Mezok()
+    };
+    Object.defineProperty(p, "fent", { get: () => !!l3Kapcsolat(sw, nev), enumerable: false, configurable: true });
+    Object.defineProperty(p, "mac", { get: () => {
+      const k = l3Kapcsolat(sw, nev);
+      return k ? k.hid.mac : "";
+    }, enumerable: false, configurable: true });
+    p.kuld = (keret2) => cpuKuld(sw, nev, keret2);
+    return p;
+  }
+  function mtL3Portok(sw) {
+    let tar = mtVirtualisak.get(sw);
+    if (!tar) mtVirtualisak.set(sw, tar = /* @__PURE__ */ new Map());
+    const ki = [];
+    const hasznalt = /* @__PURE__ */ new Set();
+    for (const c of sw.ipCimek || []) {
+      if (c.letiltva || hasznalt.has(c.interfesz)) continue;
+      const fiz = sw.portok.find((p2) => p2.nev === c.interfesz);
+      let p = null;
+      if (fiz) {
+        if (hidPortja(sw, fiz.nev)) continue;
+        p = l3PortKeszit(fiz);
+      } else {
+        const fajta2 = sw.hidak.some((h) => h.nev === c.interfesz) ? "bridge" : sw.vlanIfek.some((v) => v.nev === c.interfesz) ? "vlan" : null;
+        if (!fajta2) continue;
+        p = tar.get(c.interfesz);
+        if (!p) tar.set(c.interfesz, p = mtVirtualisPort(sw, c.interfesz, fajta2));
+      }
+      p.ip = c.cim;
+      p.maszk = maszkSzoveg(c.hossz);
+      hasznalt.add(c.interfesz);
+      ki.push(p);
+    }
+    for (const q of sw.portok) {
+      if (!hasznalt.has(q.nev) && q.ip) {
+        q.ip = "";
+        q.maszk = "";
+      }
+    }
+    for (const nev of [...tar.keys()]) if (!hasznalt.has(nev)) tar.delete(nev);
+    return ki;
+  }
+
+  // src/modell/switch.js
+  var ALAP_HOSTNAME = "Switch";
+  function gyariVlanok() {
+    return {
+      1: { nev: "default", gyari: true, tamogatott: true },
+      1002: { nev: "fddi-default", gyari: true, tamogatott: false },
+      1003: { nev: "token-ring-default", gyari: true, tamogatott: false },
+      1004: { nev: "fddinet-default", gyari: true, tamogatott: false },
+      1005: { nev: "trnet-default", gyari: true, tamogatott: false }
+    };
+  }
+  var ROVID_TIPUSNEV = { FastEthernet: "Fa", GigabitEthernet: "Gi" };
+  function ujPort3(tipus, szam) {
+    return {
+      nev: tipus + szam,
+      rovid: ROVID_TIPUSNEV[tipus] + szam,
+      tipus,
+      szam,
+      leallitva: false,
+      accessVlan: 1,
+      mod: "dinamikus-auto",
+      nativVlan: 1,
+      fent: false
+    };
+  }
+  function ujSwitch2960(beallitasok = {}) {
+    const portok = [];
+    for (let i = 1; i <= 24; i++) portok.push(ujPort3("FastEthernet", `0/${i}`));
+    for (let i = 1; i <= 2; i++) portok.push(ujPort3("GigabitEthernet", `0/${i}`));
+    return {
+      tipus: "switch",
+      modell: "2960-24",
+      hostname: beallitasok.hostname || ALAP_HOSTNAME,
+      vtpMod: "server",
+      vlanok: gyariVlanok(),
+      portok,
+      macTabla: [],
+      mac: macNevbol("switch:" + (beallitasok.hostname || ALAP_HOSTNAME)),
+      vtpTartomany: "",
+      vtpJelszo: "",
+      vtpVerzio: 1,
+      vtpRevizio: 0,
+      vtpModositva: null,
+      vtpMd5Hiba: null
+    };
+  }
+  function ujSwitch3560(beallitasok = {}) {
+    const sw = ujSwitch2960(beallitasok);
+    sw.modell = "3560-24";
+    sw.l3 = true;
+    sw.ipRouting = false;
+    sw.sviK = [];
+    Object.assign(sw, {
+      arpTabla: {},
+      ndTabla: {},
+      statikus: [],
+      statikus6: [],
+      ipv6Routing: false,
+      rip: null,
+      ripng: {},
+      ospf: null,
+      ospf6: null,
+      eigrp: null,
+      eigrp6: null,
+      bgp: null,
+      debug: { rip: false, ripng: false }
+    });
+    for (const p of sw.portok) {
+      p.routed = false;
+      p.encapsulation = "";
+      p.mac = macNevbol(`switch:${sw.hostname}:${p.nev}`);
+      l3PortKeszit(p);
+    }
+    sviLetrehoz(sw, 1);
+    return sw;
+  }
+  function portKeres(sw, nev) {
+    return sw.portok.find((p) => p.nev === nev) || sw.sviK && sw.sviK.find((s) => s.nev === nev);
+  }
+  function portTipusok(sw) {
+    const eredmeny = {};
+    for (const p of sw.portok) {
+      (eredmeny[p.tipus] = eredmeny[p.tipus] || []).push(p.szam);
+    }
+    return eredmeny;
+  }
+  function alapVlanNev(szam) {
+    return "VLAN" + String(szam).padStart(4, "0");
+  }
+
+  // src/gyartok/ios/parancsok/alap.js
+  var SZO = {
+    no: { szo: "no", sugo: "Parancs visszavonása, alapérték visszaállítása" }
+  };
+  function kijelentkezes(ctx) {
+    ctx.kiir("", `${ctx.eszkoz.hostname} con0 is now available`, "", "", "", "", "", "Press RETURN to get started.", "");
+    ctx.modValt("felhasznalo");
+    ctx.kerdez("", () => {
+    });
+  }
+  function konfigBe(ctx) {
+    ctx.kiir("Enter configuration commands, one per line.  End with CNTL/Z.");
+    ctx.modValt("konfig");
+  }
+  function ervenyesGepnev(nev) {
+    return /^[A-Za-z][\x21-\x7e]*$/.test(nev);
+  }
+  var alapParancsok = [
+    // ---------- felhasználói és privilegizált mód ----------
+    {
+      modok: ["felhasznalo", "priv"],
+      szavak: [{ szo: "enable", sugo: "Belépés privilegizált (rendszergazdai) módba" }],
+      vegrehajt(ctx) {
+        if (ctx.mod === "felhasznalo") ctx.modValt("priv");
+      }
+    },
+    {
+      modok: ["priv"],
+      szavak: [{ szo: "disable", sugo: "Vissza a felhasználói módba" }],
+      vegrehajt(ctx) {
+        ctx.modValt("felhasznalo");
+      }
+    },
+    {
+      modok: ["felhasznalo", "priv"],
+      szavak: [{ szo: "exit", sugo: "Kilépés az eszközről (a munkamenet bezárása)" }],
+      vegrehajt: kijelentkezes
+    },
+    {
+      modok: ["felhasznalo", "priv"],
+      szavak: [{ szo: "logout", sugo: "Kilépés az eszközről (ugyanaz, mint az exit)" }],
+      vegrehajt: kijelentkezes
+    },
+    {
+      modok: ["priv"],
+      szavak: [
+        { szo: "configure", sugo: "Belépés konfigurációs módba" },
+        { szo: "terminal", sugo: "Beállítás innen, a parancssorból" }
+      ],
+      vegrehajt: konfigBe
+    },
+    {
+      // Csak „configure”: az eszköz megkérdezi, honnan jön a konfiguráció.
+      modok: ["priv"],
+      szavak: [{ szo: "configure", sugo: "Belépés konfigurációs módba" }],
+      vegrehajt(ctx) {
+        ctx.kerdez("Configuring from terminal, memory, or network [terminal]? ", (valasz, c) => {
+          const v = valasz.trim().toLowerCase();
+          if (v === "" || "terminal".startsWith(v)) konfigBe(c);
+          else if ("memory".startsWith(v) || "network".startsWith(v)) c.kiir("[Szimulátor] Ez a lehetőség a szimulátorban még nincs meg.");
+          else c.kiir('?Must be "terminal", "memory" or "network"');
+        });
+      }
+    },
+    // ---------- konfigurációs módok ----------
+    {
+      modok: ["konfig"],
+      szavak: [{ szo: "exit", sugo: "Kilépés a konfigurációs módból" }],
+      vegrehajt(ctx) {
+        ctx.modValt("priv");
+      }
+    },
+    {
+      modok: ALMODOK,
+      szavak: [{ szo: "exit", sugo: "Kilépés ebből az almódból (vissza a konfigurációs módba)" }],
+      vegrehajt(ctx) {
+        ctx.modValt("konfig");
+      }
+    },
+    {
+      modok: KONFIG_MODOK,
+      szavak: [{ szo: "end", sugo: "Kilépés a konfigurációból, vissza a privilegizált módba" }],
+      vegrehajt(ctx) {
+        ctx.modValt("priv");
+      }
+    },
+    {
+      modok: KONFIG_MODOK,
+      szavak: [{ szo: "do", sugo: "Privilegizált módú parancs futtatása (pl. do show vlan brief)" }, { tovabb: "priv" }]
+    },
+    {
+      modok: ["konfig"],
+      szavak: [
+        { szo: "hostname", sugo: "Az eszköz nevének beállítása" },
+        { param: "szo", kulcs: "nev", sugo: "Az eszköz új neve" }
+      ],
+      vegrehajt(ctx, { nev }) {
+        if (!ervenyesGepnev(nev)) {
+          ctx.kiir("% Hostname contains one or more illegal characters.");
+          return;
+        }
+        ctx.eszkoz.hostname = nev.slice(0, 63);
+      }
+    },
+    {
+      modok: ["konfig"],
+      szavak: [SZO.no, { szo: "hostname", sugo: "Az eszköz nevének visszaállítása az alapértékre" }],
+      vegrehajt(ctx) {
+        ctx.eszkoz.hostname = ALAP_HOSTNAME;
+      }
+    }
+  ];
+
+  // src/gyartok/ios/parancsok/vlan.js
+  var VLAN_SZO = { szo: "vlan", sugo: "VLAN létrehozása vagy szerkesztése" };
+  var VLAN_SZAM = { param: "szam", kulcs: "vlan", min: 1, max: 4094, sugo: "A VLAN száma" };
+  var KITERJESZTETT_TOL = 1006;
+  function kliensTiltas(ctx) {
+    if (ctx.eszkoz.vtpMod !== "client") return false;
+    ctx.kiir("VTP VLAN configuration not allowed when device is in CLIENT mode.");
+    return true;
+  }
+  var vlanParancsok = [
+    {
+      modok: ["konfig"],
+      szavak: [VLAN_SZO, VLAN_SZAM],
+      vegrehajt(ctx, { vlan }) {
+        const sw = ctx.eszkoz;
+        if (kliensTiltas(ctx)) return;
+        if (vlan >= KITERJESZTETT_TOL && sw.vtpMod !== "transparent") {
+          ctx.kiir("Extended VLAN(s) not allowed in current VTP mode.", "%Failed to commit extended VLAN(s) changes.");
+          return;
+        }
+        if (!sw.vlanok[vlan]) {
+          sw.vlanok[vlan] = { nev: alapVlanNev(vlan), gyari: false, tamogatott: true };
+          vtpVlanValtozas(sw);
+        }
+        ctx.modValt("konfig-vlan", { vlan });
+      }
+    },
+    {
+      modok: ["konfig"],
+      szavak: [SZO.no, { szo: "vlan", sugo: "VLAN törlése" }, VLAN_SZAM],
+      vegrehajt(ctx, { vlan }) {
+        const sw = ctx.eszkoz;
+        if (kliensTiltas(ctx)) return;
+        const v = sw.vlanok[vlan];
+        if (v && v.gyari) {
+          ctx.kiir(`%Default VLAN ${vlan} may not be deleted.`);
+          return;
+        }
+        if (!v) return;
+        delete sw.vlanok[vlan];
+        vtpVlanValtozas(sw);
+      }
+    },
+    {
+      modok: ["konfig-vlan"],
+      szavak: [
+        { szo: "name", sugo: "A VLAN nevének megadása" },
+        { param: "szo", kulcs: "nev", maxHossz: 32, sugo: "A VLAN neve (legfeljebb 32 karakter, szóköz nélkül)" }
+      ],
+      vegrehajt(ctx, { nev }) {
+        const szam = ctx.kontextus.vlan;
+        const v = ctx.eszkoz.vlanok[szam];
+        if (v.gyari) {
+          ctx.kiir(`%Default VLAN ${szam} may not have its name changed.`);
+          return;
+        }
+        if (v.nev === nev) return;
+        v.nev = nev;
+        vtpVlanValtozas(ctx.eszkoz);
+      }
+    },
+    {
+      modok: ["konfig-vlan"],
+      szavak: [SZO.no, { szo: "name", sugo: "A VLAN nevének visszaállítása (VLANxxxx)" }],
+      vegrehajt(ctx) {
+        const szam = ctx.kontextus.vlan;
+        const v = ctx.eszkoz.vlanok[szam];
+        if (!v.gyari && v.nev !== alapVlanNev(szam)) {
+          v.nev = alapVlanNev(szam);
+          vtpVlanValtozas(ctx.eszkoz);
+        }
+      }
+    }
+  ];
+
+  // src/mag/vegpont.js
+  var ARP_VARAKOZAS = 3e3;
+  var PING_VARAKOZAS = 4e3;
+  var ALAP_TTL = 128;
+  var belso6 = /* @__PURE__ */ new WeakMap();
+  function allapot2(pc) {
+    let a = belso6.get(pc);
+    if (!a) belso6.set(pc, a = { arpVarok: /* @__PURE__ */ new Map(), ndVarok: /* @__PURE__ */ new Map(), pingVarok: /* @__PURE__ */ new Map(), kovetkezoSorszam: 1 });
+    return a;
+  }
+  function nic(pc) {
+    return pc.portok[0];
+  }
+  function kuld4(h, pc, keret2) {
+    h.kuld(pc, nic(pc), { azon: ujKeretAzon(), forrasMac: pc.mac, ...keret2 });
+  }
+  function vanIp(pc) {
+    return !!pc.ip && !!pc.maszk;
+  }
+  function vanIpv6(pc) {
+    return !!pc.ipv6;
+  }
+  function pcLinkLocal(pc) {
+    return ipv6Szoveg(eui64LinkLocal(pc.mac));
+  }
+  function kovetkezoUgras(pc, celIp) {
+    if (celIp.includes(":")) return kovetkezoUgras6(pc, celIp);
+    if (egyHalozat(pc.ip, celIp, pc.maszk)) return celIp;
+    if (pc.atjaro && egyHalozat(pc.ip, pc.atjaro, pc.maszk)) return pc.atjaro;
+    return null;
+  }
+  function kovetkezoUgras6(pc, cel) {
+    const c = ipv6Elemez(cel);
+    if (linkLocalE(c)) return cel;
+    if (pc.ipv6 && ipv6EgyHalozat(ipv6Elemez(pc.ipv6), c, pc.ipv6Hossz || 64)) return cel;
+    return pc.ipv6Atjaro || null;
+  }
+  function sajat62(pc, cim) {
+    return cim === pc.ipv6 || cim === pcLinkLocal(pc);
+  }
+  function arpFelold(h, pc, ip, cb) {
+    if (ip.includes(":")) return ndFelold(h, pc, ip, cb);
+    const b = pc.arpTabla[ip];
+    if (b) return cb(b.mac);
+    const a = allapot2(pc);
+    const var_ = a.arpVarok.get(ip);
+    if (var_) {
+      var_.cbk.push(cb);
+      return;
+    }
+    const uj = { cbk: [cb], idozito: null };
+    a.arpVarok.set(ip, uj);
+    uj.idozito = h.ora.utemez(ARP_VARAKOZAS, () => {
+      a.arpVarok.delete(ip);
+      for (const f of uj.cbk) f(null);
+    });
+    kuld4(h, pc, {
+      celMac: SZORAS,
+      tipus: "arp",
+      adat: { muvelet: "keres", kuldoMac: pc.mac, kuldoIp: pc.ip, celMac: "000000000000", celIp: ip }
+    });
+  }
+  function ndFelold(h, pc, cim, cb) {
+    const b = pc.ndTabla[cim];
+    if (b) return cb(b.mac);
+    const a = allapot2(pc);
+    const var_ = a.ndVarok.get(cim);
+    if (var_) {
+      var_.cbk.push(cb);
+      return;
+    }
+    const uj = { cbk: [cb], idozito: null };
+    a.ndVarok.set(cim, uj);
+    uj.idozito = h.ora.utemez(ARP_VARAKOZAS, () => {
+      a.ndVarok.delete(cim);
+      for (const f of uj.cbk) f(null);
+    });
+    const sn = solicitedNode(ipv6Elemez(cim));
+    kuld4(h, pc, {
+      celMac: ipv6CsoportMac(sn),
+      tipus: "ipv6",
+      adat: { forras: pcLinkLocal(pc), cel: ipv6Szoveg(sn), hop: 255, protokoll: "icmpv6", icmp: { tipus: "ns", cel: cim }, keses: 0 }
+    });
+  }
+  function arpTanul(h, pc, ip, mac) {
+    pc.arpTabla[ip] = { mac, ido: h.ora.ido };
+    const a = allapot2(pc);
+    const var_ = a.arpVarok.get(ip);
+    if (var_) {
+      a.arpVarok.delete(ip);
+      h.ora.lemond(var_.idozito);
+      for (const f of var_.cbk) f(mac);
+    }
+  }
+  function ndTanul2(h, pc, cim, mac) {
+    pc.ndTabla[cim] = { mac, ido: h.ora.ido };
+    const a = allapot2(pc);
+    const var_ = a.ndVarok.get(cim);
+    if (var_) {
+      a.ndVarok.delete(cim);
+      h.ora.lemond(var_.idozito);
+      for (const f of var_.cbk) f(mac);
+    }
+  }
+  function ipKuld(h, pc, celIp, adat, hibaCb) {
+    const v6 = celIp.includes(":");
+    const ugras = kovetkezoUgras(pc, celIp);
+    if (!ugras) return hibaCb && hibaCb("nincs-ut");
+    arpFelold(h, pc, ugras, (mac) => {
+      if (!mac) return hibaCb && hibaCb("arp");
+      if (v6) {
+        const forras = linkLocalE(ipv6Elemez(celIp)) ? pcLinkLocal(pc) : pc.ipv6;
+        kuld4(h, pc, { celMac: mac, tipus: "ipv6", adat: { forras, cel: celIp, hop: ALAP_TTL, keses: 0, ...adat } });
+      } else {
+        kuld4(h, pc, { celMac: mac, tipus: "ipv4", adat: { forrasIp: pc.ip, celIp, ttl: ALAP_TTL, keses: 0, ...adat } });
+      }
+    });
+  }
+  function egyPing(h, pc, celIp, cb, { ttl = ALAP_TTL } = {}) {
+    const v6 = celIp.includes(":");
+    const cel = v6 ? ipv6Normal(celIp) : celIp;
+    if (!nic(pc).fent) return cb({ fajta: "hiba" });
+    if (v6) {
+      if (!cel) return cb({ fajta: "hiba" });
+      if (sajat62(pc, cel)) return cb({ fajta: "valasz", ttl: ALAP_TTL, keses: 0 });
+      if (!vanIpv6(pc) && !linkLocalE(ipv6Elemez(cel))) return cb({ fajta: "hiba" });
+    } else {
+      if (!vanIp(pc)) return cb({ fajta: "hiba" });
+      if (cel === pc.ip) return cb({ fajta: "valasz", ttl: ALAP_TTL, keses: 0 });
+    }
+    const a = allapot2(pc);
+    const sorszam = a.kovetkezoSorszam++;
+    let kesz = false;
+    const vege = (e) => {
+      if (kesz) return;
+      kesz = true;
+      a.pingVarok.delete(sorszam);
+      cb(e);
+    };
+    const ugras = kovetkezoUgras(pc, cel);
+    if (!ugras) return vege({ fajta: "hiba" });
+    arpFelold(h, pc, ugras, (mac) => {
+      if (!mac) return vege({ fajta: "elerhetetlen" });
+      const idozito = h.ora.utemez(PING_VARAKOZAS, () => vege({ fajta: "idotullepes" }));
+      a.pingVarok.set(sorszam, (v) => {
+        h.ora.lemond(idozito);
+        vege(v);
+      });
+      if (v6) {
+        const forras = linkLocalE(ipv6Elemez(cel)) ? pcLinkLocal(pc) : pc.ipv6;
+        kuld4(h, pc, {
+          celMac: mac,
+          tipus: "ipv6",
+          adat: { forras, cel, hop: ttl, protokoll: "icmpv6", icmp: { tipus: "echo-keres", sorszam }, keses: 0 }
+        });
+      } else {
+        kuld4(h, pc, {
+          celMac: mac,
+          tipus: "ipv4",
+          adat: { forrasIp: pc.ip, celIp: cel, ttl, protokoll: "icmp", icmp: { tipus: "echo-keres", sorszam }, keses: 0 }
+        });
+      }
+    });
+  }
+  function szorasProba(h, pc, cb) {
+    const azon = ujKeretAzon();
+    const kik = [];
+    const leiratkozas = h.figyel((e) => {
+      if (e.tipus === "fogadva" && e.keret.azon === azon && !kik.includes(e.eszkoz)) kik.push(e.eszkoz);
+    });
+    h.kuld(pc, nic(pc), {
+      azon,
+      forrasMac: pc.mac,
+      celMac: SZORAS,
+      tipus: "arp",
+      adat: { muvelet: "keres", kuldoMac: pc.mac, kuldoIp: "0.0.0.0", celMac: "000000000000", celIp: pc.ip || "0.0.0.0" }
+    });
+    h.ora.utemez(h.kesleltetes * 12 + 50, () => {
+      leiratkozas();
+      cb(kik);
+    });
+  }
+  function pingnek(pc, icmp, kitol, ttl, keses) {
+    const a = allapot2(pc);
+    if (icmp.tipus === "echo-valasz") {
+      const v2 = a.pingVarok.get(icmp.sorszam);
+      if (v2) v2({ fajta: "valasz", ttl, kitol, keses });
+      return;
+    }
+    const v = icmp.eredeti && a.pingVarok.get(icmp.eredeti.sorszam);
+    if (!v) return;
+    if (icmp.tipus === "ido-lejart") v({ fajta: "ttl-lejart", kitol, keses });
+    else if (icmp.tipus === "elerhetetlen") v({ fajta: "halozat-elerhetetlen", kitol, keses });
+  }
+  function vegpontFogad(h, pc, port2, keret2) {
+    if (keret2.vlan !== void 0) return h.eldob(pc, port2, keret2, "A PC nem ismeri a 802.1Q-címkés keretet.");
+    const csoport = keret2.celMac.startsWith("3333");
+    if (keret2.celMac !== pc.mac && keret2.celMac !== SZORAS && !csoport) return;
+    if (keret2.tipus === "ipv6") return ipv6Fogad2(h, pc, port2, keret2);
+    if (csoport) return;
+    h.esemeny({ tipus: "fogadva", eszkoz: pc, port: port2, keret: keret2 });
+    if (keret2.tipus === "arp") {
+      const arp = keret2.adat;
+      if (!vanIp(pc) || arp.kuldoIp === "0.0.0.0") return;
+      if (arp.celIp !== pc.ip) return;
+      arpTanul(h, pc, arp.kuldoIp, arp.kuldoMac);
+      if (arp.muvelet === "keres") {
+        kuld4(h, pc, {
+          celMac: arp.kuldoMac,
+          tipus: "arp",
+          adat: { muvelet: "valasz", kuldoMac: pc.mac, kuldoIp: pc.ip, celMac: arp.kuldoMac, celIp: arp.kuldoIp }
+        });
+      }
+      return;
+    }
+    if (keret2.tipus === "ipv4") {
+      const ip = keret2.adat;
+      if (!vanIp(pc) || ip.celIp !== pc.ip) return;
+      if (ip.protokoll === "icmp" && ip.icmp.tipus === "echo-keres") {
+        ipKuld(h, pc, ip.forrasIp, { protokoll: "icmp", icmp: { tipus: "echo-valasz", sorszam: ip.icmp.sorszam }, keses: ip.keses || 0 });
+      } else if (ip.protokoll === "icmp") {
+        pingnek(pc, ip.icmp, ip.forrasIp, ip.ttl, ip.keses || 0);
+      }
+    }
+  }
+  function ipv6Fogad2(h, pc, port2, keret2) {
+    const cs = keret2.adat;
+    if (cs.protokoll === "icmpv6" && cs.icmp.tipus === "ns") {
+      if (!sajat62(pc, cs.icmp.cel)) return;
+      h.esemeny({ tipus: "fogadva", eszkoz: pc, port: port2, keret: keret2 });
+      ndTanul2(h, pc, cs.forras, keret2.forrasMac);
+      kuld4(h, pc, {
+        celMac: keret2.forrasMac,
+        tipus: "ipv6",
+        adat: { forras: cs.icmp.cel, cel: cs.forras, hop: 255, protokoll: "icmpv6", icmp: { tipus: "na", cel: cs.icmp.cel }, keses: 0 }
+      });
+      return;
+    }
+    if (!sajat62(pc, cs.cel)) return;
+    h.esemeny({ tipus: "fogadva", eszkoz: pc, port: port2, keret: keret2 });
+    if (cs.protokoll !== "icmpv6") return;
+    if (cs.icmp.tipus === "na") {
+      ndTanul2(h, pc, cs.icmp.cel, keret2.forrasMac);
+      return;
+    }
+    if (cs.icmp.tipus === "echo-keres") {
+      ipKuld(h, pc, cs.forras, { protokoll: "icmpv6", icmp: { tipus: "echo-valasz", sorszam: cs.icmp.sorszam }, keses: cs.keses || 0 });
+      return;
+    }
+    pingnek(pc, cs.icmp, cs.forras, cs.hop, cs.keses || 0);
+  }
+  function ipBeallit(pc, { ip, maszk, atjaro, ipv6, ipv6Hossz, ipv6Atjaro }) {
+    if (ip !== void 0) pc.ip = ip;
+    if (maszk !== void 0) pc.maszk = maszk;
+    if (atjaro !== void 0) pc.atjaro = atjaro;
+    if (ipv6 !== void 0) pc.ipv6 = ipv6 ? ipv6Normal(ipv6) || "" : "";
+    if (ipv6Hossz !== void 0) pc.ipv6Hossz = ipv6Hossz;
+    if (ipv6Atjaro !== void 0) pc.ipv6Atjaro = ipv6Atjaro ? ipv6Normal(ipv6Atjaro) || "" : "";
+    pc.arpTabla = {};
+    pc.ndTabla = {};
   }
 
   // src/mag/halozat.js
@@ -5096,7 +6124,8 @@
     /** @private – egy keret megérkezett egy portra */
     fogad(eszkoz, port2, keret2) {
       if (!port2.fent) return;
-      if (eszkoz.tipus === "switch" && eszkoz.gyarto === "mikrotik") hidFogad(this, eszkoz, port2, keret2);
+      if (eszkoz.tipus === "switch" && routoltPortE(eszkoz, port2)) routerFogad(this, eszkoz, port2, keret2);
+      else if (eszkoz.tipus === "switch" && eszkoz.gyarto === "mikrotik") hidFogad(this, eszkoz, port2, keret2);
       else if (eszkoz.tipus === "switch") kapcsoloFogad(this, eszkoz, port2, keret2);
       else if (eszkoz.tipus === "router") routerFogad(this, eszkoz, port2, keret2);
       else vegpontFogad(this, eszkoz, port2, keret2);
@@ -5126,6 +6155,7 @@
           ripPortValtozott(this, eszkoz, port2);
           ospfPortValtozott(this, eszkoz);
           eigrpPortValtozott(this, eszkoz);
+          bgpPortValtozott(this, eszkoz);
         }
         this.esemeny({ tipus: "allapot" });
         return;
@@ -5138,12 +6168,16 @@
         if (k.a.port.fent) {
           for (const v of vegek) {
             v.port.fent = false;
-            if (v.eszkoz.tipus === "switch") macTorolPort(v.eszkoz, v.port.nev);
+            if (v.eszkoz.tipus === "switch") {
+              macTorolPort(v.eszkoz, v.port.nev);
+              if (v.eszkoz.arpTabla) szomszedTorol(v.eszkoz, v.port.nev);
+            }
             if (v.eszkoz.tipus === "router") {
               szomszedTorol(v.eszkoz, v.port.nev);
               ripPortValtozott(this, v.eszkoz, v.port);
               ospfPortValtozott(this, v.eszkoz);
               eigrpPortValtozott(this, v.eszkoz);
+              bgpPortValtozott(this, v.eszkoz);
             }
             if (!v.port.leallitva) this.naplo(v.eszkoz, `%LINK-3-UPDOWN: Interface ${v.port.nev}, changed state to down`);
           }
@@ -5172,6 +6206,7 @@
             ripPortValtozott(this, v.eszkoz, v.port);
             ospfPortValtozott(this, v.eszkoz);
             eigrpPortValtozott(this, v.eszkoz);
+            bgpPortValtozott(this, v.eszkoz);
           }
           this.esemeny({ tipus: "allapot" });
         }));
@@ -5185,7 +6220,7 @@
 
   // src/gyartok/ios/parancsok/interfesz.js
   var INTERFACE_SZO = { szo: "interface", sugo: "Interfész (port) kiválasztása a beállításhoz" };
-  var IF_MODOK = ["konfig-if", "konfig-if-tartomany"];
+  var IF_MODOK = ["konfig-if", "konfig-if-tartomany", "konfig-if-l3", "konfig-if-svi"];
   var interfeszValaszto = {
     modok: ["konfig"],
     szavak: [INTERFACE_SZO, { param: "interfesz", kulcs: "interfesz", sugo: "Az interfész neve" }],
@@ -5214,6 +6249,7 @@
           if (!p.leallitva) {
             p.leallitva = true;
             ctx.naplo(`%LINK-5-CHANGED: Interface ${p.nev}, changed state to administratively down`);
+            if (p.virtualis) ctx.naplo(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${p.nev}, changed state to down`);
             portValtozott(ctx.eszkoz, p);
           }
         }
@@ -5228,6 +6264,10 @@
           if (!p.leallitva) continue;
           p.leallitva = false;
           portValtozott(ctx.eszkoz, p);
+          if (p.virtualis && p.fent) {
+            ctx.naplo(`%LINK-3-UPDOWN: Interface ${p.nev}, changed state to up`);
+            ctx.naplo(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${p.nev}, changed state to up`);
+          }
         }
       }
     }
@@ -5262,7 +6302,7 @@
     for (const szam of szamok) {
       const vlan = sw.vlanok[szam];
       const allapot3 = vlan.tamogatott === false ? "act/unsup" : "active";
-      const portok = sw.portok.filter((p) => p.accessVlan === szam && uzemmod(sw, p) !== "trunk").map((p) => p.rovid);
+      const portok = sw.portok.filter((p) => !p.routed && p.accessVlan === szam && uzemmod(sw, p) !== "trunk").map((p) => p.rovid);
       const elso = `${String(szam).padEnd(4)} ${vlan.nev.padEnd(32)} ${allapot3.padEnd(9)} `;
       const ps = portSorok(portok);
       sorok2.push((elso + (ps[0] || "")).trimEnd());
@@ -5286,6 +6326,7 @@
     s.push(`hostname ${sw.hostname}`, "!");
     s.push("boot-start-marker", "boot-end-marker", "!", "!");
     s.push("no aaa new-model", "system mtu routing 1500");
+    if (sw.l3 && sw.ipRouting) s.push("ip routing");
     if (sw.vtpMod === "transparent") {
       if (sw.vtpTartomany) s.push(`vtp domain ${sw.vtpTartomany}`);
       s.push("vtp mode transparent");
@@ -5305,15 +6346,35 @@
     s.push("!", "!", "!", "!", "!");
     for (const p of sw.portok) {
       s.push(`interface ${p.nev}`);
-      if (p.accessVlan !== 1) s.push(` switchport access vlan ${p.accessVlan}`);
-      if (p.mod === "access") s.push(" switchport mode access");
-      else if (p.mod === "trunk") s.push(" switchport mode trunk");
-      else if (p.mod === "dinamikus-kezdemenyezo") s.push(" switchport mode dynamic desirable");
+      if (p.routed) {
+        s.push(" no switchport");
+        s.push(p.ip ? ` ip address ${p.ip} ${p.maszk}` : " no ip address");
+      } else {
+        if (p.accessVlan !== 1) s.push(` switchport access vlan ${p.accessVlan}`);
+        if (p.encapsulation === "dot1q") s.push(" switchport trunk encapsulation dot1q");
+        if (p.mod === "access") s.push(" switchport mode access");
+        else if (p.mod === "trunk") s.push(" switchport mode trunk");
+        else if (p.mod === "dinamikus-kezdemenyezo") s.push(" switchport mode dynamic desirable");
+      }
       if (p.leallitva) s.push(" shutdown");
       s.push("!");
     }
-    s.push("interface Vlan1", " no ip address", " shutdown", "!");
-    s.push("ip http server", "ip http secure-server", "!", "!", "!");
+    if (sw.l3) {
+      for (const v of sw.sviK) {
+        s.push(`interface ${v.nev}`);
+        s.push(v.ip ? ` ip address ${v.ip} ${v.maszk}` : " no ip address");
+        if (v.leallitva) s.push(" shutdown");
+        s.push("!");
+      }
+    } else {
+      s.push("interface Vlan1", " no ip address", " shutdown", "!");
+    }
+    s.push("ip http server", "ip http secure-server", "!");
+    if (sw.l3) {
+      for (const r of sw.statikus) s.push(`ip route ${r.halozat} ${r.maszk} ${r.kovetkezo || r.interfesz}`);
+      if (sw.statikus.length) s.push("!");
+    }
+    s.push("!", "!");
     s.push("line con 0", "line vty 0 4", " login", "line vty 5 15", " login", "!", "end");
     return s;
   }
@@ -5361,7 +6422,7 @@
       if (p.leallitva) allapot3 = "disabled";
       else if (p.fent) allapot3 = "connected";
       else allapot3 = "notconnect";
-      const vlan = p.fent && uzemmod(sw, p) === "trunk" ? "trunk" : String(p.accessVlan);
+      const vlan = p.routed ? "routed" : p.fent && uzemmod(sw, p) === "trunk" ? "trunk" : String(p.accessVlan);
       const giga = p.tipus === "GigabitEthernet";
       const duplex = p.fent ? "a-full" : "auto";
       const sebesseg = p.fent ? giga ? "a-1000" : "a-100" : "auto";
@@ -5474,6 +6535,7 @@
 
   // src/gyartok/ios/parancsok/switchport.js
   var IF_MODOK2 = ["konfig-if", "konfig-if-tartomany"];
+  var SWITCHPORT_SZO = { szo: "switchport", sugo: "Kapcsolóport-beállítások (VLAN, üzemmód)" };
   var SWITCHPORT = { szo: "switchport", sugo: "Kapcsolóport-beállítások (VLAN, üzemmód)" };
   var MODE = { szo: "mode", sugo: "A port üzemmódja (access, trunk …)" };
   var ACCESS = { szo: "access", sugo: "Access mód beállításai" };
@@ -5495,6 +6557,10 @@
       modok: IF_MODOK2,
       szavak: [SWITCHPORT, MODE, ...szavak],
       vegrehajt(ctx) {
+        if (mod === "trunk" && ctx.eszkoz.l3 && ctx.kontextus.portok.some((n) => portKeres(ctx.eszkoz, n).encapsulation !== "dot1q")) {
+          ctx.kiir('Command rejected: An interface whose trunk encapsulation is "Auto" can not be configured to "trunk" mode.');
+          return;
+        }
         portokra(ctx, (p) => {
           p.mod = mod;
         });
@@ -5775,8 +6841,8 @@
       "switchport voice"
     ]
   };
-  function megNincsBol(lista4) {
-    return Object.entries(lista4).flatMap(
+  function megNincsBol(lista5) {
+    return Object.entries(lista5).flatMap(
       ([mod, nevek]) => nevek.map((nev) => ({
         modok: [mod],
         // Csak az utolsó szó új; az előtte lévők (pl. switchport) már meglévő parancsok szavai.
@@ -5847,7 +6913,6 @@
       "ip ssh",
       "ip access-list",
       "ip name-server",
-      "router bgp",
       "ipv6 dhcp",
       "ipv6 access-list"
     ],
@@ -5883,6 +6948,19 @@
       "variance",
       "traffic-share"
     ],
+    "konfig-bgp": [
+      "address-family",
+      "aggregate-address",
+      "auto-summary",
+      "bgp bestpath",
+      "bgp default",
+      "default-information",
+      "distance",
+      "maximum-paths",
+      "redistribute",
+      "synchronization",
+      "timers"
+    ],
     "konfig-eigrp6": [
       "distance",
       "distribute-list",
@@ -5895,138 +6973,6 @@
       "variance"
     ]
   });
-
-  // src/modell/router.js
-  var ALAP_ROUTER_HOSTNAME = "Router";
-  var ROUTER_ROVID = { GigabitEthernet: "Gi", Serial: "Se", Loopback: "Lo" };
-  var LOOPBACK_MAX = 99;
-  function ujOspfPort() {
-    return { folyamat: null, terulet: null, koltseg: null, prioritas: 1, halozatTipus: "", hello: null, dead: null, hitelesites: "", kulcsok: {}, jelszo: "" };
-  }
-  function ujPort3(hostname, tipus, szam) {
-    return {
-      nev: tipus + szam,
-      rovid: ROUTER_ROVID[tipus] + szam,
-      tipus,
-      szam,
-      leallitva: tipus !== "Loopback",
-      fent: false,
-      mac: macNevbol(`router:${hostname}:${tipus}${szam}`),
-      ip: "",
-      maszk: "",
-      ipv6: [],
-      linkLocal: "",
-      ipv6Be: false,
-      ripng: "",
-      ripngAlap: "",
-      eigrp6: null,
-      ospf: ujOspfPort(),
-      ospf6: ujOspfPort(),
-      mtu: null,
-      mtu6: null,
-      leiras: ""
-    };
-  }
-  function ujRip() {
-    return {
-      verzio: null,
-      halozatok: [],
-      passziv: [],
-      autoSummary: true,
-      alapUtvonal: false,
-      idozitok: { frissites: 30, ervenytelen: 180, visszatartas: 180, torles: 240 }
-    };
-  }
-  function ujOspf(folyamat) {
-    return { folyamat, routerId: "", halozatok: [], passziv: [], passzivAlap: false, nemPassziv: [], referencia: 100, alapUtvonal: "", maxUtak: 4 };
-  }
-  function ujEigrp(as, csalad = 4) {
-    return {
-      as,
-      routerId: "",
-      halozatok: [],
-      passziv: [],
-      passzivAlap: false,
-      nemPassziv: [],
-      autoSummary: true,
-      leallitva: csalad === 6,
-      maxUtak: 4
-    };
-  }
-  function ujRouter4331(b = {}) {
-    const hostname = b.hostname || ALAP_ROUTER_HOSTNAME;
-    const portok = [];
-    for (let i = 0; i <= 2; i++) portok.push(ujPort3(hostname, "GigabitEthernet", `0/0/${i}`));
-    for (let i = 0; i <= 1; i++) portok.push(ujPort3(hostname, "Serial", `0/1/${i}`));
-    return {
-      tipus: "router",
-      modell: "ISR4331",
-      hostname,
-      portok,
-      /** IPv4 ARP-gyorstár: ip → { mac, port, ido } */
-      arpTabla: {},
-      /** IPv6-szomszédok (ND): cím (normál alak) → { mac, port, ido } */
-      ndTabla: {},
-      /** ip route: { halozat, maszk, kovetkezo?, interfesz? } (szövegként) */
-      statikus: [],
-      /** ipv6 route: { prefix: 'X::/n', kovetkezo?, interfesz? } */
-      statikus6: [],
-      ipv6Routing: false,
-      /** @type {RipBeallitas|null} */
-      rip: null,
-      /** RIPng-folyamatok: név → {} (a beállítások az interfészeken vannak) */
-      ripng: {},
-      /** @type {OspfBeallitas|null} router ospf N */
-      ospf: null,
-      /** @type {OspfBeallitas|null} ipv6 router ospf N */
-      ospf6: null,
-      /** @type {EigrpBeallitas|null} router eigrp AS */
-      eigrp: null,
-      /** @type {EigrpBeallitas|null} ipv6 router eigrp AS */
-      eigrp6: null,
-      /** debug ip rip, debug ipv6 rip, debug ip|ipv6 ospf hello/adj, debug eigrp packets/neighbors, debug ip eigrp */
-      debug: {
-        rip: false,
-        ripng: false,
-        ospfHello: false,
-        ospfAdj: false,
-        ospf6Hello: false,
-        ospf6Adj: false,
-        eigrp: false,
-        eigrpCsomag: false,
-        eigrpSzomszed: false
-      }
-    };
-  }
-  function routerPort(r, nev) {
-    return r.portok.find((p) => p.nev === nev);
-  }
-  function loopbackLetrehoz(r, szam) {
-    const nev = `Loopback${szam}`;
-    let p = routerPort(r, nev);
-    if (!p) {
-      p = ujPort3(r.hostname, "Loopback", String(szam));
-      p.fent = true;
-      r.portok.push(p);
-      r.portok.sort(portSorrend);
-    }
-    return p;
-  }
-  var TIPUS_SORREND = { GigabitEthernet: 0, Serial: 1, Loopback: 2 };
-  function portSorrend(a, b) {
-    if (a.tipus !== b.tipus) return TIPUS_SORREND[a.tipus] - TIPUS_SORREND[b.tipus];
-    const x = a.szam.split("/").map(Number);
-    const y = b.szam.split("/").map(Number);
-    for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
-    return 0;
-  }
-  function routerPortTipusok(r) {
-    const e = {};
-    for (const p of r.portok) if (p.tipus !== "Loopback") (e[p.tipus] = e[p.tipus] || []).push(p.szam);
-    e.Loopback = [];
-    for (let i = 0; i <= LOOPBACK_MAX; i++) e.Loopback.push(String(i));
-    return e;
-  }
 
   // src/gyartok/ios/parancsok/router.js
   var IP = { szo: "ip", sugo: "IPv4-beállítások" };
@@ -6561,7 +7507,7 @@
   var routerKonfigParancsok = [...interfeszParancsokR, ...utvonalParancsok(), ...ripParancsok];
 
   // src/gyartok/ios/kimenetek/ospf.js
-  function most4(r) {
+  function most5(r) {
     return r.halozat ? r.halozat.ora.ido : 0;
   }
   function hms(ms) {
@@ -6601,7 +7547,7 @@
       for (const n of I.szomszedok) {
         const szerep = szomszedSzerep(I, n);
         const allapot3 = `${n.allapot}/${szerep === "-" ? "  -" : szerep}`;
-        const dead = hms(n.deadLejar - most4(r));
+        const dead = hms(n.deadLejar - most5(r));
         const kozep = csalad === 4 ? n.cim.padEnd(16) : String(n.ifId).padEnd(16);
         s.push(`${n.rid.padEnd(15)}${String(n.prioritas).padStart(4)}   ${allapot3.padEnd(16)}${dead.padEnd(12)}${kozep}${I.port}`);
       }
@@ -6661,7 +7607,7 @@
     }
     s.push(`  Timer intervals configured, Hello ${I.idok.hello}, Dead ${I.idok.dead}, Wait ${I.idok.dead}, Retransmit 5`);
     if (I.passziv) s.push("    No Hellos (Passive interface)");
-    else s.push(`    Hello due in ${hms(I.kovHello - most4(r))}`);
+    else s.push(`    Hello due in ${hms(I.kovHello - most5(r))}`);
     if (csalad === 4) {
       const h = p.ospf.hitelesites;
       if (h === "md5") {
@@ -6759,7 +7705,7 @@
     const a = ospfAllapot(r, csalad);
     const db = ospfAdatbazis(r, csalad);
     const s = [csalad === 4 ? ` Routing Process "ospf ${o.folyamat}" with ID ${a.rid}` : ` Routing Process "ospfv3 ${o.folyamat}" with ID ${a.rid}`];
-    s.push(` Start time: ${hmsEzred(a.indulas)}, Time elapsed: ${hmsEzred(most4(r) - a.indulas)}`);
+    s.push(` Start time: ${hmsEzred(a.indulas)}, Time elapsed: ${hmsEzred(most5(r) - a.indulas)}`);
     if (csalad === 4) s.push(" Supports only single TOS(TOS0) routes");
     const asbr = db.kulso.some((l) => l.adv === a.rid);
     if (asbr) s.push(" It is an autonomous system boundary router", " Redistributing External Routes from,");
@@ -6776,7 +7722,7 @@
         const md5 = r.portok.some((p) => a.ifek.some((I) => I.port === p.nev && I.terulet === T) && p.ospf.hitelesites === "md5");
         s.push(md5 ? "        Area has no authentication (interface-level authentication is configured)" : "        Area has no authentication");
       }
-      if (a.spfIdo !== null) s.push(`        SPF algorithm last executed ${hmsEzred(most4(r) - a.spfIdo)} ago`);
+      if (a.spfIdo !== null) s.push(`        SPF algorithm last executed ${hmsEzred(most5(r) - a.spfIdo)} ago`);
       s.push(`        SPF algorithm executed ${a.spfSzam} times`);
       s.push(`        Number of LSA ${lsak.length}`);
     }
@@ -6816,7 +7762,7 @@
     const forrasok = [];
     for (const { lsak } of db.teruletek) for (const l of lsak) if (l.tipus === "router" && l.adv !== a.rid) forrasok.push(l);
     forrasok.sort((x, y) => ipSzam(x.adv) - ipSzam(y.adv));
-    for (const l of forrasok) s.push(`    ${l.adv.padEnd(15)}${"110".padStart(9)}      ${hms(most4(r) - l.ido)}`);
+    for (const l of forrasok) s.push(`    ${l.adv.padEnd(15)}${"110".padStart(9)}      ${hms(most5(r) - l.ido)}`);
     s.push("  Distance: (default is 110)", "");
     return s;
   }
@@ -6838,7 +7784,7 @@
   }
 
   // src/gyartok/ios/kimenetek/eigrp.js
-  function most5(r) {
+  function most6(r) {
     return r.halozat ? r.halozat.ora.ido : 0;
   }
   function hms2(ms) {
@@ -6868,8 +7814,8 @@
       "                                                   (sec)         (ms)       Cnt Num"
     ];
     for (const n of eigrpSzomszedok(r, csalad)) {
-      const hold = Math.max(0, Math.ceil((n.holdLejar - most5(r)) / 1e3));
-      const vege = `${String(hold).padStart(4)} ${hms2(most5(r) - n.kezd)}${String(10).padStart(5)}${String(100).padStart(6)}  0  ${n.seq || 1}`;
+      const hold = Math.max(0, Math.ceil((n.holdLejar - most6(r)) / 1e3));
+      const vege = `${String(hold).padStart(4)} ${hms2(most6(r) - n.kezd)}${String(10).padStart(5)}${String(100).padStart(6)}  0  ${n.seq || 1}`;
       if (csalad === 4) {
         s.push(`${String(n.h).padEnd(4)}${n.cim.padEnd(24)}${rovid3(n.port).padEnd(23)}${vege}`);
       } else {
@@ -7016,7 +7962,7 @@
     }
     s.push("  Routing Information Sources:", "    Gateway         Distance      Last Update");
     for (const f of a.forrasok.slice().sort((x, y) => ipSzam(x.cim) - ipSzam(y.cim))) {
-      s.push(`    ${f.cim.padEnd(15)}${String(EIGRP_AD).padStart(9)}      ${hms2(most5(r) - f.ido)}`);
+      s.push(`    ${f.cim.padEnd(15)}${String(EIGRP_AD).padStart(9)}      ${hms2(most6(r) - f.ido)}`);
     }
     s.push(`  Distance: internal ${EIGRP_AD} external ${EIGRP_KULSO_AD}`, "");
     return s;
@@ -7064,22 +8010,268 @@
     return s;
   }
 
+  // src/gyartok/ios/kimenetek/bgp.js
+  var STATUSZ_FEJ = [
+    "Status codes: s suppressed, d damped, h history, * valid, > best, i - internal, ",
+    "              r RIB-failure, S Stale, m multipath, b backup-path, f RT-Filter, ",
+    "              x best-external, a additional-path, c RIB-compressed, ",
+    "              t secondary path, L long-lived-stale,",
+    "Origin codes: i - IGP, e - EGP, ? - incomplete",
+    "RPKI validation codes: V valid, I invalid, N Not found",
+    "",
+    "     Network          Next Hop            Metric LocPrf Weight Path"
+  ];
+  function halozatIr(halozat, hossz) {
+    const o = osztalyos(halozat);
+    if (o.halozat === halozat && o.hossz === hossz) return ipSzoveg(halozat);
+    return `${ipSzoveg(halozat)}/${hossz}`;
+  }
+  function utSor(u, elsoSor, halozatSzoveg) {
+    const st = ` ${u.ribHiba ? "r" : u.ervenyes ? "*" : " "}${u.legjobb ? ">" : " "}${u.fajta === "ibgp" ? "i" : " "} `;
+    const halo = elsoSor ? halozatSzoveg : "";
+    const metrika2 = u.med === void 0 ? "" : String(u.med);
+    const lp = u.fajta === "ibgp" ? "100" : "";
+    const suly = u.honnan === null ? SAJAT_SULY : 0;
+    const ut = [...u.asPath, u.origin].join(" ");
+    return `${st}${halo.padEnd(17)}${u.kovetkezo.padEnd(20)}${metrika2.padStart(6)} ${lp.padStart(6)} ${String(suly).padStart(6)} ${ut}`;
+  }
+  function tablaSorok(bejegyzesek) {
+    const s = [];
+    for (const b of bejegyzesek) {
+      const nev = halozatIr(b.halozat, b.hossz);
+      b.utak.forEach((u, i) => s.push(utSor(u, i === 0, nev)));
+    }
+    return s;
+  }
+  function showIpBgp(r) {
+    const a = bgpAllapot(r);
+    if (!a.fut) return [];
+    const t = bgpTabla(r);
+    if (!t.length) return [];
+    return [`BGP table version is ${a.verzio}, local router ID is ${a.rid}`, ...STATUSZ_FEJ, ...tablaSorok(t)];
+  }
+  function showIpBgpHalozat(r, cim, maszk) {
+    const a = bgpAllapot(r);
+    if (!a.fut) return ["% BGP not active"];
+    const t = bgpTabla(r);
+    const n = ipSzam(cim);
+    let b;
+    if (maszk) b = t.find((x) => x.halozat === n && x.hossz === prefixHossz(maszk));
+    else {
+      for (const x of t) {
+        const h = x.hossz;
+        const m = h === 0 ? 0 : 4294967295 << 32 - h >>> 0;
+        if ((n & m) >>> 0 === x.halozat && (!b || h > b.hossz)) b = x;
+      }
+    }
+    if (!b) return ["% Network not in table"];
+    const legjobbIdx = b.utak.findIndex((u) => u.legjobb);
+    const s = [
+      `BGP routing table entry for ${ipSzoveg(b.halozat)}/${b.hossz}, version ${a.verzio}`,
+      `Paths: (${b.utak.length} available, ${legjobbIdx >= 0 ? `best #${legjobbIdx + 1}` : "no best path"}, table default)`
+    ];
+    const hirdetett = bgpSzomszedok(r).filter((n2) => n2.allapot === "Established" && bgpHirdetett(r, n2.kulcs).some((x) => x.kulcs === b.kulcs));
+    if (hirdetett.length) s.push("  Advertised to update-groups:", "     1");
+    else s.push("  Not advertised to any peer");
+    for (const u of b.utak) {
+      s.push("  Refresh Epoch 1");
+      if (u.honnan === null) {
+        s.push("  Local", `    0.0.0.0 from 0.0.0.0 (${a.rid})`);
+        s.push(`      Origin IGP, metric ${u.med || 0}, localpref 100, weight ${SAJAT_SULY}, valid, sourced, local${u.legjobb ? ", best" : ""}`);
+      } else {
+        s.push(`  ${u.asPath.join(" ")}`, `    ${u.kovetkezo} from ${u.cim} (${u.rid})`);
+        const reszek = [`Origin ${u.origin === "i" ? "IGP" : u.origin === "e" ? "EGP" : "incomplete"}`];
+        if (u.med !== void 0) reszek.push(`metric ${u.med}`);
+        reszek.push("localpref 100", u.ervenyes ? "valid" : "inaccessible", u.fajta === "ibgp" ? "internal" : "external");
+        if (u.legjobb) reszek.push("best");
+        s.push(`      ${reszek.join(", ")}`);
+      }
+      s.push(`      rx pathid: 0, tx pathid: ${u.legjobb ? "0x0" : "0"}`);
+    }
+    return s;
+  }
+  function fenLent(n) {
+    if (n.allapot === "Established") return kor(n.ido - n.fel);
+    if (n.le === null) return "never";
+    return kor(n.ido - n.le);
+  }
+  function showIpBgpSummary(r) {
+    const a = bgpAllapot(r);
+    const cfg = bgpKonfig(r);
+    if (!cfg) return ["% BGP not active"];
+    const t = bgpTabla(r);
+    const utDb = t.reduce((x, b) => x + b.utak.length, 0);
+    const attrDb = new Set(t.flatMap((b) => b.utak.map((u) => `${u.asPath.join(" ")}|${u.kovetkezo}`))).size;
+    const asDb = new Set(t.flatMap((b) => b.utak.filter((u) => u.asPath.length).map((u) => u.asPath.join(" ")))).size;
+    const legjobbDb = t.filter((b) => b.utak.some((u) => u.legjobb)).length;
+    const mem = t.length * 248 + utDb * 136 + attrDb * 280 + asDb * 24;
+    const s = [
+      `BGP router identifier ${a.rid || "0.0.0.0"}, local AS number ${cfg.as}`,
+      `BGP table version is ${a.verzio}, main routing table version ${a.verzio}`
+    ];
+    if (t.length) {
+      s.push(
+        `${t.length} network entries using ${t.length * 248} bytes of memory`,
+        `${utDb} path entries using ${utDb * 136} bytes of memory`,
+        `${attrDb}/${legjobbDb} BGP path/bestpath attribute entries using ${attrDb * 280} bytes of memory`,
+        `${asDb} BGP AS-PATH entries using ${asDb * 24} bytes of memory`,
+        "0 BGP route-map cache entries using 0 bytes of memory",
+        "0 BGP filter-list cache entries using 0 bytes of memory",
+        `BGP using ${mem} total bytes of memory`,
+        `BGP activity ${t.length}/0 prefixes, ${utDb}/0 paths, scan interval 60 secs`
+      );
+    }
+    s.push("", "Neighbor        V           AS MsgRcvd MsgSent   TblVer  InQ OutQ Up/Down  State/PfxRcd");
+    for (const n of bgpSzomszedok(r)) {
+      const allapot3 = n.leallitva ? "Idle (Admin)" : n.allapot === "Established" ? String(n.elotag).padStart(8) : n.allapot;
+      const tbl = n.allapot === "Established" ? a.verzio : 1;
+      s.push(`${n.cim.padEnd(16)}4${String(n.remoteAs).padStart(13)}${String(n.kapottDb).padStart(8)}${String(n.kuldott).padStart(8)}` + `${String(tbl).padStart(9)}${"0".padStart(5)}${"0".padStart(5)} ${fenLent(n).padEnd(8)} ${allapot3}`.trimEnd());
+    }
+    return s;
+  }
+  function showIpBgpNeighbors(r, cim = null) {
+    const a = bgpAllapot(r);
+    const cfg = bgpKonfig(r);
+    if (!cfg) return ["% BGP not active"];
+    const lista5 = bgpSzomszedok(r).filter((n) => !cim || n.cim === cim);
+    if (cim && !lista5.length) return ["% No such neighbor or address family"];
+    const s = [];
+    for (const n of lista5) {
+      const ido = n.ido;
+      s.push(`BGP neighbor is ${n.cim},  remote AS ${n.remoteAs}, ${n.fajta === "ibgp" ? "internal" : "external"} link`);
+      if (n.leiras) s.push(` Description: ${n.leiras}`);
+      s.push(`  BGP version 4, remote router ID ${n.allapot === "Established" ? n.remoteRid : "0.0.0.0"}`);
+      if (n.leallitva) s.push("  BGP state = Idle, Administratively shut down");
+      else s.push(`  BGP state = ${n.allapot}${n.allapot === "Established" ? `, up for ${kor(ido - n.fel)}` : ""}`);
+      if (n.allapot === "Established") {
+        s.push(`  Last read ${kor(ido - n.utolsoOlvas)}, last write ${kor(ido - n.utolsoIr)}, hold time is ${ALAP_HOLD2}, keepalive interval is ${ALAP_KEEPALIVE} seconds`);
+        s.push("  Neighbor sessions:", "    1 active, is not multisession capable (disabled)");
+      } else {
+        s.push(`  Last read never, last write never, hold time is ${ALAP_HOLD2}, keepalive interval is ${ALAP_KEEPALIVE} seconds`);
+      }
+      const st = n.stat;
+      const sor2 = (nev, x) => `    ${nev.padEnd(15)}${String(x[0]).padStart(10)}${String(x[1]).padStart(11)}`;
+      const ossz = [0, 1].map((i) => st.open[i] + st.notification[i] + st.update[i] + st.keepalive[i]);
+      s.push(
+        "  Message statistics:",
+        "    InQ depth is 0",
+        "    OutQ depth is 0",
+        "",
+        "                         Sent       Rcvd",
+        sor2("Opens:", st.open),
+        sor2("Notifications:", st.notification),
+        sor2("Updates:", st.update),
+        sor2("Keepalives:", st.keepalive),
+        sor2("Route Refresh:", [0, 0]),
+        sor2("Total:", ossz),
+        ""
+      );
+      s.push(
+        " For address family: IPv4 Unicast",
+        `  Session: ${n.cim}`,
+        `  BGP table version ${a.verzio}, neighbor version ${n.allapot === "Established" ? a.verzio : 1}/0`,
+        "  Output queue size : 0",
+        "                                 Sent       Rcvd",
+        "  Prefix activity:               ----       ----",
+        `    Prefixes Current:       ${String(n.hirdetettDb).padStart(10)}${String(n.elotag).padStart(11)}`,
+        ""
+      );
+      s.push(`  Connections established ${n.felepulesek}; dropped ${n.flapok}`);
+      s.push(`  Last reset ${n.le === null ? "never" : `${kor(ido - n.le)}, due to ${n.utolsoOk}`}`);
+      if (n.allapot === "Established") {
+        s.push(`Local host: ${n.helyiCim}, Local port: 179`, `Foreign host: ${n.cim}, Foreign port: ${3e4 + ipSzam(n.cim) % 2e4}`);
+      }
+      s.push("[Szimulátor] A kimenet rövidített: a valódi eszköz ennél sokkal több sort ír (időzítők, képességek, TCP-adatok).", "");
+    }
+    return s;
+  }
+  function showIpBgpNeighborUtak(r, cim, mit) {
+    const a = bgpAllapot(r);
+    const n = bgpSzomszedok(r).find((x) => x.cim === cim);
+    if (!n) return ["% No such neighbor or address family"];
+    if (mit === "received-routes") return [`% Inbound soft reconfiguration not enabled on ${cim}`];
+    const tabla = bgpTabla(r);
+    let utak;
+    if (mit === "advertised-routes") {
+      utak = bgpHirdetett(r, n.kulcs).map((h) => {
+        const b = tabla.find((x) => x.kulcs === h.kulcs);
+        if (b) return { ...b.utak[0], legjobb: true };
+        return { ...h, asPath: n.fajta === "ebgp" ? h.asPath.slice(1) : h.asPath, kovetkezo: "0.0.0.0", honnan: null, ervenyes: true, legjobb: true, fajta: "sajat" };
+      });
+    } else {
+      utak = bgpKapott(r, n.kulcs).map((u) => {
+        const b = tabla.find((x) => x.kulcs === u.kulcs);
+        const sajat2 = b && b.utak.find((x) => x.honnan === n.kulcs);
+        return { ...u, ervenyes: sajat2 ? sajat2.ervenyes : true, legjobb: !!(sajat2 && sajat2.legjobb) };
+      });
+    }
+    if (!utak.length) return [];
+    const s = [`BGP table version is ${a.verzio}, local router ID is ${a.rid}`, ...STATUSZ_FEJ];
+    for (const u of utak) s.push(utSor(u, true, halozatIr(u.halozat, u.hossz)));
+    s.push("", `Total number of prefixes ${utak.length} `);
+    return s;
+  }
+  function ipProtocolsBgp(r) {
+    const cfg = bgpKonfig(r);
+    if (!cfg || r.gyarto === "mikrotik") return [];
+    const szomszedok = bgpSzomszedok(r);
+    const s = [
+      `Routing Protocol is "bgp ${cfg.as}"`,
+      "  Outgoing update filter list for all interfaces is not set",
+      "  Incoming update filter list for all interfaces is not set",
+      "  IGP synchronization is disabled",
+      "  Automatic route summarization is disabled"
+    ];
+    if (szomszedok.length) {
+      s.push("  Neighbor(s):", "    Address          FiltIn FiltOut DistIn DistOut Weight RouteMap");
+      for (const n of szomszedok) s.push(`    ${n.cim}`);
+    }
+    s.push("  Maximum path: 1", "  Routing Information Sources:", "    Gateway         Distance      Last Update");
+    for (const n of szomszedok) {
+      if (n.allapot !== "Established" || !n.utolsoFrissites) continue;
+      s.push(`    ${n.cim.padEnd(16)}${String(n.fajta === "ibgp" ? 200 : 20).padStart(8)}      ${kor(n.ido - n.utolsoFrissites)}`);
+    }
+    s.push("  Distance: external 20 internal 200 local 200", "");
+    return s;
+  }
+  function bgpKonfigSorok(r) {
+    const b = r.bgp;
+    if (!b) return [];
+    const s = [`router bgp ${b.as}`];
+    if (b.routerId) s.push(` bgp router-id ${b.routerId}`);
+    if (b.naplo !== false) s.push(" bgp log-neighbor-changes");
+    for (const n of b.halozatok) {
+      const o = osztalyos(ipSzam(n.cim));
+      s.push(o.hossz === n.hossz && o.halozat === ipSzam(n.cim) ? ` network ${n.cim}` : ` network ${n.cim} mask ${maszkSzoveg(n.hossz)}`);
+    }
+    for (const n of b.szomszedok) {
+      s.push(` neighbor ${n.cim} remote-as ${n.remoteAs}`);
+      if (n.leiras) s.push(` neighbor ${n.cim} description ${n.leiras}`);
+      if (n.leallitva) s.push(` neighbor ${n.cim} shutdown`);
+    }
+    s.push("!");
+    return s;
+  }
+
   // src/gyartok/ios/kimenetek/router.js
   function kor(ms) {
     const s = Math.max(0, Math.floor(ms / 1e3));
     const p = (x) => String(x).padStart(2, "0");
     return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
   }
-  function most6(r) {
+  function most7(r) {
     return r.halozat ? r.halozat.ora.ido : 0;
   }
   function allapotSzoveg(p) {
     if (p.leallitva) return "administratively down";
     return portFent(p) ? "up" : "down";
   }
+  function ifLista(r) {
+    return r.l3 ? [...[...r.sviK].sort((a, b) => a.vlan - b.vlan), ...r.portok] : r.portok;
+  }
   function showIpIntBrief(r) {
     const s = ["Interface              IP-Address      OK? Method Status                Protocol"];
-    for (const p of r.portok) {
+    for (const p of ifLista(r)) {
       const ip = p.ip || "unassigned";
       const mod = p.ip ? "manual" : "unset ";
       const allapot3 = allapotSzoveg(p);
@@ -7102,13 +8294,13 @@
     return s;
   }
   var KODOK4 = [
-    "Codes: L - local, C - connected, S - static, R - RIP, O - OSPF, D - EIGRP",
+    "Codes: L - local, C - connected, S - static, R - RIP, B - BGP, O - OSPF, D - EIGRP",
     "       E1 - OSPF external type 1, E2 - OSPF external type 2",
     "       * - candidate default"
   ];
   function utSorok(r, e, eleje) {
     if (e.kod === "C" || e.kod === "L") return [`${eleje} is directly connected, ${e.utak[0].port}`];
-    if (e.osszegzes) return [`${eleje} is a summary, ${kor(most6(r) - e.utak[0].ido)}, Null0`];
+    if (e.osszegzes) return [`${eleje} is a summary, ${kor(most7(r) - e.utak[0].ido)}, Null0`];
     if (e.lehetLe) {
       const u = e.utak[0];
       return [`${eleje} is possibly down, routing via ${ipSzoveg(u.kovetkezo)}, ${u.port}`];
@@ -7119,7 +8311,7 @@
       if (e.kod === "S" && u.kovetkezo === null) resz = `is directly connected, ${u.port}`;
       else {
         resz = `[${e.ad}/${e.metrika}] via ${ipSzoveg(u.kovetkezo)}`;
-        if (e.kod === "R" || e.kod === "O" || e.kod === "D") resz += `, ${kor(most6(r) - u.ido)}`;
+        if (e.kod === "R" || e.kod === "O" || e.kod === "D" || e.kod === "B") resz += `, ${kor(most7(r) - u.ido)}`;
         if (u.port) resz += `, ${u.port}`;
       }
       if (i === 0) sorok2.push(`${eleje} ${resz}`);
@@ -7128,6 +8320,9 @@
     return sorok2;
   }
   function showIpRoute(r, szuro = null) {
+    if (r.ipRouting === false) {
+      return ["Default gateway is not set", "", "Host               Gateway           Last Use    Total Uses  Interface", "ICMP redirect cache is empty"];
+    }
     const s = [...KODOK4, ""];
     const gw = utolsoMenedek4(r);
     if (gw && !szuro) {
@@ -7142,7 +8337,7 @@
     }
     s.push("");
     const teljes = tabla4(r);
-    const kell = (e) => !szuro || szuro === "rip" && e.kod === "R" || szuro === "static" && e.kod === "S" || szuro === "ospf" && e.kod === "O" || szuro === "eigrp" && e.kod === "D" || szuro === "connected" && (e.kod === "C" || e.kod === "L");
+    const kell = (e) => !szuro || szuro === "rip" && e.kod === "R" || szuro === "static" && e.kod === "S" || szuro === "ospf" && e.kod === "O" || szuro === "eigrp" && e.kod === "D" || szuro === "bgp" && e.kod === "B" || szuro === "connected" && (e.kod === "C" || e.kod === "L");
     const csoportok = /* @__PURE__ */ new Map();
     for (const e of teljes) {
       const o = e.hossz === 0 ? { halozat: 0, hossz: 0 } : osztalyos(e.halozat);
@@ -7202,6 +8397,7 @@
     const s = ["*** IP Routing is NSF aware ***", ""];
     s.push(...ipProtocolsEigrp(r));
     s.push(...ipProtocolsOspf(r));
+    s.push(...ipProtocolsBgp(r));
     const rip = r.rip;
     if (!rip) return s;
     const t = rip.idozitok;
@@ -7214,14 +8410,14 @@
       `  Invalid after ${t.ervenytelen} seconds, hold down ${t.visszatartas}, flushed after ${t.torles}`,
       "  Redistributing: rip"
     );
-    const kuld4 = rip.verzio === 2 ? "2" : "1";
+    const kuld5 = rip.verzio === 2 ? "2" : "1";
     const fogad = rip.verzio === 2 ? "2" : rip.verzio === 1 ? "1" : "1 2";
     const fogadSzoveg = rip.verzio ? `receive version ${rip.verzio}` : "receive any version";
-    s.push(`  Default version control: send version ${kuld4}, ${fogadSzoveg}`);
+    s.push(`  Default version control: send version ${kuld5}, ${fogadSzoveg}`);
     s.push("    Interface                           Send  Recv  Triggered RIP  Key-chain");
     for (const p of ripPortok(r, 4)) {
       if (rip.passziv.includes(p.nev)) continue;
-      s.push(`    ${p.nev.padEnd(36)}${kuld4.padEnd(6)}${fogad.padEnd(6)}     No        none`);
+      s.push(`    ${p.nev.padEnd(36)}${kuld5.padEnd(6)}${fogad.padEnd(6)}     No        none`);
     }
     s.push(`  Automatic network summarization is ${rip.autoSummary ? "" : "not "}in effect`);
     s.push("  Maximum path: 4", "  Routing for Networks:");
@@ -7232,7 +8428,7 @@
     }
     s.push("  Routing Information Sources:", "    Gateway         Distance      Last Update");
     for (const f of ripForrasok(r, 4).sort((a, b) => ipSzam(a.cim) - ipSzam(b.cim))) {
-      s.push(`    ${f.cim.padEnd(15)}${"120".padStart(9)}      ${kor(most6(r) - f.ido)}`);
+      s.push(`    ${f.cim.padEnd(15)}${"120".padStart(9)}      ${kor(most7(r) - f.ido)}`);
     }
     s.push("  Distance: (default is 120)", "");
     return s;
@@ -7262,7 +8458,7 @@
         sorok2.push({ h: e.halozat, l: e.hossz, s: [`${fej}    is possibly down`] });
         continue;
       }
-      sorok2.push({ h: e.halozat, l: e.hossz, s: [fej, ...e.utak.map((u) => `    [${e.metrika}] via ${ipSzoveg(u.kovetkezo)}, ${kor(most6(r) - u.ido)}, ${u.port}`)] });
+      sorok2.push({ h: e.halozat, l: e.hossz, s: [fej, ...e.utak.map((u) => `    [${e.metrika}] via ${ipSzoveg(u.kovetkezo)}, ${kor(most7(r) - u.ido)}, ${u.port}`)] });
     }
     if (r.rip.autoSummary) {
       const fok = /* @__PURE__ */ new Map();
@@ -7315,7 +8511,7 @@
         }
         s.push(` ${k}, metric ${e.metrika}${rib.get(k) === "R" ? ", installed" : ""}`);
         for (const u of e.utak) {
-          const lejar = Math.max(0, Math.ceil((u.ido + RIPNG_IDOZITOK.ervenytelen * 1e3 - most6(r)) / 1e3));
+          const lejar = Math.max(0, Math.ceil((u.ido + RIPNG_IDOZITOK.ervenytelen * 1e3 - most7(r)) / 1e3));
           s.push(`     ${u.port}/${ipv6Szoveg(u.kovetkezo)}, expires in ${lejar} secs`);
         }
       }
@@ -7325,12 +8521,12 @@
   function showIpArp(r) {
     const s = ["Protocol  Address          Age (min)  Hardware Addr   Type   Interface"];
     const sorok2 = [];
-    for (const p of r.portok) {
-      if (p.ip && portFent(p) && p.tipus === "GigabitEthernet") sorok2.push([p.ip, "-", p.mac, p.nev]);
+    for (const p of l3Portok(r)) {
+      if (p.ip && portFent(p) && p.tipus !== "Serial") sorok2.push([p.ip, "-", p.mac, p.nev]);
     }
     for (const [ip, b] of Object.entries(r.arpTabla)) {
-      const port2 = r.portok.find((p) => p.nev === b.port);
-      if (port2 && port2.tipus === "GigabitEthernet") sorok2.push([ip, String(Math.floor((most6(r) - b.ido) / 6e4)), b.mac, b.port]);
+      const port2 = l3Portok(r).find((p) => p.nev === b.port);
+      if (port2 && port2.tipus !== "Serial") sorok2.push([ip, String(Math.floor((most7(r) - b.ido) / 6e4)), b.mac, b.port]);
     }
     sorok2.sort((a, b) => ipSzam(a[0]) - ipSzam(b[0]));
     for (const [ip, kor_, mac, port2] of sorok2) {
@@ -7442,6 +8638,7 @@
       if (!rip.autoSummary) s.push(" no auto-summary");
       s.push("!");
     }
+    s.push(...bgpKonfigSorok(r));
     s.push("ip forward-protocol nd", "no ip http server", "ip http secure-server");
     for (const st of r.statikus) {
       s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ""}${st.kovetkezo ? ` ${st.kovetkezo}` : ""}`);
@@ -7532,7 +8729,8 @@
     ["connected", { szo: "connected", sugo: "Csak a közvetlenül kapcsolt hálózatok" }],
     ["static", { szo: "static", sugo: "Csak a statikus útvonalak" }],
     ["ospf", { szo: "ospf", sugo: "Csak az OSPF-ből tanult útvonalak" }],
-    ["eigrp", { szo: "eigrp", sugo: "Csak az EIGRP-ből tanult útvonalak" }]
+    ["eigrp", { szo: "eigrp", sugo: "Csak az EIGRP-ből tanult útvonalak" }],
+    ["bgp", { szo: "bgp", sugo: "Csak a BGP-ből tanult útvonalak" }]
   ];
   var showParancsok2 = [
     lista(["priv"], [SHOW2, { szo: "running-config", sugo: "Az éppen futó (érvényes) konfiguráció" }], (r) => showRunningConfigRouter(r)),
@@ -7599,7 +8797,7 @@
     const cel = v6 ? ipv6Normal(cim) : cim;
     let forras = null;
     if (forrasIf) {
-      const p = r.portok.find((x) => x.nev === forrasIf);
+      const p = l3Portok(r).find((x) => x.nev === forrasIf);
       forras = p && (v6 ? portForras6(p) : p.ip);
       if (!forras) {
         ctx.kiir(`% Invalid source interface - ${v6 ? "IPv6" : "IP"} not enabled`);
@@ -7607,8 +8805,8 @@
       }
     } else if (forrasCim) {
       forras = forrasCim.includes(":") ? ipv6Normal(forrasCim) : forrasCim;
-      const sajat = v6 ? r.portok.some((p) => p.ipv6.some((x) => x.cim === forras)) : r.portok.some((p) => p.ip === forras);
-      if (!sajat) {
+      const sajat2 = v6 ? l3Portok(r).some((p) => p.ipv6.some((x) => x.cim === forras)) : l3Portok(r).some((p) => p.ip === forras);
+      if (!sajat2) {
         ctx.kiir(`% Invalid source address- ${forras} is not a local address`);
         return;
       }
@@ -7626,12 +8824,12 @@
         const ugras = () => {
           if (!r.halozat || ttl > 30) return kesz();
           const valaszok = [];
-          let proba = 0;
+          let proba2 = 0;
           const egy = () => {
-            proba++;
+            proba2++;
             routerPing(r.halozat, r, cel, (e) => {
               valaszok.push(e);
-              if (proba < 3) return r.halozat.ora.utemez(1, egy);
+              if (proba2 < 3) return r.halozat.ora.utemez(1, egy);
               return sorKesz();
             }, { ttl, varakozas: 3e3 });
           };
@@ -8698,12 +9896,561 @@
     ...debugParancsok2()
   ];
 
+  // src/gyartok/ios/parancsok/bgp.js
+  var EXEC5 = ["felhasznalo", "priv"];
+  var BGP_MOD = ["konfig-bgp"];
+  var ROUTER4 = { szo: "router", sugo: "Forgalomirányító protokoll indítása / beállítása" };
+  var BGP = { szo: "bgp", sugo: "BGP (Border Gateway Protocol) – útválasztás autonóm rendszerek között" };
+  var AS2 = { param: "szam", kulcs: "as", min: 1, max: 4294967295, nev: "<1-4294967295>", sugo: "Az autonóm rendszer (AS) száma" };
+  var NEIGHBOR = { szo: "neighbor", sugo: "Egy BGP-szomszéd (peer) beállítása" };
+  var CIM = { param: "ipv4", kulcs: "cim", sugo: "A szomszéd IP-címe" };
+  var NETWORK = { szo: "network", sugo: "Saját hálózat hirdetése BGP-ben (csak ha pontosan így van a routing táblában)" };
+  var SHOW5 = { szo: "show", sugo: "Információk megjelenítése az eszközről" };
+  var IP4 = { szo: "ip", sugo: "IPv4-információk" };
+  function valtozott4(ctx) {
+    bgpValtozott(ctx.eszkoz);
+    if (ctx.eszkoz.halozat) ctx.eszkoz.halozat.esemeny({ tipus: "allapot" });
+  }
+  function szomszed(ctx, cim) {
+    return ctx.eszkoz.bgp.szomszedok.find((n) => n.cim === cim);
+  }
+  function nincsMeg(ctx) {
+    ctx.kiir("% Specify remote-as or peer-group commands first");
+  }
+  var folyamatParancsok3 = [
+    {
+      modok: ["konfig"],
+      szavak: [ROUTER4, BGP, AS2],
+      vegrehajt(ctx, { as }) {
+        const r = ctx.eszkoz;
+        if (r.bgp && r.bgp.as !== as) {
+          ctx.kiir(`BGP is already running; AS is ${r.bgp.as}`);
+          return void 0;
+        }
+        if (!r.bgp) r.bgp = ujBgp(as);
+        ctx.modValt("konfig-bgp", { bgp: as });
+        valtozott4(ctx);
+        return void 0;
+      }
+    },
+    {
+      modok: ["konfig"],
+      szavak: [SZO.no, ROUTER4, { ...BGP, sugo: "A BGP-folyamat törlése (minden szomszédság bomlik)" }, AS2],
+      vegrehajt(ctx, { as }) {
+        const r = ctx.eszkoz;
+        if (!r.bgp || r.bgp.as !== as) return;
+        r.bgp = null;
+        valtozott4(ctx);
+      }
+    }
+  ];
+  function halozatBol(cim, maszk) {
+    const n = ipSzam(cim);
+    const hossz = maszk ? prefixHossz(maszk) : osztalyos(n).hossz;
+    return { cim: ipSzoveg(halozatSzam(n, hossz)), hossz };
+  }
+  var almodParancsok3 = [
+    {
+      modok: BGP_MOD,
+      szavak: [
+        { szo: "bgp", sugo: "BGP-beállítás" },
+        { szo: "router-id", sugo: "A router azonosítója (router ID) kézzel" },
+        { param: "ipv4", kulcs: "rid", sugo: "Router ID IP-cím alakban, pl. 1.1.1.1" }
+      ],
+      vegrehajt(ctx, { rid }) {
+        if (rid === "0.0.0.0") {
+          ctx.kiir("% Invalid router-id");
+          return;
+        }
+        ctx.eszkoz.bgp.routerId = rid;
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, { szo: "bgp", sugo: "BGP-beállítás" }, { szo: "router-id", sugo: "Vissza az automatikus router ID-ra" }],
+      vegrehajt(ctx) {
+        ctx.eszkoz.bgp.routerId = "";
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [{ szo: "bgp", sugo: "BGP-beállítás" }, { szo: "log-neighbor-changes", sugo: "Naplóüzenet a szomszédság felépülésekor és bomlásakor (gyárilag be)" }],
+      vegrehajt(ctx) {
+        ctx.eszkoz.bgp.naplo = true;
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, { szo: "bgp", sugo: "BGP-beállítás" }, { szo: "log-neighbor-changes", sugo: "Ne legyen naplóüzenet a szomszédságváltozásról" }],
+      vegrehajt(ctx) {
+        ctx.eszkoz.bgp.naplo = false;
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [
+        NEIGHBOR,
+        CIM,
+        { szo: "remote-as", sugo: "A szomszéd autonóm rendszere (ezzel jön létre a szomszéd)" },
+        { ...AS2, sugo: "A szomszéd AS-száma (ha ugyanaz, mint a miénk: iBGP, ha más: eBGP)" }
+      ],
+      vegrehajt(ctx, { cim, as }) {
+        if (ctx.eszkoz.portok.some((p) => p.ip === cim)) {
+          ctx.kiir("% Cannot configure the local system as neighbor");
+          return;
+        }
+        const n = szomszed(ctx, cim);
+        if (n) n.remoteAs = as;
+        else ctx.eszkoz.bgp.szomszedok.push({ cim, remoteAs: as, leallitva: false, leiras: "" });
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [NEIGHBOR, CIM, { szo: "shutdown", sugo: "A szomszédság lekapcsolása (a beállítás megmarad)" }],
+      vegrehajt(ctx, { cim }) {
+        const n = szomszed(ctx, cim);
+        if (!n) return nincsMeg(ctx);
+        n.leallitva = true;
+        valtozott4(ctx);
+        return void 0;
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, NEIGHBOR, CIM, { szo: "shutdown", sugo: "A szomszédság visszakapcsolása" }],
+      vegrehajt(ctx, { cim }) {
+        const n = szomszed(ctx, cim);
+        if (!n) return nincsMeg(ctx);
+        n.leallitva = false;
+        valtozott4(ctx);
+        return void 0;
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [
+        NEIGHBOR,
+        CIM,
+        { szo: "description", sugo: "Szöveges leírás a szomszédhoz" },
+        { param: "sor", kulcs: "szoveg", nev: "LINE", sugo: "A leírás (legfeljebb 80 karakter)" }
+      ],
+      vegrehajt(ctx, { cim, szoveg }) {
+        const n = szomszed(ctx, cim);
+        if (!n) return nincsMeg(ctx);
+        n.leiras = szoveg.slice(0, 80);
+        return void 0;
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, NEIGHBOR, CIM, { szo: "description", sugo: "A leírás törlése" }],
+      vegrehajt(ctx, { cim }) {
+        const n = szomszed(ctx, cim);
+        if (n) n.leiras = "";
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, NEIGHBOR, { ...CIM, sugo: "A törlendő szomszéd címe (minden beállításával együtt)" }],
+      vegrehajt(ctx, { cim }) {
+        const b = ctx.eszkoz.bgp;
+        b.szomszedok = b.szomszedok.filter((n) => n.cim !== cim);
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, NEIGHBOR, CIM, { szo: "remote-as", sugo: "A szomszéd törlése" }, AS2],
+      vegrehajt(ctx, { cim }) {
+        const b = ctx.eszkoz.bgp;
+        b.szomszedok = b.szomszedok.filter((n) => n.cim !== cim);
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [NETWORK, { param: "ipv4", kulcs: "cim", sugo: "A hálózat címe (maszk nélkül az osztályos maszkkal)" }],
+      vegrehajt(ctx, { cim }) {
+        const n = halozatBol(cim, null);
+        const b = ctx.eszkoz.bgp;
+        if (!b.halozatok.some((x) => x.cim === n.cim && x.hossz === n.hossz)) b.halozatok.push(n);
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [
+        NETWORK,
+        { param: "ipv4", kulcs: "cim", sugo: "A hálózat címe" },
+        { szo: "mask", sugo: "A hálózat maszkja – ennek is pontosan egyeznie kell a routing táblával" },
+        { param: "ipv4", kulcs: "maszk", sugo: "Alhálózati maszk, pl. 255.255.255.0" }
+      ],
+      vegrehajt(ctx, { cim, maszk }) {
+        if (!ervenyesMaszk(maszk)) {
+          ctx.kiir("% Invalid mask");
+          return;
+        }
+        const n = halozatBol(cim, maszk);
+        const b = ctx.eszkoz.bgp;
+        if (!b.halozatok.some((x) => x.cim === n.cim && x.hossz === n.hossz)) b.halozatok.push(n);
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [SZO.no, NETWORK, { param: "ipv4", kulcs: "cim", sugo: "A hálózat címe" }],
+      vegrehajt(ctx, { cim }) {
+        const n = halozatBol(cim, null);
+        const b = ctx.eszkoz.bgp;
+        b.halozatok = b.halozatok.filter((x) => !(x.cim === n.cim && x.hossz === n.hossz));
+        valtozott4(ctx);
+      }
+    },
+    {
+      modok: BGP_MOD,
+      szavak: [
+        SZO.no,
+        NETWORK,
+        { param: "ipv4", kulcs: "cim", sugo: "A hálózat címe" },
+        { szo: "mask", sugo: "A hálózat maszkja" },
+        { param: "ipv4", kulcs: "maszk", sugo: "Alhálózati maszk" }
+      ],
+      vegrehajt(ctx, { cim, maszk }) {
+        const n = halozatBol(cim, ervenyesMaszk(maszk) ? maszk : null);
+        const b = ctx.eszkoz.bgp;
+        b.halozatok = b.halozatok.filter((x) => !(x.cim === n.cim && x.hossz === n.hossz));
+        valtozott4(ctx);
+      }
+    }
+  ];
+  function lista4(modok, szavak, fn) {
+    return { modok, szavak, lapozhato: true, vegrehajt: (ctx, e) => ctx.kiir(...fn(ctx.eszkoz, e)) };
+  }
+  var BGP_SHOW = { szo: "bgp", sugo: "A BGP-tábla és a BGP-szomszédok" };
+  var NEIGHBORS = { szo: "neighbors", sugo: "A szomszédok részletes adatai" };
+  var showParancsok5 = [
+    lista4(EXEC5, [SHOW5, IP4, BGP_SHOW], (r) => showIpBgp(r)),
+    lista4(EXEC5, [SHOW5, IP4, BGP_SHOW, { param: "ipv4", kulcs: "cim", sugo: "Egy hálózat minden útja részletesen" }], (r, e) => showIpBgpHalozat(r, e.cim, null)),
+    lista4(
+      EXEC5,
+      [SHOW5, IP4, BGP_SHOW, { param: "ipv4", kulcs: "cim", sugo: "A hálózat címe" }, { param: "ipv4", kulcs: "maszk", sugo: "A hálózat maszkja" }],
+      (r, e) => showIpBgpHalozat(r, e.cim, e.maszk)
+    ),
+    lista4(EXEC5, [SHOW5, IP4, BGP_SHOW, { szo: "summary", sugo: "Összefoglaló: a szomszédok állapota és a kapott hálózatok száma" }], (r) => showIpBgpSummary(r)),
+    lista4(EXEC5, [SHOW5, IP4, BGP_SHOW, NEIGHBORS], (r) => showIpBgpNeighbors(r)),
+    lista4(EXEC5, [SHOW5, IP4, BGP_SHOW, NEIGHBORS, { param: "ipv4", kulcs: "cim", sugo: "A szomszéd címe" }], (r, e) => showIpBgpNeighbors(r, e.cim)),
+    ...[
+      ["advertised-routes", "Amit a router ennek a szomszédnak hirdet"],
+      ["routes", "Amit a router ettől a szomszédtól kapott és elfogadott"],
+      ["received-routes", "A szomszédtól kapott összes út (szűrés előtt) – soft-reconfiguration kell hozzá"]
+    ].map(([szo, sugo3]) => lista4(
+      EXEC5,
+      [SHOW5, IP4, BGP_SHOW, NEIGHBORS, { param: "ipv4", kulcs: "cim", sugo: "A szomszéd címe" }, { szo, sugo: sugo3 }],
+      (r, e) => showIpBgpNeighborUtak(r, e.cim, szo)
+    ))
+  ];
+  var CLEAR = { szo: "clear", sugo: "Törlés (táblák, számlálók)" };
+  var CLEAR_BGP = { szo: "bgp", sugo: "BGP-kapcsolatok újraindítása" };
+  var clearParancsok = [
+    {
+      modok: ["priv"],
+      szavak: [CLEAR, { szo: "ip", sugo: "IPv4" }, CLEAR_BGP, { szo: "*", sugo: "Minden BGP-kapcsolat (a szomszédságok bomlanak és újraépülnek)" }],
+      vegrehajt: (ctx) => bgpTorol(ctx.eszkoz, null)
+    },
+    {
+      modok: ["priv"],
+      szavak: [CLEAR, { szo: "ip", sugo: "IPv4" }, CLEAR_BGP, { szo: "*", sugo: "Minden BGP-kapcsolat" }, { szo: "soft", sugo: "Csak újrahirdetés, a szomszédság nem bomlik" }],
+      vegrehajt: (ctx) => bgpTorol(ctx.eszkoz, null, { soft: true })
+    },
+    {
+      modok: ["priv"],
+      szavak: [CLEAR, { szo: "ip", sugo: "IPv4" }, CLEAR_BGP, { param: "ipv4", kulcs: "cim", sugo: "Egy szomszéd kapcsolata" }],
+      vegrehajt: (ctx, { cim }) => bgpTorol(ctx.eszkoz, cim)
+    },
+    {
+      modok: ["priv"],
+      szavak: [CLEAR, { szo: "ip", sugo: "IPv4" }, CLEAR_BGP, { param: "ipv4", kulcs: "cim", sugo: "Egy szomszéd kapcsolata" }, { szo: "soft", sugo: "Csak újrahirdetés" }],
+      vegrehajt: (ctx, { cim }) => bgpTorol(ctx.eszkoz, cim, { soft: true })
+    }
+  ];
+  function debugParancsok3() {
+    const l = [];
+    const valtozatok = [
+      [[], "bgp", "BGP debugging is %s for address family: IPv4 Unicast", "A szomszédságok állapotváltozásai"],
+      [[{ szo: "updates", sugo: "A kapott hirdetések (UPDATE) és az elutasítottak" }], "bgpUpdate", "BGP updates debugging is %s for address family: IPv4 Unicast", ""]
+    ];
+    for (const [vege, mezo, uzenet, sugo3] of valtozatok) {
+      const elo = [{ szo: "ip", sugo: "IPv4-es hibakeresés" }, { szo: "bgp", sugo: sugo3 || "BGP-üzenetek" }, ...vege];
+      const be = (ertek) => (ctx) => {
+        ctx.eszkoz.debug[mezo] = ertek;
+        ctx.kiir(uzenet.replace("%s", ertek ? "on" : "off"));
+      };
+      l.push({ modok: ["priv"], szavak: [{ szo: "debug", sugo: "Hibakereső üzenetek bekapcsolása" }, ...elo], vegrehajt: be(true) });
+      l.push({ modok: ["priv"], szavak: [{ szo: "undebug", sugo: "Hibakereső üzenetek kikapcsolása" }, ...elo], vegrehajt: be(false) });
+      l.push({ modok: ["priv"], szavak: [SZO.no, { szo: "debug", sugo: "Hibakereső üzenetek kikapcsolása" }, ...elo], vegrehajt: be(false) });
+    }
+    return l;
+  }
+  var bgpParancsok = [...folyamatParancsok3, ...almodParancsok3, ...showParancsok5, ...clearParancsok, ...debugParancsok3()];
+
+  // src/gyartok/ios/kimenetek/l3switch.js
+  var ADMIN_MOD = {
+    "dinamikus-auto": "dynamic auto",
+    "dinamikus-kezdemenyezo": "dynamic desirable",
+    access: "static access",
+    trunk: "trunk"
+  };
+  function showInterfacesSwitchport(sw, nev) {
+    const p = portKeres(sw, nev);
+    if (!p || p.virtualis) {
+      return ["% Interface does not support switchport."];
+    }
+    const s = [`Name: ${p.rovid}`];
+    if (p.routed) {
+      s.push("Switchport: Disabled");
+      return s;
+    }
+    const uzemi = uzemmod(sw, p) === "trunk" ? "trunk" : "static access";
+    const encap = p.encapsulation === "dot1q" ? "dot1q" : "negotiate";
+    s.push(
+      "Switchport: Enabled",
+      `Administrative Mode: ${ADMIN_MOD[p.mod]}`,
+      `Operational Mode: ${p.fent ? uzemi : "down"}`,
+      `Administrative Trunking Encapsulation: ${encap}`,
+      `Operational Trunking Encapsulation: ${p.fent && uzemi === "trunk" ? "dot1q" : "native"}`,
+      `Negotiation of Trunking: ${p.mod === "access" || p.mod === "trunk" ? "Off" : "On"}`,
+      `Access Mode VLAN: ${p.accessVlan} (${p.accessVlan === 1 ? "default" : sw.vlanok[p.accessVlan] ? sw.vlanok[p.accessVlan].nev : alapVlanNev(p.accessVlan)})`,
+      `Trunking Native Mode VLAN: ${p.nativVlan} (default)`,
+      "Trunking VLANs Enabled: ALL"
+    );
+    return s;
+  }
+
+  // src/gyartok/ios/parancsok/l3switch.js
+  var IF_KAPCSOLO = ["konfig-if", "konfig-if-tartomany"];
+  var INTERFACE2 = { szo: "interface", sugo: "Interfész (port, SVI) kiválasztása a beállításhoz" };
+  var IP5 = { szo: "ip", sugo: "IPv4-beállítások" };
+  function jel(p) {
+    return `${p.modok.join("|")}::${p.szavak.map((s) => s.szo || `<${s.param}>`).join(" ")}`;
+  }
+  function valtozott5(ctx) {
+    if (ctx.eszkoz.halozat) ctx.eszkoz.halozat.esemeny({ tipus: "allapot" });
+  }
+  function portjai4(ctx) {
+    return ctx.kontextus.portok.map((n) => portKeres(ctx.eszkoz, n)).filter(Boolean);
+  }
+  function routoltta(ctx, p) {
+    p.routed = true;
+    p.ip = "";
+    p.maszk = "";
+    macTorolPort(ctx.eszkoz, p.nev);
+    const tul = ctx.eszkoz.halozat && ctx.eszkoz.halozat.szomszed(ctx.eszkoz, p);
+    if (tul && tul.eszkoz.tipus === "switch") macTorolPort(tul.eszkoz, tul.port.nev);
+    portValtozott(ctx.eszkoz, p);
+  }
+  function kapcsoloporttA(ctx, p) {
+    p.routed = false;
+    p.ip = "";
+    p.maszk = "";
+    for (const k of Object.keys(ctx.eszkoz.arpTabla)) if (ctx.eszkoz.arpTabla[k].port === p.nev) delete ctx.eszkoz.arpTabla[k];
+    portValtozott(ctx.eszkoz, p);
+  }
+  var sajat = [
+    {
+      // interface vlan 10 – az SVI létrejön, ha még nincs (a VLAN-nak nem kell léteznie: akkor down/down)
+      modok: ["konfig"],
+      szavak: [INTERFACE2, { param: "interfesz", kulcs: "interfesz", sugo: "Az interfész neve (pl. fa0/1, gi0/1, vlan 10)" }],
+      vegrehajt(ctx, { interfesz }) {
+        const m = /^Vlan(\d+)$/.exec(interfesz);
+        if (m) sviLetrehoz(ctx.eszkoz, Number(m[1]));
+        const p = portKeres(ctx.eszkoz, interfesz);
+        ctx.modValt(p.virtualis ? "konfig-if-svi" : p.routed ? "konfig-if-l3" : "konfig-if", { portok: [interfesz] });
+        valtozott5(ctx);
+      }
+    },
+    {
+      modok: ["konfig"],
+      szavak: [IP5, { szo: "routing", sugo: "IP-routolás bekapcsolása (a switch routerként is működik)" }],
+      vegrehajt(ctx) {
+        ctx.eszkoz.ipRouting = true;
+        valtozott5(ctx);
+      }
+    },
+    {
+      modok: ["konfig"],
+      szavak: [SZO.no, IP5, { szo: "routing", sugo: "IP-routolás kikapcsolása (a switch csak 2. rétegben kapcsol)" }],
+      vegrehajt(ctx) {
+        ctx.eszkoz.ipRouting = false;
+        valtozott5(ctx);
+      }
+    },
+    {
+      modok: [...IF_KAPCSOLO],
+      szavak: [SZO.no, SWITCHPORT_SZO],
+      vegrehajt(ctx) {
+        for (const p of portjai4(ctx)) routoltta(ctx, p);
+        if (ctx.mod === "konfig-if") ctx.modValt("konfig-if-l3", { portok: ctx.kontextus.portok });
+      }
+    },
+    {
+      modok: ["konfig-if-l3"],
+      szavak: [SWITCHPORT_SZO],
+      vegrehajt(ctx) {
+        for (const p of portjai4(ctx)) kapcsoloporttA(ctx, p);
+        ctx.modValt("konfig-if", { portok: ctx.kontextus.portok });
+      }
+    },
+    {
+      modok: IF_KAPCSOLO,
+      szavak: [
+        SWITCHPORT_SZO,
+        { szo: "trunk", sugo: "Trunk-beállítások" },
+        { szo: "encapsulation", sugo: "A trunk becsomagolása (802.1Q vagy ISL)" },
+        { szo: "dot1q", sugo: "IEEE 802.1Q címkézés" }
+      ],
+      vegrehajt(ctx) {
+        for (const p of portjai4(ctx)) p.encapsulation = "dot1q";
+      }
+    },
+    {
+      modok: IF_KAPCSOLO,
+      szavak: [
+        SWITCHPORT_SZO,
+        { szo: "trunk", sugo: "Trunk-beállítások" },
+        { szo: "encapsulation", sugo: "A trunk becsomagolása (802.1Q vagy ISL)" },
+        { szo: "negotiate", sugo: "A két switch egyezteti (gyári érték)" }
+      ],
+      vegrehajt(ctx) {
+        for (const p of portjai4(ctx)) p.encapsulation = "";
+      }
+    },
+    {
+      modok: ["felhasznalo", "priv"],
+      szavak: [
+        { szo: "show", sugo: "Információk megjelenítése az eszközről" },
+        { szo: "interfaces", sugo: "Az interfészek (portok) állapota" },
+        { param: "interfesz", kulcs: "interfesz", sugo: "Az interfész neve" },
+        { szo: "switchport", sugo: "Kapcsolóport-beállítások: él-e a switchport, üzemmód, VLAN" }
+      ],
+      lapozhato: true,
+      vegrehajt(ctx, { interfesz }) {
+        ctx.kiir(...showInterfacesSwitchport(ctx.eszkoz, interfesz));
+      }
+    }
+  ];
+  var IP_CIM = routerKonfigParancsok.filter((p) => ["konfig-if::ip address <ipv4> <ipv4>", "konfig-if|konfig-if-tartomany::no ip address"].includes(jel(p))).map((p) => ({ ...p, modok: ["konfig-if-l3", "konfig-if-svi"] }));
+  var IP_ROUTE = routerKonfigParancsok.filter((p) => /^konfig::(no )?ip route /.test(jel(p)));
+  var KIMENETEK = routerExecParancsok.filter((p) => {
+    const j = jel(p);
+    return /^felhasznalo\|priv::show ip (route|interface brief|arp)\b/.test(j) && !/ipv6/.test(j) || /^felhasznalo\|priv::(ping|traceroute) <ipv4>/.test(j);
+  });
+  var SHOW_IF_PORT = {
+    modok: ["felhasznalo", "priv"],
+    szavak: [
+      { szo: "show", sugo: "Információk megjelenítése az eszközről" },
+      { szo: "interfaces", sugo: "Az interfészek (portok) állapota" },
+      { param: "interfesz", kulcs: "interfesz", sugo: "Az interfész neve" }
+    ],
+    nincsMeg: true,
+    vegrehajt(ctx) {
+      ctx.kiir("[Szimulátor] A(z) „show interfaces <port>” parancs a valódi eszközön létezik, de a szimulátorban még nincs meg. A „show interfaces <port> switchport”, a „show interfaces status” és a „show ip interface brief” megvan.", "");
+    }
+  };
+  var l3SwitchParancsok = [...sajat, SHOW_IF_PORT, ...IP_CIM, ...IP_ROUTE, ...KIMENETEK];
+  var l3MegNincsParancsok = megNincsBol({
+    felhasznalo: ["connect", "disconnect", "ssh", "telnet", "terminal", "show interfaces", "show vtp counters"],
+    priv: [
+      "clear",
+      "clock",
+      "connect",
+      "copy",
+      "debug",
+      "delete",
+      "dir",
+      "disconnect",
+      "erase",
+      "more",
+      "reload",
+      "setup",
+      "ssh",
+      "telnet",
+      "terminal",
+      "undebug",
+      "write",
+      "show interfaces",
+      "show vtp counters"
+    ],
+    konfig: [
+      "aaa",
+      "access-list",
+      "banner",
+      "boot",
+      "cdp",
+      "clock",
+      "crypto",
+      "default",
+      "enable",
+      "line",
+      "logging",
+      "mac",
+      "ntp",
+      "service",
+      "snmp-server",
+      "spanning-tree",
+      "username",
+      "vtp pruning",
+      "vtp interface",
+      "vtp file",
+      "ip dhcp",
+      "ip domain-name",
+      "ip ssh",
+      "ip access-list",
+      "ip name-server",
+      "ip default-gateway",
+      "router"
+    ],
+    "konfig-if": [
+      "cdp",
+      "channel-group",
+      "description",
+      "duplex",
+      "spanning-tree",
+      "speed",
+      "switchport trunk allowed",
+      "switchport trunk native",
+      "switchport trunk pruning",
+      "switchport nonegotiate",
+      "switchport port-security",
+      "switchport voice"
+    ],
+    "konfig-if-tartomany": [
+      "cdp",
+      "channel-group",
+      "description",
+      "duplex",
+      "spanning-tree",
+      "speed",
+      "switchport trunk allowed",
+      "switchport trunk native",
+      "switchport trunk pruning",
+      "switchport nonegotiate",
+      "switchport port-security",
+      "switchport voice"
+    ],
+    "konfig-if-l3": ["cdp", "description", "duplex", "speed", "ip helper-address", "ip access-group", "ip ospf", "ip mtu"],
+    "konfig-if-svi": ["description", "ip helper-address", "ip access-group", "ip ospf", "ip mtu"]
+  });
+
   // src/gyartok/ios/index.js
   var TIPUS_LEIRASOK = {
     FastEthernet: "FastEthernet (100 Mbit/s) port",
     GigabitEthernet: "GigabitEthernet (1 Gbit/s) port",
     Serial: "Soros (WAN) port",
-    Loopback: "Loopback (virtuális, mindig működő) interfész"
+    Loopback: "Loopback (virtuális, mindig működő) interfész",
+    Vlan: "VLAN-interfész (SVI): a VLAN átjárója az L3 switchen"
   };
   var ios = {
     nev: "ios",
@@ -8734,13 +10481,27 @@
   };
   var iosRouter = {
     ...ios,
-    parancsok: [...alapParancsok, ...interfeszKozos, ...routerKonfigParancsok, ...routerExecParancsok, ...ospfParancsok, ...eigrpParancsok, ...routerMegNincsParancsok],
+    parancsok: [...alapParancsok, ...interfeszKozos, ...routerKonfigParancsok, ...routerExecParancsok, ...ospfParancsok, ...eigrpParancsok, ...bgpParancsok, ...routerMegNincsParancsok],
     kornyezet(eszkoz) {
       return { portTipusok: routerPortTipusok(eszkoz), tipusLeirasok: TIPUS_LEIRASOK };
     }
   };
+  var iosL3Switch = {
+    ...ios,
+    parancsok: [
+      ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...showParancsok, ...vtpParancsok],
+      ...l3SwitchParancsok,
+      ...l3MegNincsParancsok
+    ],
+    kornyezet(eszkoz) {
+      const tipusok = { ...portTipusok(eszkoz), Vlan: Array.from({ length: 4094 }, (_, i) => String(i + 1)) };
+      return { portTipusok: tipusok, tipusLeirasok: TIPUS_LEIRASOK };
+    }
+  };
   function szemelyiseg(eszkoz) {
-    return eszkoz && eszkoz.tipus === "router" ? iosRouter : ios;
+    if (eszkoz && eszkoz.tipus === "router") return iosRouter;
+    if (eszkoz && eszkoz.l3) return iosL3Switch;
+    return ios;
   }
 
   // src/gyartok/routeros/menuk.js
@@ -9021,8 +10782,8 @@
     nevMezo: null,
     szekcio: null,
     elemek: (sw) => {
-      const sajat = sw.hidak.filter((h) => !h.letiltva).map((h) => ({ mac: h.mac, vlan: 0, port: h.nev, hid: h.nev, _helyi: true }));
-      return [...sajat, ...hidMacTabla(sw)];
+      const sajat2 = sw.hidak.filter((h) => !h.letiltva).map((h) => ({ mac: h.mac, vlan: 0, port: h.nev, hid: h.nev, _helyi: true }));
+      return [...sajat2, ...hidMacTabla(sw)];
     },
     tulajdonsagok: [],
     zaszlok: [
@@ -9170,13 +10931,16 @@
       }
     ]
   };
-  (function szulok(cs, szulo, ut) {
-    cs.szulo = szulo;
-    cs.ut = ut;
-    for (const a of cs.almenuk) szulok(a, cs, [...ut, a.nev]);
-  })(MENUFA, null, []);
-  function menuUtbol(ut) {
-    let cs = MENUFA;
+  function szulokBeallit(fa) {
+    (function szulok(cs, szulo, ut) {
+      cs.szulo = szulo;
+      cs.ut = ut;
+      for (const a of cs.almenuk) szulok(a, cs, [...ut, a.nev]);
+    })(fa, null, []);
+  }
+  szulokBeallit(MENUFA);
+  function menuUtbol(ut, fa = MENUFA) {
+    let cs = fa;
     for (const n of ut) {
       cs = cs.almenuk.find((a) => a.nev === n);
       if (!cs) return null;
@@ -9190,15 +10954,660 @@
     ["interface", "bridge", "port"],
     ["interface", "bridge", "vlan"],
     ["ip", "address"],
+    ["ip", "route"],
     ["system", "identity"]
   ];
+
+  // src/modell/mikrotik-router.js
+  var MT_ROUTER_MODELL = "RB5009UG+S+";
+  function ujMtRouter(b = {}) {
+    const hostname = b.hostname || "MikroTik";
+    const r = ujRouter4331({ hostname });
+    const portok = [];
+    for (let i = 1; i <= 8; i++) portok.push(ujRouterPort(`mt:${hostname}`, "ether", String(i), `ether${i}`, `ether${i}`));
+    portok.push(ujRouterPort(`mt:${hostname}`, "sfp-sfpplus", "1", "sfp-sfpplus1", "sfp-sfpplus1"));
+    for (const p of portok) {
+      p.leallitva = false;
+      p.komment = "";
+    }
+    Object.assign(r, {
+      gyarto: "mikrotik",
+      modell: MT_ROUTER_MODELL,
+      felhasznalo: "admin",
+      portok,
+      mac: portok[0].mac,
+      // A switch-menük (interface lista) közös kódja miatt: a routeren nincs bridge és VLAN-interfész.
+      hidak: [],
+      hidPortok: [],
+      hidVlanok: [],
+      vlanIfek: [],
+      macTabla: [],
+      /** @type {MtIpCim[]} /ip address */
+      ipCimek: [],
+      /** /ip route (statikus): { dst: '192.168.20.0/24', gateway: '10.0.0.2' | interfész, komment, letiltva } */
+      mtUtak: [],
+      /** /ip firewall address-list: { lista, cim, hossz, komment, letiltva, ido } */
+      cimListak: [],
+      /** /routing bgp instance: { nev, as, routerId, komment, letiltva } */
+      bgpPeldanyok: [],
+      /** /routing bgp connection: { nev, peldany, as, remoteCim, remoteAs, szerep, halozatLista, komment, letiltva } */
+      bgpKapcsolatok: []
+    });
+    return r;
+  }
+  function mtCimSzinkron(r) {
+    const valtozott6 = [];
+    for (const p of r.portok) {
+      const c = r.ipCimek.find((x) => x.interfesz === p.nev && !x.letiltva);
+      const ip = c ? c.cim : "";
+      const maszk = c ? maszkSzoveg(c.hossz) : "";
+      if (p.ip !== ip || p.maszk !== maszk) {
+        p.ip = ip;
+        p.maszk = maszk;
+        for (const k of Object.keys(r.arpTabla)) if (r.arpTabla[k].port === p.nev) delete r.arpTabla[k];
+        valtozott6.push(p);
+      }
+    }
+    return valtozott6;
+  }
+  function mtRouterMentes(r) {
+    const m = JSON.parse(JSON.stringify({
+      hostname: r.hostname,
+      ipCimek: r.ipCimek,
+      mtUtak: r.mtUtak,
+      cimListak: r.cimListak,
+      bgpPeldanyok: r.bgpPeldanyok,
+      bgpKapcsolatok: r.bgpKapcsolatok
+    }));
+    m.portok = r.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
+    return m;
+  }
+  function mtRouterVisszaallit(r, m) {
+    r.hostname = m.hostname;
+    r.ipCimek = m.ipCimek;
+    r.mtUtak = m.mtUtak || [];
+    mtUtSzinkron(r);
+    r.cimListak = m.cimListak;
+    r.bgpPeldanyok = m.bgpPeldanyok;
+    r.bgpKapcsolatok = m.bgpKapcsolatok;
+    const valtozott6 = [];
+    for (const mp of m.portok) {
+      const p = r.portok.find((x) => x.nev === mp.nev);
+      p.komment = mp.komment;
+      if (p.leallitva !== mp.leallitva) {
+        p.leallitva = mp.leallitva;
+        valtozott6.push(p);
+      }
+    }
+    mtCimSzinkron(r);
+    return valtozott6;
+  }
+
+  // src/gyartok/routeros/menuk-router.js
+  function routerValtozott(r) {
+    mtCimSzinkron(r);
+    bgpValtozott(r);
+    if (r.halozat) r.halozat.esemeny({ tipus: "allapot" });
+  }
+  function rosIdo(ms) {
+    const n = Math.max(0, Math.round(ms));
+    const d = Math.floor(n / 864e5);
+    const h = Math.floor(n / 36e5) % 24;
+    const m = Math.floor(n / 6e4) % 60;
+    const s = Math.floor(n / 1e3) % 60;
+    const e = n % 1e3;
+    const r = `${d ? `${d}d` : ""}${h ? `${h}h` : ""}${m ? `${m}m` : ""}${s ? `${s}s` : ""}${e ? `${e}ms` : ""}`;
+    return r || "0s";
+  }
+  var k2 = (n) => String(n).padStart(2, "0");
+  function rosDatum(ido) {
+    const d = new Date(Date.UTC(1970, 0, 2) + (ido || 0));
+    return `${d.getUTCFullYear()}-${k2(d.getUTCMonth() + 1)}-${k2(d.getUTCDate())} ${k2(d.getUTCHours())}:${k2(d.getUTCMinutes())}:${k2(d.getUTCSeconds())}`;
+  }
+  function most8(r) {
+    return r.halozat ? r.halozat.ora.ido : 0;
+  }
+  function cimIr(c, hossz) {
+    return hossz === 32 ? c : `${c}/${hossz}`;
+  }
+  var routerIpAddress = {
+    ...ipAddressLista,
+    tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => t.nev === "interface" ? { ...t, fajtak: ["ether"] } : t),
+    zaszlok: [
+      { betu: "X", nev: "DISABLED", fn: (e) => e.letiltva, csakHaVan: true },
+      { betu: "D", nev: "DYNAMIC", fn: () => false }
+    ],
+    utana: routerValtozott
+  };
+  function utvonalSorok(r) {
+    const sorok2 = [];
+    for (const e of tabla4(r)) {
+      if (e.kod !== "C") continue;
+      const port2 = e.utak[0].port;
+      const p = l3Portok(r).find((x) => x.nev === port2);
+      sorok2.push({ dst: `${ipSzoveg(e.halozat)}/${e.hossz}`, gw: port2, tav: 0, aktiv: true, fajta: "c", _dinamikus: true, port: port2, helyi: p ? p.ip : "" });
+    }
+    for (const b of bgpTabla(r)) {
+      for (const u of b.utak) {
+        if (u.honnan === null) continue;
+        const aktiv2 = u.legjobb && !u.ribHiba;
+        const kov = ipSzam(u.kovetkezo);
+        const port2 = l3Portok(r).find((p) => p.ip && halozatSzam(ipSzam(p.ip), prefixH(p.maszk)) === halozatSzam(kov, prefixH(p.maszk)));
+        sorok2.push({
+          dst: `${ipSzoveg(b.halozat)}/${b.hossz}`,
+          gw: u.kovetkezo,
+          tav: u.fajta === "ibgp" ? 200 : 20,
+          aktiv: aktiv2,
+          fajta: "b",
+          _dinamikus: true,
+          port: port2 ? port2.nev : "",
+          ut: u,
+          ervenyes: u.ervenyes
+        });
+      }
+    }
+    return sorok2.sort((x, y) => {
+      const [ax, al] = x.dst.split("/");
+      const [bx, bl] = y.dst.split("/");
+      return ipSzam(ax) - ipSzam(bx) || Number(al) - Number(bl) || y.aktiv - x.aktiv;
+    });
+  }
+  function prefixH(maszk) {
+    let n = ipSzam(maszk);
+    let h = 0;
+    while (n & 2147483648) {
+      h++;
+      n = n << 1 >>> 0;
+    }
+    return h;
+  }
+  var fajtaja = (e) => e.fajta || "s";
+  function statikusAktiv(r, e) {
+    if (e.letiltva) return false;
+    return tabla4(r).some((t) => t.kod === "S" && `${ipSzoveg(t.halozat)}/${t.hossz}` === e.dst && t.utak.some((u) => u.kovetkezo !== null && u.kovetkezo !== void 0 && ipSzoveg(u.kovetkezo) === e.gateway || u.port === e.gateway));
+  }
+  function osszesUtvonal(r) {
+    return [...r.mtUtak || [], ...utvonalSorok(r)].sort((x, y) => {
+      const [ax, al] = x.dst.split("/");
+      const [bx, bl] = y.dst.split("/");
+      return ipSzam(ax) - ipSzam(bx) || Number(al) - Number(bl) || !!y._dinamikus - !!x._dinamikus;
+    });
+  }
+  var gwOlvas = (e) => e.gateway !== void 0 ? e.gateway : e.gw;
+  var aktivE = (e, r) => e._dinamikus ? e.aktiv : statikusAktiv(r, e);
+  var ipRouteLista = {
+    lista: true,
+    nevMezo: null,
+    szekcio: "/ip route",
+    dinamikusSzamNelkul: true,
+    elemek: (r) => osszesUtvonal(r),
+    tulajdonsagok: [
+      {
+        nev: "dst-address",
+        tipus: "cim",
+        kotelezo: true,
+        sugo: "A célhálózat előtaghosszal, pl. 192.168.20.0/24",
+        olvas: (e) => e.dst,
+        ir: (e, v) => {
+          e.dst = `${ipSzoveg(halozatSzam(ipSzam(v.cim), v.hossz))}/${v.hossz}`;
+        }
+      },
+      {
+        nev: "gateway",
+        tipus: "atjaro",
+        kotelezo: true,
+        sugo: "Merre: a következő ugrás IP-címe, vagy az interfész neve",
+        olvas: (e) => gwOlvas(e),
+        ir: (e, v) => {
+          e.gateway = v;
+        }
+      },
+      { nev: "distance", tipus: "nev", olvas: (e) => String(e.tav === void 0 ? 1 : e.tav), csakOlvas: true, sugo: "Adminisztratív távolság (kisebb = megbízhatóbb forrás)" },
+      KOMMENT,
+      LETILTVA
+    ],
+    zaszlok: [
+      { betu: "X", nev: "DISABLED", fn: (e) => !!e.letiltva, csakHaVan: true, csoport: 0 },
+      { betu: "D", nev: "DYNAMIC", fn: (e) => !!e._dinamikus, csoport: 0 },
+      { betu: "A", nev: "ACTIVE", fn: (e, r) => aktivE(e, r), csoport: 1 },
+      { betu: "c", nev: "CONNECT", fn: (e) => fajtaja(e) === "c", csoport: 2 },
+      { betu: "s", nev: "STATIC", fn: (e) => fajtaja(e) === "s", csoport: 2 },
+      { betu: "b", nev: "BGP", fn: (e) => fajtaja(e) === "b", csoport: 2 }
+    ],
+    oszlopok: [
+      { cim: "DST-ADDRESS", ertek: (e) => e.dst },
+      { cim: "GATEWAY", ertek: (e) => gwOlvas(e) },
+      { cim: "ROUTING-TABLE", ertek: () => "main" },
+      { cim: "DISTANCE", ertek: (e) => String(e.tav === void 0 ? 1 : e.tav), jobbra: true }
+    ],
+    hozzaad(sw, ertekek2) {
+      const u = { dst: "", gateway: "", komment: "", letiltva: false };
+      sw.mtUtak.push(u);
+      return { elem: u };
+    },
+    torol(sw, e) {
+      sw.mtUtak = sw.mtUtak.filter((x) => x !== e);
+    },
+    utana(sw) {
+      if (sw.tipus === "router") routerValtozott(sw);
+      mtUtSzinkron(sw);
+      if (sw.halozat) sw.halozat.esemeny({ tipus: "allapot" });
+    },
+    reszletek(r, e) {
+      if (fajtaja(e) === "c") {
+        return [
+          ["dst-address", e.dst],
+          ["routing-table", "main"],
+          ["gateway", e.gw],
+          ["immediate-gw", e.gw],
+          ["distance", "0"],
+          ["scope", "10"],
+          ["target-scope", "5"],
+          ["local-address", `${e.helyi}%${e.port}`]
+        ];
+      }
+      const gw = gwOlvas(e);
+      const sor2 = [
+        ["dst-address", e.dst],
+        ["routing-table", "main"],
+        ["gateway", gw],
+        ["immediate-gw", e.port ? `${gw}%${e.port}` : gw],
+        ["distance", String(e.tav === void 0 ? 1 : e.tav)],
+        ["scope", "30"],
+        ["target-scope", "10"]
+      ];
+      if (fajtaja(e) === "b") sor2.push(["belongs-to", `"bgp-IP-${e.ut.cim}"`]);
+      if (e.komment) sor2.push(["comment", e.komment]);
+      return sor2;
+    }
+  };
+  var routeCsakOlvas = {
+    lista: true,
+    csakOlvas: true,
+    nevMezo: null,
+    szekcio: null,
+    dinamikusSzamNelkul: true,
+    elemek: (r) => [...utvonalSorok(r), ...(r.mtUtak || []).filter((u) => !u.letiltva).map((u) => ({
+      dst: u.dst,
+      gw: u.gateway,
+      tav: 1,
+      aktiv: statikusAktiv(r, u),
+      fajta: "s",
+      _dinamikus: false
+    }))],
+    tulajdonsagok: [
+      { nev: "dst-address", tipus: "nev", olvas: (e) => e.dst, csakOlvas: true, sugo: "A célhálózat" },
+      { nev: "gateway", tipus: "nev", olvas: (e) => e.gw, csakOlvas: true, sugo: "Merre: a következő ugrás címe vagy az interfész" },
+      { nev: "distance", tipus: "nev", olvas: (e) => String(e.tav), csakOlvas: true, sugo: "Adminisztratív távolság (kisebb = megbízhatóbb forrás)" }
+    ],
+    zaszlok: [],
+    oszlopok: [],
+    reszletek: () => []
+  };
+  var routingRouteLista = {
+    ...routeCsakOlvas,
+    oszlopok: [
+      { cim: "DST-ADDRESS", ertek: (e) => e.dst },
+      { cim: "GATEWAY", ertek: (e) => e.gw },
+      { cim: "AFI", ertek: () => "ip4" },
+      { cim: "DISTANCE", ertek: (e) => String(e.tav), jobbra: true },
+      { cim: "SCOPE", ertek: (e) => e.fajta === "c" ? "10" : "40", jobbra: true },
+      { cim: "TARGET-SCOPE", ertek: (e) => e.fajta === "c" ? "5" : "10", jobbra: true },
+      { cim: "IMMEDIATE-GW", ertek: (e) => e.fajta === "c" ? e.gw : e.port ? `${e.gw}%${e.port}` : "" }
+    ],
+    zaszlok: [
+      { betu: "A", nev: "ACTIVE", fn: (e) => e.aktiv, csoport: 0 },
+      { betu: "c", nev: "CONNECT", fn: (e) => e.fajta === "c", csoport: 1 },
+      { betu: "s", nev: "STATIC", fn: (e) => e.fajta === "s", csoport: 1 },
+      { betu: "b", nev: "BGP", fn: (e) => e.fajta === "b", csoport: 1 }
+    ],
+    reszletek(r, e) {
+      const sor2 = [
+        ["afi", "ip4"],
+        ["contribution", e.aktiv ? "active" : "candidate"],
+        ["dst-address", e.dst],
+        ["routing-table", "main"],
+        ["gateway", e.gw],
+        ["immediate-gw", e.fajta === "c" ? e.gw : e.port ? `${e.gw}%${e.port}` : ""],
+        ["distance", String(e.tav)],
+        ["scope", e.fajta === "c" ? "10" : "40"],
+        ["target-scope", e.fajta === "c" ? "5" : "10"]
+      ];
+      if (e.fajta === "b") {
+        const u = e.ut;
+        sor2.push(
+          ["belongs-to", `"bgp-IP-${u.cim}"`],
+          ["\n"],
+          ["bgp.peer-cache-id", `*${(ipSzam(u.cim) % 65535).toString(16).toUpperCase()}`],
+          [".as-path", `"${u.asPath.join(",")}"`],
+          [".origin", u.origin === "i" ? "igp" : u.origin === "e" ? "egp" : "incomplete"]
+        );
+        if (u.med !== void 0) sor2.push([".med", String(u.med)]);
+      }
+      return sor2;
+    },
+    reszletesFejlec: "Flags: X - disabled, F - filtered, U - unreachable, A - active; c - connect, s - static, b - bgp; H - hw-offloaded; + - ecmp"
+  };
+  var addressList = {
+    lista: true,
+    nevMezo: null,
+    szekcio: "/ip firewall address-list",
+    elemek: (r) => r.cimListak,
+    tulajdonsagok: [
+      { nev: "list", tipus: "nev", mezo: "lista", kotelezo: true, sugo: "A lista neve (ugyanazzal a névvel több cím is lehet egy listában)" },
+      {
+        nev: "address",
+        tipus: "cim",
+        kotelezo: true,
+        sugo: "A cím vagy hálózat, pl. 192.168.1.0/24 (a hálózat címét tárolja)",
+        olvas: (e) => cimIr(e.cim, e.hossz),
+        // A RouterOS a hálózat címét tárolja: 192.168.30.0/16 → 192.168.0.0/16.
+        ir: (e, v) => {
+          e.cim = ipSzoveg(halozatSzam(ipSzam(v.cim), v.hossz));
+          e.hossz = v.hossz;
+        }
+      },
+      KOMMENT,
+      LETILTVA
+    ],
+    zaszlok: [
+      { betu: "X", nev: "DISABLED", fn: (e) => e.letiltva, csakHaVan: true },
+      { betu: "D", nev: "DYNAMIC", fn: () => false }
+    ],
+    oszlopok: [
+      { cim: "LIST", ertek: (e) => e.lista },
+      { cim: "ADDRESS", ertek: (e) => cimIr(e.cim, e.hossz) },
+      { cim: "CREATION-TIME", ertek: (e) => rosDatum(e.ido) }
+    ],
+    hozzaad(r, ertekek2) {
+      const c = { lista: ertekek2.list, cim: "0.0.0.0", hossz: 32, komment: "", letiltva: false, ido: most8(r) };
+      if (r.cimListak.some((x) => x.lista === ertekek2.list && x.cim === ipSzoveg(halozatSzam(ipSzam(ertekek2.address.cim), ertekek2.address.hossz)) && x.hossz === ertekek2.address.hossz)) {
+        return "failure: already have such entry";
+      }
+      r.cimListak.push(c);
+      return { elem: c };
+    },
+    torol(r, e) {
+      r.cimListak = r.cimListak.filter((x) => x !== e);
+    },
+    utana: routerValtozott
+  };
+  var SZEREPEK = ["ebgp", "ebgp-customer", "ebgp-peer", "ebgp-provider", "ebgp-rs", "ebgp-rs-client", "ibgp", "ibgp-rr", "ibgp-rr-client"];
+  var bgpInstance = {
+    lista: true,
+    nevMezo: "name",
+    szekcio: "/routing bgp instance",
+    reszletesKiiras: true,
+    elemek: (r) => r.bgpPeldanyok,
+    tulajdonsagok: [
+      { nev: "name", tipus: "nev", mezo: "nev", kotelezo: true, sugo: "A példány neve (a kapcsolatok erre hivatkoznak)" },
+      { nev: "as", tipus: "as", mezo: "as", sugo: "A saját autonóm rendszer (AS) száma" },
+      { nev: "router-id", tipus: "ipv4", mezo: "routerId", alap: "", sugo: "A router azonosítója (router ID), IP-cím alakban" },
+      KOMMENT,
+      LETILTVA
+    ],
+    zaszlok: [
+      { betu: "X", nev: "DISABLED", fn: (e) => e.letiltva, csakHaVan: true },
+      { betu: "I", nev: "INACTIVE", fn: (e) => !e.as, csakHaVan: true }
+    ],
+    hozzaad(r, ertekek2) {
+      if (r.bgpPeldanyok.some((x) => x.nev === ertekek2.name)) return "failure: entry already exists";
+      const p = { nev: ertekek2.name, as: null, routerId: "", komment: "", letiltva: false };
+      r.bgpPeldanyok.push(p);
+      return { elem: p };
+    },
+    modosit(r, e, ertekek2) {
+      if (ertekek2.name !== void 0 && ertekek2.name !== e.nev && r.bgpPeldanyok.some((x) => x.nev === ertekek2.name)) return "failure: entry already exists";
+      return null;
+    },
+    torol(r, e) {
+      r.bgpPeldanyok = r.bgpPeldanyok.filter((x) => x !== e);
+    },
+    utana: routerValtozott,
+    reszletek(r, e) {
+      const sor2 = [["name", `"${e.nev}"`]];
+      if (e.as) sor2.push(["as", String(e.as)]);
+      if (e.routerId) sor2.push(["router-id", e.routerId]);
+      return sor2;
+    }
+  };
+  var bgpConnection = {
+    lista: true,
+    nevMezo: "name",
+    szekcio: "/routing bgp connection",
+    reszletesKiiras: true,
+    elemek: (r) => r.bgpKapcsolatok,
+    tulajdonsagok: [
+      { nev: "name", tipus: "nev", mezo: "nev", kotelezo: true, sugo: "A kapcsolat neve (pl. toR2)" },
+      { nev: "instance", tipus: "peldany", mezo: "peldany", kotelezo: true, sugo: "Melyik BGP-példányhoz tartozik (abból jön a saját AS és a router ID)" },
+      { nev: "as", tipus: "as", mezo: "as", sugo: "A saját AS – ha meg van adva, felülírja a példányét" },
+      { nev: "remote.address", tipus: "ipv4", mezo: "remoteCim", sugo: "A szomszéd IP-címe" },
+      { nev: "remote.as", tipus: "as", mezo: "remoteAs", sugo: "A szomszéd AS-száma (ha nincs megadva, az OPEN üzenetből tanulja)" },
+      {
+        nev: "local.role",
+        tipus: "enum",
+        ertekek: SZEREPEK,
+        mezo: "szerep",
+        kotelezo: true,
+        sugo: "A kapcsolat fajtája: ebgp (másik AS) vagy ibgp (azonos AS) …",
+        ertekSugo: {
+          ebgp: "külső BGP: a szomszéd másik AS-ben van",
+          "ebgp-customer": "külső BGP, mi vagyunk az ügyfél (a szomszéd a szolgáltatónk)",
+          "ebgp-peer": "külső BGP, egyenrangú partner (peering)",
+          "ebgp-provider": "külső BGP, mi vagyunk a szolgáltató (a szomszéd az ügyfelünk)",
+          "ebgp-rs": "külső BGP, mi vagyunk az útvonalszerver (route server)",
+          "ebgp-rs-client": "külső BGP, a szomszéd egy útvonalszerver, mi az ügyfele",
+          ibgp: "belső BGP: a szomszéd ugyanabban az AS-ben van",
+          "ibgp-rr": "belső BGP, mi vagyunk az útvonal-tükröző (route reflector)",
+          "ibgp-rr-client": "belső BGP, a szomszéd útvonal-tükröző, mi az ügyfele"
+        }
+      },
+      { nev: "output.network", tipus: "nev", mezo: "halozatLista", alap: "", sugo: "Melyik címlista (/ip firewall address-list) hálózatait hirdesse" },
+      KOMMENT,
+      LETILTVA
+    ],
+    zaszlok: [
+      { betu: "D", nev: "DYNAMIC", fn: () => false },
+      { betu: "X", nev: "DISABLED", fn: (e) => e.letiltva },
+      { betu: "I", nev: "INACTIVE", fn: (e, r) => !r.bgpPeldanyok.some((p) => p.nev === e.peldany && !p.letiltva) }
+    ],
+    hozzaad(r, ertekek2) {
+      if (r.bgpKapcsolatok.some((x) => x.nev === ertekek2.name)) return "failure: entry already exists";
+      const k = { nev: ertekek2.name, peldany: "", as: null, remoteCim: "", remoteAs: null, szerep: "ebgp", halozatLista: "", komment: "", letiltva: false };
+      r.bgpKapcsolatok.push(k);
+      return { elem: k };
+    },
+    modosit(r, e, ertekek2) {
+      if (ertekek2.name !== void 0 && ertekek2.name !== e.nev && r.bgpKapcsolatok.some((x) => x.nev === ertekek2.name)) return "failure: entry already exists";
+      return null;
+    },
+    torol(r, e) {
+      r.bgpKapcsolatok = r.bgpKapcsolatok.filter((x) => x !== e);
+    },
+    utana: routerValtozott,
+    reszletek(r, e) {
+      const sor2 = [["name", `"${e.nev}"`], ["instance", e.peldany]];
+      if (e.remoteCim || e.remoteAs) {
+        sor2.push(["\n"]);
+        if (e.remoteCim) sor2.push(["remote.address", e.remoteCim]);
+        if (e.remoteAs) sor2.push([e.remoteCim ? ".as" : "remote.as", String(e.remoteAs)]);
+      }
+      sor2.push(["\n"], ["local.role", e.szerep]);
+      if (e.halozatLista) sor2.push(["\n"], ["output.network", e.halozatLista]);
+      if (e.as) sor2.push(["\n"], ["as", String(e.as)]);
+      return sor2;
+    }
+  };
+  function bajtok(db) {
+    return 19 * db + 40;
+  }
+  var bgpSession = {
+    lista: true,
+    csakOlvas: true,
+    nevMezo: "name",
+    szekcio: null,
+    reszletesKiiras: true,
+    elemek: (r) => {
+      const cfg = bgpKonfig(r);
+      if (!cfg) return [];
+      const k = r.bgpKapcsolatok;
+      return bgpSzomszedok(r).filter((n) => !n.leallitva && n.allapot !== "Idle").map((n) => ({ ...n, peldany: (k.find((x) => x.nev === n.kulcs) || {}).peldany || "" }));
+    },
+    tulajdonsagok: [{ nev: "name", tipus: "nev", olvas: (e) => e.nev, csakOlvas: true, sugo: "A kapcsolat neve" }],
+    zaszlok: [{ betu: "E", nev: "ESTABLISHED", fn: (e) => e.allapot === "Established" }],
+    reszletek(r, n) {
+      const k = r.bgpKapcsolatok.find((x) => x.nev === n.kulcs) || {};
+      const fent = n.allapot === "Established";
+      const sor2 = [["name", `"${n.nev}"`], ["instance", n.peldany], ["\n"], ["remote.address", n.cim]];
+      if (fent || n.remoteAs) sor2.push([".as", String(n.tanultAs || n.remoteAs)]);
+      if (fent) {
+        sor2.push(
+          [".id", n.remoteRid],
+          [".capabilities", "mp,rr,gr,as4"],
+          [".afi", "ip"],
+          [".messages", String(n.kapottDb)],
+          [".bytes", String(bajtok(n.kapottDb))],
+          [".eor", '""']
+        );
+      }
+      sor2.push(["\n"], ["local.role", k.szerep || n.fajta], [".address", n.helyiCim || "::"], [".as", String(n.helyiAs)], [".id", n.routerId || ""]);
+      if (fent) sor2.push([".capabilities", "mp,rr,gr,as4"], [".messages", String(n.kuldott)], [".bytes", String(bajtok(n.kuldott))]);
+      if (fent) {
+        sor2.push(["\n"], ["output.procid", "20"]);
+        if (k.halozatLista) sor2.push([".network", k.halozatLista]);
+        sor2.push(["\n"], ["input.procid", "20"], [n.fajta, null]);
+        sor2.push(
+          ["\n"],
+          ["hold-time", "3m"],
+          ["keepalive-time", "1m"],
+          ["uptime", rosIdo(n.ido - n.fel)],
+          ["last-started", rosDatum(n.fel)],
+          ["prefix-count", String(n.elotag)]
+        );
+      }
+      return sor2;
+    }
+  };
+  var bgpAdvertisements = {
+    lista: true,
+    csakOlvas: true,
+    nevMezo: null,
+    szekcio: null,
+    reszletesKiiras: true,
+    elemek: (r) => {
+      const ki = [];
+      for (const n of bgpSzomszedok(r)) {
+        if (n.allapot !== "Established") continue;
+        for (const h of bgpHirdetett(r, n.kulcs)) ki.push({ peer: n.nev, ...h });
+      }
+      return ki;
+    },
+    tulajdonsagok: [],
+    zaszlok: [],
+    reszletek: (r, e) => [
+      ["peer", e.peer],
+      ["dst", `${ipSzoveg(e.halozat)}/${e.hossz}`],
+      ["afi", "ip"],
+      ["\n"],
+      ["nexthop", e.kovetkezo],
+      ["origin", e.origin === "i" ? "0" : e.origin === "e" ? "1" : "2"],
+      ["as-path", `sequence ${e.asPath.join(" ")}`]
+    ]
+  };
+  var routerInterface = {
+    ...interfaceLista,
+    zaszlok: interfaceLista.zaszlok.filter((z) => z.betu !== "S")
+  };
+  var ROUTER_MENUFA = {
+    nev: "",
+    sugo: "A főmenü",
+    almenuk: [
+      { nev: "interface", sugo: "Interfészek: a router portjai", adat: routerInterface, almenuk: [] },
+      {
+        nev: "ip",
+        sugo: "IP-beállítások",
+        almenuk: [
+          { nev: "address", sugo: "A router IP-címei (interfészenként)", adat: routerIpAddress, almenuk: [] },
+          {
+            nev: "firewall",
+            sugo: "Tűzfal (itt csak a címlisták)",
+            almenuk: [{ nev: "address-list", sugo: "Címlisták: elnevezett cím- és hálózatlisták (pl. a BGP-ben hirdetendő hálózatok)", adat: addressList, almenuk: [] }]
+          },
+          { nev: "route", sugo: "A routing tábla: melyik hálózat merre érhető el", adat: ipRouteLista, almenuk: [] }
+        ]
+      },
+      {
+        nev: "routing",
+        sugo: "Forgalomirányító protokollok",
+        almenuk: [
+          {
+            nev: "bgp",
+            sugo: "BGP (Border Gateway Protocol): útválasztás autonóm rendszerek között",
+            almenuk: [
+              { nev: "advertisements", sugo: "Amit a router a szomszédainak hirdet (csak olvasható)", adat: bgpAdvertisements, almenuk: [] },
+              { nev: "connection", sugo: "A BGP-kapcsolatok (szomszédok) beállítása", adat: bgpConnection, almenuk: [] },
+              { nev: "instance", sugo: "A BGP-példány: a saját AS-szám és a router ID", adat: bgpInstance, almenuk: [] },
+              { nev: "session", sugo: "Az élő BGP-kapcsolatok állapota (csak olvasható)", adat: bgpSession, almenuk: [] }
+            ]
+          },
+          { nev: "route", sugo: "Minden útvonal a protokollok adataival (pl. a BGP AS-PATH-ja)", adat: routingRouteLista, almenuk: [] }
+        ]
+      },
+      {
+        nev: "system",
+        sugo: "Rendszerbeállítások",
+        almenuk: [{ nev: "identity", sugo: "Az eszköz neve (identity)", adat: identityBeall, almenuk: [] }]
+      }
+    ]
+  };
+  szulokBeallit(ROUTER_MENUFA);
+  var ROUTER_EXPORT_SORREND = [
+    ["interface", "ethernet"],
+    ["routing", "bgp", "instance"],
+    ["ip", "address"],
+    ["ip", "firewall", "address-list"],
+    ["ip", "route"],
+    ["routing", "bgp", "connection"],
+    ["system", "identity"]
+  ];
+  MENUFA.almenuk.find((a) => a.nev === "ip").almenuk.push(
+    { nev: "route", sugo: "A routing tábla: melyik hálózat merre érhető el (statikus útvonalak is)", adat: ipRouteLista, almenuk: [] }
+  );
+  szulokBeallit(MENUFA);
+
+  // src/gyartok/routeros/fa.js
+  function menufa(eszkoz) {
+    return eszkoz && eszkoz.tipus === "router" ? ROUTER_MENUFA : MENUFA;
+  }
+  function exportSorrend(eszkoz) {
+    return eszkoz && eszkoz.tipus === "router" ? ROUTER_EXPORT_SORREND : EXPORT_SORREND;
+  }
+  function menuUtbol2(ut, eszkoz) {
+    return menuUtbol(ut, menufa(eszkoz));
+  }
+  function gyoker(menu) {
+    let m = menu;
+    while (m.szulo) m = m.szulo;
+    return m;
+  }
 
   // src/gyartok/routeros/kimenetek.js
   function jelzok(adat, elemek, sw) {
     const hasznalt = (adat.zaszlok || []).filter((z) => elemek.some((e) => z.fn(e, sw)));
-    const betuk = (e) => hasznalt.map((z) => z.fn(e, sw) ? z.betu : " ").join("");
-    const fejlec3 = hasznalt.length ? `Flags: ${hasznalt.map((z) => `${z.betu} - ${z.nev}`).join("; ")}` : null;
-    return { szel: Math.max(1, hasznalt.length), betuk, fejlec: fejlec3 };
+    const csop = (z, i) => z.csoport === void 0 ? `#${i}` : `c${z.csoport}`;
+    const csoportok = [];
+    hasznalt.forEach((z, i) => {
+      const k = csop(z, i);
+      let c = csoportok.find((x) => x.k === k);
+      if (!c) csoportok.push(c = { k, z: [] });
+      c.z.push(z);
+    });
+    const betuk = (e) => csoportok.map((c) => {
+      const z = c.z.find((x) => x.fn(e, sw));
+      return z ? z.betu : " ";
+    }).join("");
+    const fejlec3 = csoportok.length ? `Flags: ${csoportok.map((c) => c.z.map((z) => `${z.betu} - ${z.nev}`).join(", ")).join("; ")}` : null;
+    return { szel: Math.max(1, csoportok.length), betuk, fejlec: fejlec3 };
   }
   function tablaKiir(adat, sw) {
     const elemek = adat.elemek(sw);
@@ -9218,12 +11627,14 @@
     if (j.fejlec) ki.push(j.fejlec);
     ki.push(`Columns: ${osz.map((o) => o.cim).join(", ")}`);
     ki.push(sorBol("#", "", osz.map((o) => o.cim)));
+    const szamok = sorszamok(adat, elemek);
     elemek.forEach((e, n) => {
       if (e.komment || e.elem && e.elem.komment) ki.push(`;;; ${e.komment || e.elem.komment}`);
       const c = cellak[n];
       const sorok2 = Math.max(1, ...c.map((x) => x.length));
       for (let s = 0; s < sorok2; s++) {
-        ki.push(sorBol(s === 0 ? String(n) : "", s === 0 ? j.betuk(e) : "", c.map((x) => x[s] || "")));
+        const sorszam = szamok[n] === null ? "" : String(szamok[n]);
+        ki.push(sorBol(s === 0 ? sorszam : "", s === 0 ? j.betuk(e) : "", c.map((x) => x[s] || "")));
       }
     });
     return ki;
@@ -9232,7 +11643,12 @@
     const sorok2 = [];
     let sor2 = "";
     for (const [n, v] of parok) {
-      const resz = `${n}=${v}`;
+      if (n === "\n") {
+        if (sor2) sorok2.push(sor2);
+        sor2 = "";
+        continue;
+      }
+      const resz = v === null ? n : `${n}=${v}`;
       if (sor2 && behuzas + sor2.length + 1 + resz.length > szel) {
         sorok2.push(sor2);
         sor2 = resz;
@@ -9241,18 +11657,22 @@
     if (sor2) sorok2.push(sor2);
     return sorok2.map((s) => " ".repeat(behuzas) + s);
   }
-  function reszletesKiir(adat, sw) {
+  function reszletesKiir(adat, sw, { detail = false } = {}) {
     const elemek = adat.elemek(sw);
     const j = jelzok(adat, elemek, sw);
     const iw = Math.max(2, String(Math.max(0, elemek.length - 1)).length + 1);
     const ki = [];
-    if (j.fejlec) ki.push(j.fejlec);
+    if (detail && adat.reszletesFejlec) ki.push(adat.reszletesFejlec);
+    else if (j.fejlec) ki.push(j.fejlec);
+    const szamok = sorszamok(adat, elemek);
     elemek.forEach((e, n) => {
       const parok = adat.reszletek ? adat.reszletek(sw, e) : adat.tulajdonsagok.filter((t) => !["comment", "disabled"].includes(t.nev)).map((t) => [t.nev, olvas(t, e, sw)]);
-      const fej = `${String(n).padStart(iw)} ${j.betuk(e).padEnd(j.szel)} `;
+      const sorszam = szamok[n] === null ? "" : String(szamok[n]);
+      const fej = `${sorszam.padStart(iw)} ${j.betuk(e).padEnd(j.szel)} `;
       const komment = e.komment || e.elem && e.elem.komment;
       const behuz = fej.length;
       const sorok2 = tordel(parok.map(([a, b]) => [a, b === "" ? '""' : b]), behuz);
+      if (!sorok2.length) sorok2.push("");
       if (komment) {
         ki.push(`${fej};;; ${komment}`);
         ki.push(...sorok2);
@@ -9267,10 +11687,14 @@
   function identityKiir(sw) {
     return [`  name: ${sw.hostname}`];
   }
-  var k2 = (n) => String(n).padStart(2, "0");
+  var k22 = (n) => String(n).padStart(2, "0");
   function datum2(ora) {
     const d = new Date(Date.UTC(1970, 0, 2) + (ora ? ora.ido : 0));
-    return `${d.getUTCFullYear()}-${k2(d.getUTCMonth() + 1)}-${k2(d.getUTCDate())} ${k2(d.getUTCHours())}:${k2(d.getUTCMinutes())}:${k2(d.getUTCSeconds())}`;
+    return `${d.getUTCFullYear()}-${k22(d.getUTCMonth() + 1)}-${k22(d.getUTCDate())} ${k22(d.getUTCHours())}:${k22(d.getUTCMinutes())}:${k22(d.getUTCSeconds())}`;
+  }
+  function sorszamok(adat, elemek) {
+    let n = 0;
+    return elemek.map((e) => adat.dinamikusSzamNelkul && e._dinamikus ? null : n++);
   }
   function azonosito(mac, hossz, abc) {
     let h = 0;
@@ -9306,7 +11730,7 @@
       });
       return sorok2.length ? ["/interface ethernet", ...sorok2] : [];
     }
-    const menu = menuUtbol(ut);
+    const menu = menuUtbol2(ut, sw);
     const adat = menu.adat;
     if (!adat.lista) {
       const parok = adat.tulajdonsagok.map((t) => [t.nev, olvas(t, sw, sw), t.alap]).filter(([, v, a]) => v !== a);
@@ -9321,11 +11745,11 @@
       `# ${datum2(ora)} by RouterOS ${ROS_VERZIO}`,
       `# software id = ${azonosito(sw.mac, 4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")}-${azonosito(sw.mac + "x", 4, "ABCDEFGHJKLMNPQRSTUVWXYZ23456789")}`,
       "#",
-      `# model = ${MODELL}`,
+      `# model = ${sw.modell}`,
       `# serial number = ${azonosito(sw.mac + "s", 11, "0123456789ABCDEF")}`
     ];
     const elotag = menu.ut;
-    for (const ut of EXPORT_SORREND) {
+    for (const ut of exportSorrend(sw)) {
       if (elotag.some((n, i) => ut[i] !== n)) continue;
       ki.push(...szekcio(ut, sw));
     }
@@ -9337,27 +11761,13 @@
     if (e.fajta === "valasz") return `${eleje} ${"56".padStart(4)} ${String(e.ttl).padStart(3)} ${`${Math.round(e.keses || 0)}ms`.padEnd(10)}`.replace(/\s+$/, "");
     return `${eleje}${" ".repeat(20)}timeout`;
   }
-  function pingFolyamat2(sw, cel, db) {
+  function routerPingFolyamat(r, cel, db, forras = null) {
     return {
       folyamat: (kiir, kesz) => {
         kiir(PING_FEJ);
-        const h = sw.halozat;
-        const ep = vegpontCelhoz(sw, cel);
+        const h = r.halozat;
         const idok = [];
         let i = 0;
-        const egy = () => {
-          if (i >= db || !h) return vege();
-          const seq2 = i++;
-          if (!ep) {
-            kiir(`${String(seq2).padStart(5)} ${cel.padEnd(40)}${" ".repeat(20)}no route to host`);
-            return h.ora.utemez(1e3, egy);
-          }
-          egyPing(h, ep, cel, (e) => {
-            if (e.fajta === "valasz") idok.push(Math.round(e.keses || 0));
-            kiir(pingSor(seq2, cel, e));
-            h.ora.utemez(e.fajta === "valasz" ? 1e3 : 1, egy);
-          }, { ttl: 64 });
-        };
         const vege = () => {
           const n = idok.length;
           let sor2 = `    sent=${db} received=${n} packet-loss=${Math.round((db - n) / db * 100)}%`;
@@ -9367,6 +11777,21 @@
           }
           kiir(sor2);
           kesz();
+        };
+        const egy = () => {
+          if (i >= db || !h) return vege();
+          const seq2 = i++;
+          routerPing(h, r, cel, (e) => {
+            if (e.fajta === "valasz") {
+              idok.push(Math.round(e.keses || 0));
+              kiir(pingSor(seq2, cel, { ...e, ttl: e.ttl || 64 }));
+            } else if (e.fajta === "elerhetetlen") {
+              kiir(`${String(seq2).padStart(5)} ${cel.padEnd(40)}${" ".repeat(20)}no route to host`);
+            } else if (e.fajta === "ido-lejart") {
+              kiir(`${String(seq2).padStart(5)} ${(e.kitol || cel).padEnd(40)}${" ".repeat(20)}TTL exceeded`);
+            } else kiir(pingSor(seq2, cel, e));
+            h.ora.utemez(e.fajta === "valasz" ? 1e3 : 1, egy);
+          }, { varakozas: 1e3, forras });
         };
         egy();
       }
@@ -9414,10 +11839,10 @@
     enable: "Elem(ek) engedélyezése",
     disable: "Elem(ek) letiltása",
     export: "A beállítások kiírása parancsként (ebből a menüből és az almenükből)",
-    ping: "Ping egy IP-címre (a switch saját címéről)"
+    ping: "Ping egy IP-címre (az eszköz saját címéről)"
   };
   function parancsok(menu) {
-    if (menu === MENUFA) return ["export", "ping"];
+    if (!menu.szulo) return ["export", "ping"];
     const a = menu.adat;
     if (!a) return ["export"];
     if (!a.lista) return ["export", "print", "set"];
@@ -9429,7 +11854,12 @@
     return menu.adat && menu.adat.lista && ["set", "remove", "enable", "disable"].includes(parancs);
   }
   function nevesParameterek(parancs, menu) {
-    if (parancs === "ping") return [{ nev: "count", tipus: "szam", min: 1, max: 100, sugo: "Hány pinget küldjön (alapból 4)" }];
+    if (parancs === "ping") {
+      return [
+        { nev: "count", tipus: "szam", min: 1, max: 100, sugo: "Hány pinget küldjön (alapból 4)" },
+        { nev: "src-address", tipus: "ipv4", sugo: "A ping forráscíme (az eszköz egyik saját címe; alapból a kimenő interfészé)" }
+      ];
+    }
     if (parancs !== "add" && parancs !== "set") return [];
     return (menu.adat.tulajdonsagok || []).filter((t) => !t.csakOlvas);
   }
@@ -9457,7 +11887,7 @@
       let resz = t.szoveg;
       let eltolas = 0;
       if (resz.startsWith("/")) {
-        menu = MENUFA;
+        menu = gyoker(menu);
         resz = resz.slice(1);
         eltolas = 1;
       }
@@ -9468,7 +11898,7 @@
         eltolas += szo.length + 1;
         if (szo === "") continue;
         if (szo === "..") {
-          menu = menu.szulo || MENUFA;
+          menu = menu.szulo || menu;
           continue;
         }
         const r = szoIllesztes(menu, szo);
@@ -9525,6 +11955,25 @@
         if (!l) return { ok: false, hiba: `value of ${t.nev} out of range (1..4094)` };
         return { ok: true, ertek: v };
       }
+      case "ipv4": {
+        const n = ipSzam(v);
+        return n === null || !/^\d+\.\d+\.\d+\.\d+$/.test(v) ? { ok: false, hiba: `invalid value for argument ${t.nev}` } : { ok: true, ertek: ipSzoveg(n) };
+      }
+      case "as": {
+        if (!/^\d+$/.test(v)) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+        const n = Number(v);
+        if (n < 1 || n > 4294967295) return { ok: false, hiba: `value of ${t.nev} out of range (1..4294967295)` };
+        return { ok: true, ertek: n };
+      }
+      case "peldany":
+        return (sw.bgpPeldanyok || []).some((p) => p.nev === v) ? { ok: true, ertek: v } : nincs;
+      case "atjaro": {
+        if (/^\d+\.\d+\.\d+\.\d+$/.test(v)) {
+          const n = ipSzam(v);
+          return n === null ? { ok: false, hiba: `invalid value for argument ${t.nev}` } : { ok: true, ertek: ipSzoveg(n) };
+        }
+        return interfeszKeres(sw, v) ? { ok: true, ertek: v } : nincs;
+      }
       case "cim": {
         const m = /^(\d+\.\d+\.\d+\.\d+)(?:\/(\d{1,2}))?$/.exec(v);
         const n = m && ipSzam(m[1]);
@@ -9561,9 +12010,9 @@
     const mind = a.elemek(sw);
     const s = nyers.trim();
     if (s.startsWith("[")) {
-      const belso6 = tokenekre(s.replace(/^\[\s*/, "").replace(/\s*\]$/, ""));
-      if (!belso6.length || belso6[0].szoveg !== "find") return { ok: false, hiba: "expected end of command (line 1 column 2)" };
-      let feltetelek = belso6.slice(1);
+      const belso7 = tokenekre(s.replace(/^\[\s*/, "").replace(/\s*\]$/, ""));
+      if (!belso7.length || belso7[0].szoveg !== "find") return { ok: false, hiba: "expected end of command (line 1 column 2)" };
+      let feltetelek = belso7.slice(1);
       if (feltetelek.length && feltetelek[0].szoveg === "where") feltetelek = feltetelek.slice(1);
       let talalt = mind;
       for (const f of feltetelek) {
@@ -9579,7 +12028,7 @@
     const ki = [];
     for (const resz of s.split(",")) {
       let e = null;
-      if (/^\d+$/.test(resz)) e = mind[Number(resz)];
+      if (/^\d+$/.test(resz)) e = mind.filter((x) => !(a.dinamikusSzamNelkul && x._dinamikus))[Number(resz)];
       else if (a.nevMezo) {
         const t = a.tulajdonsagok.find((x) => x.nev === a.nevMezo);
         e = mind.find((x) => olvas(t, x, sw) === idezetNelkul(resz));
@@ -9635,13 +12084,14 @@
     switch (parancs) {
       case "print":
         if (!menu.adat.lista) return { kimenet: identityKiir(sw) };
+        if (kulcsszavak.includes("detail") && menu.adat.reszletek) return { kimenet: reszletesKiir(menu.adat, sw, { detail: true }) };
         if (kulcsszavak.includes("detail") || menu.adat.reszletesKiiras) return { kimenet: reszletesKiir(menu.adat, sw) };
         return { kimenet: tablaKiir(menu.adat, sw) };
       case "export":
         return { kimenet: exportKiir(sw, menu, k.ora) };
       case "ping":
-        if (cim === null) return kerdez("address: ", (v) => pingInditas(sw, v, ertekek2.count));
-        return pingInditas(sw, cim, ertekek2.count);
+        if (cim === null) return kerdez("address: ", (v) => pingInditas(sw, v, ertekek2.count, ertekek2["src-address"]));
+        return pingInditas(sw, cim, ertekek2.count, ertekek2["src-address"]);
       case "add":
         return hozzaad(menu, ertekek2, k);
       case "set":
@@ -9662,10 +12112,11 @@
   function kerdez(prompt, folytat) {
     return { kimenet: [], kerdes: { prompt, folytat } };
   }
-  function pingInditas(sw, cim, db) {
+  function pingInditas(sw, cim, db, forras) {
     const n = ipSzam(cim);
     if (n === null) return { kimenet: ["invalid value for argument address"] };
-    return { kimenet: [pingFolyamat2(sw, ipSzoveg(n), db || 4)] };
+    if (forras && !l3Portok(sw).some((p) => p.ip === forras)) return { kimenet: ["failure: src-address is not local"] };
+    return { kimenet: [routerPingFolyamat(sw, ipSzoveg(n), db || 4, forras)] };
   }
   function hozzaad(menu, ertekek2, k) {
     const a = menu.adat;
@@ -9713,7 +12164,7 @@
   }
   function menuSugoElemek(menu) {
     const ki = [];
-    if (menu.szulo) ki.push({ nev: "..", sugo: `vissza a(z) ${menu.szulo === MENUFA ? "főmenübe" : `/${menu.szulo.ut.join("/")} menübe`}` });
+    if (menu.szulo) ki.push({ nev: "..", sugo: `vissza a(z) ${!menu.szulo.szulo ? "főmenübe" : `/${menu.szulo.ut.join("/")} menübe`}` });
     for (const a of menu.almenuk) ki.push({ nev: a.nev, sugo: `[menü] ${a.sugo}` });
     for (const p of parancsok(menu)) ki.push({ nev: p, sugo: PARANCS_SUGO[p] });
     return ki.sort((x, y) => x.nev === ".." ? -1 : y.nev === ".." ? 1 : x.nev.localeCompare(y.nev));
@@ -9726,6 +12177,8 @@
         return t.ertekek.map((v) => ({ nev: v, sugo: t.ertekSugo && t.ertekSugo[v] || "" }));
       case "hid":
         return sw.hidak.map((h) => ({ nev: h.nev, sugo: "bridge" }));
+      case "peldany":
+        return (sw.bgpPeldanyok || []).map((p) => ({ nev: p.nev, sugo: `BGP-példány${p.as ? ` (AS ${p.as})` : ""}` }));
       case "interfesz":
       case "interfeszLista": {
         const ifek = [...sw.portok.map((p) => ({ nev: p.nev, f: "ether" })), ...sw.hidak.map((h) => ({ nev: h.nev, f: "bridge" })), ...sw.vlanIfek.map((v) => ({ nev: v.nev, f: "vlan" }))];
@@ -9741,8 +12194,14 @@
         return `szám: ${t.min}..${t.max}`;
       case "vlanLista":
         return "VLAN-azonosító(k), pl. 10 vagy 10,20 vagy 30-35";
+      case "atjaro":
+        return "IP-cím vagy interfész neve";
       case "cim":
         return "IP-cím/előtaghossz, pl. 192.168.99.2/24";
+      case "ipv4":
+        return "IP-cím, pl. 10.0.12.2";
+      case "as":
+        return "AS-szám: 1..4294967295";
       case "interfeszLista":
         return "interfésznevek vesszővel elválasztva, pl. ether23,ether24";
       case "nev":
@@ -9770,7 +12229,7 @@
         resz2 = resz2.slice(resz2.lastIndexOf("/") + 1);
       }
       const elemek2 = menuSugoElemek(menu).filter((e) => e.nev.startsWith(resz2));
-      return sugoSorok(menu === MENUFA ? "Főmenü" : menu.sugo, elemek2);
+      return sugoSorok(!menu.szulo ? "Főmenü" : menu.sugo, elemek2);
     }
     const defs = nevesParameterek(u.parancs, u.menu);
     if (utolso && utolso.szoveg.includes("=") && !utolso.szoveg.startsWith("[")) {
@@ -9793,10 +12252,10 @@
     if (u.parancs === "ping" && !vanPozicios) elemek.unshift({ nev: "<address>", sugo: "a pingelendő IP-cím" });
     return sugoSorok(PARANCS_SUGO[u.parancs], elemek);
   }
-  function kozosElotag(lista4) {
-    if (!lista4.length) return "";
-    let p = lista4[0];
-    for (const s of lista4) while (!s.startsWith(p)) p = p.slice(0, -1);
+  function kozosElotag(lista5) {
+    if (!lista5.length) return "";
+    let p = lista5[0];
+    for (const s of lista5) while (!s.startsWith(p)) p = p.slice(0, -1);
     return p;
   }
   function kiegeszit2(sor2, k) {
@@ -9828,14 +12287,14 @@
       const { nev, ertek } = nevErtek(s);
       const d = paramIllesztes(defs, nev);
       if (!d) return null;
-      const lista4 = d.tipus === "interfeszLista" ? ertek.split(",") : [ertek];
-      const reszErtek = lista4[lista4.length - 1];
+      const lista5 = d.tipus === "interfeszLista" ? ertek.split(",") : [ertek];
+      const reszErtek = lista5[lista5.length - 1];
       const nevek2 = ertekLehetosegek(d, k.sw).map((e) => e.nev).filter((n) => n.startsWith(reszErtek));
       if (!nevek2.length) return null;
       const uj2 = nevek2.length === 1 ? nevek2[0] : kozosElotag(nevek2);
       if (uj2.length <= reszErtek.length) return null;
-      lista4[lista4.length - 1] = uj2;
-      return `${eleje}${d.nev}=${lista4.join(",")}${nevek2.length === 1 && d.tipus !== "interfeszLista" ? " " : ""}`;
+      lista5[lista5.length - 1] = uj2;
+      return `${eleje}${d.nev}=${lista5.join(",")}${nevek2.length === 1 && d.tipus !== "interfeszLista" ? " " : ""}`;
     }
     const nevek = [...defs.map((d) => `${d.nev}=`), ...pozicios(u.parancs)].filter((n) => n.startsWith(s));
     if (!nevek.length) return null;
@@ -9903,7 +12362,7 @@
     }
     /** @private */
     kornyezet() {
-      return { sw: this.eszkoz, menu: menuUtbol(this.ut) || MENUFA, ora: this.ora };
+      return { sw: this.eszkoz, menu: menuUtbol2(this.ut, this.eszkoz) || menufa(this.eszkoz), ora: this.ora };
     }
     /**
      * Egy beírt sor feldolgozása.
@@ -9965,7 +12424,7 @@
       let kimenet;
       if (!this.safeMode) {
         this.safeMode = true;
-        this.mentes = konfigMentes(this.eszkoz);
+        this.mentes = this.eszkoz.tipus === "router" ? mtRouterMentes(this.eszkoz) : konfigMentes(this.eszkoz);
         kimenet = ["[Safe Mode taken]"];
       } else {
         this.safeMode = false;
@@ -9978,8 +12437,9 @@
     /** @private – a Safe Mode óta tett változtatások visszavonása */
     visszavon(mentes2) {
       const sw = this.eszkoz;
-      const valtozott4 = konfigVisszaallit(sw, mentes2);
-      for (const p of valtozott4) portValtozott(sw, p);
+      const valtozott6 = sw.tipus === "router" ? mtRouterVisszaallit(sw, mentes2) : konfigVisszaallit(sw, mentes2);
+      for (const p of valtozott6) portValtozott(sw, p);
+      if (sw.tipus === "router") bgpValtozott(sw);
       if (sw.halozat) sw.halozat.esemeny({ tipus: "allapot" });
     }
     // -------------------------------------------------------------------------
@@ -10417,21 +12877,21 @@
     /** Előzmények: -1 = régebbi, +1 = újabb. */
     tortenetLep(irany) {
       if (this.foglalt) return;
-      const lista4 = this.mm.tortenet();
-      if (lista4.length === 0) return;
+      const lista5 = this.mm.tortenet();
+      if (lista5.length === 0) return;
       if (this.tortenetIndex === null) {
         if (irany > 0) return;
         this.piszkozat = this.bevitel.value;
-        this.tortenetIndex = lista4.length;
+        this.tortenetIndex = lista5.length;
       }
       const uj = this.tortenetIndex + irany;
       if (uj < 0) return;
-      if (uj >= lista4.length) {
+      if (uj >= lista5.length) {
         this.tortenetIndex = null;
         this.bevitel.value = this.piszkozat;
       } else {
         this.tortenetIndex = uj;
-        this.bevitel.value = lista4[uj];
+        this.bevitel.value = lista5[uj];
       }
       const n = this.bevitel.value.length;
       requestAnimationFrame(() => this.bevitel.setSelectionRange(n, n));
@@ -10533,7 +12993,7 @@
     jelmagyarazat() {
       const j = document.createElement("p");
       j.className = "hsz-jelmagyarazat";
-      j.innerHTML = `<span><i class="hsz-potty hsz-potty--arp"></i>${this.vanRouter ? "ARP / ND" : "ARP"}</span><span><i class="hsz-potty hsz-potty--icmp"></i>ping (ICMP)</span>` + (this.vanRouter ? '<span data-fajta="rip" hidden><i class="hsz-potty hsz-potty--rip"></i>RIP / RIPng</span>' : "") + (this.vanRouter ? '<span data-fajta="ospf" hidden><i class="hsz-potty hsz-potty--ospf"></i>OSPF</span>' : "") + (this.vanRouter ? '<span data-fajta="eigrp" hidden><i class="hsz-potty hsz-potty--eigrp"></i>EIGRP</span>' : "") + (this.vanVtp ? '<span><i class="hsz-potty hsz-potty--vtp"></i>VTP-hirdetés</span>' : "") + (this.vanSwitch ? '<span><b class="hsz-cimke-minta">10</b>802.1Q-címke (VLAN)</span>' : "") + '<span><b class="hsz-x-minta">✕</b>eldobott keret</span>' + (this.vanSwitch ? '<span><i class="hsz-vonal-minta"></i>trunk</span>' : "") + (this.vanSoros ? '<span><i class="hsz-vonal-minta hsz-vonal-minta--soros"></i>soros vonal (lassú)</span>' : "");
+      j.innerHTML = `<span><i class="hsz-potty hsz-potty--arp"></i>${this.vanRouter ? "ARP / ND" : "ARP"}</span><span><i class="hsz-potty hsz-potty--icmp"></i>ping (ICMP)</span>` + (this.vanRouter ? '<span data-fajta="rip" hidden><i class="hsz-potty hsz-potty--rip"></i>RIP / RIPng</span>' : "") + (this.vanRouter ? '<span data-fajta="ospf" hidden><i class="hsz-potty hsz-potty--ospf"></i>OSPF</span>' : "") + (this.vanRouter ? '<span data-fajta="eigrp" hidden><i class="hsz-potty hsz-potty--eigrp"></i>EIGRP</span>' : "") + (this.vanRouter ? '<span data-fajta="bgp" hidden><i class="hsz-potty hsz-potty--bgp"></i>BGP</span>' : "") + (this.vanVtp ? '<span><i class="hsz-potty hsz-potty--vtp"></i>VTP-hirdetés</span>' : "") + (this.vanSwitch ? '<span><b class="hsz-cimke-minta">10</b>802.1Q-címke (VLAN)</span>' : "") + '<span><b class="hsz-x-minta">✕</b>eldobott keret</span>' + (this.vanSwitch ? '<span><i class="hsz-vonal-minta"></i>trunk</span>' : "") + (this.vanSoros ? '<span><i class="hsz-vonal-minta hsz-vonal-minta--soros"></i>soros vonal (lassú)</span>' : "");
       return j;
     }
     /** @private – kattintható csoport egy eszköznek */
@@ -10587,7 +13047,7 @@
       }
       const felirat = svg("text", { x, y: y - 9, class: "hsz-eszkoz__nev" });
       const nev = svg("tspan");
-      const tipus = svg("tspan", { class: "hsz-eszkoz__tipus", dx: 8 }, eszkoz.gyarto === "mikrotik" ? "CRS326 jellegű switch" : "2960-24 jellegű switch");
+      const tipus = svg("tspan", { class: "hsz-eszkoz__tipus", dx: 8 }, eszkoz.gyarto === "mikrotik" ? "CRS326 jellegű switch" : eszkoz.l3 ? "3560-24 L3 switch" : "2960-24 jellegű switch");
       felirat.append(nev, tipus);
       kulso.append(g, felirat);
       this.eszkozReteg.append(kulso);
@@ -10614,7 +13074,8 @@
     }
     /** @private – egy router kirajzolása (saját rajz: henger, rajta négy nyíl) */
     routerRajz({ eszkoz, x, y, felirat: hely }) {
-      const g = svg("g", { class: "hsz-eszkoz hsz-eszkoz--router", transform: `translate(${x} ${y})` });
+      const mt = eszkoz.gyarto === "mikrotik";
+      const g = svg("g", { class: `hsz-eszkoz hsz-eszkoz--router${mt ? " hsz-router--mt" : ""}`, transform: `translate(${x} ${y})` });
       this.kattinthato(g, eszkoz, `Router: ${eszkoz.hostname} – kattints, és írj a parancssorába`);
       const w = RT.szel / 2;
       const fel = RT.mag / 2;
@@ -10640,7 +13101,7 @@
       };
       const h = HELYEK[hely] || HELYEK.lent;
       const nev = svg("text", { x: h.x, y: h.y, class: "hsz-eszkoz__nev", "text-anchor": h.igazit });
-      const tipus = svg("text", { x: h.x, y: h.y + h.d, class: "hsz-eszkoz__tipus", "text-anchor": h.igazit }, "ISR 4331 jellegű router");
+      const tipus = svg("text", { x: h.x, y: h.y + h.d, class: "hsz-eszkoz__tipus", "text-anchor": h.igazit }, mt ? "RB5009 jellegű router" : "ISR 4331 jellegű router");
       g.append(nev, tipus);
       this.eszkozReteg.append(g);
       const portok = /* @__PURE__ */ new Map();
@@ -10648,8 +13109,8 @@
       return { g, felirat: nev, cim, portok, tipus: "router", kozep: { x, y } };
     }
     /** @private – szöveg a rajzon (pl. egy link hálózatcíme); több sor: \n */
-    felirat({ x, y, szoveg, igazit: igazit3 = "middle", halvany = false }) {
-      const t = svg("text", { x, y, class: `hsz-terkep-felirat${halvany ? " hsz-terkep-felirat--halvany" : ""}`, "text-anchor": igazit3 });
+    felirat({ x, y, szoveg, igazit: igazit4 = "middle", halvany = false }) {
+      const t = svg("text", { x, y, class: `hsz-terkep-felirat${halvany ? " hsz-terkep-felirat--halvany" : ""}`, "text-anchor": igazit4 });
       String(szoveg).split("\n").forEach((sor2, i) => t.append(svg("tspan", { x, dy: i ? 13 : 0 }, sor2)));
       this.kabelReteg.append(t);
     }
@@ -10764,12 +13225,12 @@
       const kr = this.kabelek.find((x) => x.k === this.halozat.kabelVege(e.honnan.eszkoz, e.honnan.port));
       if (!kr || typeof kr.ut.getTotalLength !== "function") return;
       const elore = kr.k.a.eszkoz === e.honnan.eszkoz && kr.k.a.port === e.honnan.port;
-      const fajta = csomagFajta(e.keret);
-      if (fajta === "rip" || fajta === "ospf" || fajta === "eigrp") {
-        const jel = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta}"]`);
-        if (jel && jel.hidden) jel.hidden = false;
+      const fajta2 = csomagFajta(e.keret);
+      if (fajta2 === "rip" || fajta2 === "ospf" || fajta2 === "eigrp" || fajta2 === "bgp") {
+        const jel2 = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta2}"]`);
+        if (jel2 && jel2.hidden) jel2.hidden = false;
       }
-      const g = svg("g", { class: `hsz-csomag hsz-csomag--${fajta}` });
+      const g = svg("g", { class: `hsz-csomag hsz-csomag--${fajta2}` });
       g.append(svg("circle", { r: 7 }));
       if (e.keret.vlan !== void 0) {
         const c = svg("g", { class: "hsz-csomag__cimke", transform: "translate(0 -16)" });
@@ -10801,9 +13262,9 @@
       this.mozgok = this.mozgok.filter((x) => x !== m);
     }
     /** @private */
-    kepkocka(most7) {
+    kepkocka(most9) {
       for (const m of this.mozgok.slice()) {
-        const arany = (most7 - m.kezd) / m.ido;
+        const arany = (most9 - m.kezd) / m.ido;
         if (arany >= 1) this.torolMozgo(m);
         else this.helyez(m, Math.max(0, arany));
       }
@@ -10829,6 +13290,7 @@
     if (a.protokoll === "udp") return "rip";
     if (a.protokoll === "ospf") return "ospf";
     if (a.protokoll === "eigrp") return "eigrp";
+    if (a.protokoll === "bgp") return "bgp";
     if (a.protokoll === "icmpv6" && (a.icmp.tipus === "ns" || a.icmp.tipus === "na")) return "arp";
     return "icmp";
   }
@@ -10872,13 +13334,27 @@
     if (e.tipus === "hello") return `${fej}, Hold ${e.hold} mp, K-értékek ${e.k.join("/")}`;
     if (!e.bejegyzesek) return fej;
     const cim = (b) => a.forrasIp ? `${ipSzoveg(b.halozat)}/${b.hossz}` : `${ipv6Szoveg(b.halozat)}/${b.hossz}`;
-    const lista4 = e.bejegyzesek.slice(0, 5).map((b) => `${cim(b)}${b.torles ? " (elérhetetlen)" : ` (BW ${b.savszel}, DLY ${b.keses})`}`).join(", ");
-    return `${fej}, ${e.bejegyzesek.length} hálózat: ${lista4}${e.bejegyzesek.length > 5 ? " …" : ""}`;
+    const lista5 = e.bejegyzesek.slice(0, 5).map((b) => `${cim(b)}${b.torles ? " (elérhetetlen)" : ` (BW ${b.savszel}, DLY ${b.keses})`}`).join(", ");
+    return `${fej}, ${e.bejegyzesek.length} hálózat: ${lista5}${e.bejegyzesek.length > 5 ? " …" : ""}`;
+  }
+  var BGP_NEV = { open: "OPEN", keepalive: "KEEPALIVE", update: "UPDATE", notification: "NOTIFICATION" };
+  function bgpLeiras(a) {
+    const b = a.bgp;
+    const fej = `BGP ${BGP_NEV[b.tipus] || b.tipus} (AS ${b.as}, router ID ${b.rid}): ${a.forrasIp} → ${a.celIp}`;
+    if (b.tipus === "open") return `${fej}, Hold ${b.hold} mp${b.valasz ? " – válasz a kapcsolódásra" : " – kapcsolódás"}`;
+    if (b.tipus === "notification") return `${fej}, hiba ${b.kod}${b.szoveg ? ` (${b.szoveg})` : ""} – a kapcsolat bomlik`;
+    if (b.tipus === "update") {
+      const uj = (b.uj || []).slice(0, 4).map((u) => `${ipSzoveg(u.halozat)}/${u.hossz} (AS_PATH ${u.asPath.join(" ")}, NEXT_HOP ${u.kovetkezo})`);
+      const vissza = (b.visszavont || []).map((v) => `${ipSzoveg(v.halozat)}/${v.hossz}`);
+      return `${fej}${uj.length ? `, új: ${uj.join(", ")}${b.uj.length > 4 ? " …" : ""}` : ""}${vissza.length ? `, visszavonva: ${vissza.join(", ")}` : ""}`;
+    }
+    return `${fej} – „élek még”`;
   }
   function csomagLeiras(k) {
     const a = k.adat || {};
     if (a.protokoll === "ospf") return ospfLeiras(a);
     if (a.protokoll === "eigrp") return eigrpLeiras(a);
+    if (a.protokoll === "bgp") return bgpLeiras(a);
     if (k.tipus === "ipv4" && a.protokoll === "udp") {
       const r = a.udp.adat;
       if (r.parancs === "keres") return `RIP-kérés: ${a.forrasIp} → ${a.celIp} (küldjétek el a táblátokat!)`;
@@ -10908,8 +13384,8 @@
       return `ARP-válasz: a(z) ${a2.kuldoIp} az enyém${cimke}`;
     }
     if (k.adat && k.adat.protokoll === "icmp") {
-      const fajta = k.adat.icmp.tipus === "echo-keres" ? "ping-kérés (echo request)" : "ping-válasz (echo reply)";
-      return `${fajta}: ${k.adat.forrasIp} → ${k.adat.celIp}, TTL ${k.adat.ttl}${cimke}`;
+      const fajta2 = k.adat.icmp.tipus === "echo-keres" ? "ping-kérés (echo request)" : "ping-válasz (echo reply)";
+      return `${fajta2}: ${k.adat.forrasIp} → ${k.adat.celIp}, TTL ${k.adat.ttl}${cimke}`;
     }
     return `keret${cimke}`;
   }
@@ -11059,6 +13535,26 @@
     return v.sort((a, b) => a - b);
   }
   var MT_CELOK = {
+    svi(f, c) {
+      return MT_CELOK["kezelo-ip"](f, { ...c, ip: `${c.ip}/${c.hossz}` });
+    },
+    "routed-port"(f, c) {
+      const sw = f.eszkoz(c.eszkoz);
+      const p = sw.portok.find((x) => x.nev === c.port);
+      if (!p) return { ok: false, megjegyzes: `${c.eszkoz}-nek nincs ${c.port} portja.` };
+      const hibak = [];
+      const hp = hidPortja(sw, c.port);
+      if (hp) hibak.push(`a(z) ${c.port} még a(z) ${hp.hid} bridge tagja (vedd ki: /interface bridge port remove)`);
+      const ip = sw.ipCimek.find((x) => x.interfesz === c.port && !x.letiltva);
+      if (!ip) hibak.push(`a(z) ${c.port} interfészen nincs IP-cím`);
+      else if (ip.cim !== c.ip || String(ip.hossz) !== String(c.hossz)) hibak.push(`a cím most ${ip.cim}/${ip.hossz} (${c.ip}/${c.hossz} kellene)`);
+      if (p.leallitva) hibak.push("a port le van tiltva (disabled)");
+      if (hibak.length) return { ok: false, megjegyzes: hibak.join("; ") + "." };
+      return { ok: true, megjegyzes: `${c.port}: ${c.ip}/${c.hossz}, nincs a bridge-ben.` };
+    },
+    "ip-routing"() {
+      return { ok: true, megjegyzes: "RouterOS-ben az IP-továbbítás alapból be van kapcsolva." };
+    },
     "hid-port"(f, c) {
       const sw = f.eszkoz(c.eszkoz);
       const hp = hidPortja(sw, c.port);
@@ -11109,8 +13605,8 @@
       const s = sorok(sw, c.vlan);
       if (!s.length) return { ok: false, megjegyzes: `${AVlan(c.vlan)} VLAN nincs a bridge VLAN-táblájában (${c.eszkoz}).` };
       if (c.nev && !s.some((x) => x.komment === c.nev)) {
-        const most7 = s.map((x) => x.komment || "(nincs)").join(", ");
-        return { ok: false, megjegyzes: `A VLAN-tábla sorának megjegyzése (comment) most: ${most7} (${c.nev} kellene; kis- és nagybetű számít).` };
+        const most9 = s.map((x) => x.komment || "(nincs)").join(", ");
+        return { ok: false, megjegyzes: `A VLAN-tábla sorának megjegyzése (comment) most: ${most9} (${c.nev} kellene; kis- és nagybetű számít).` };
       }
       return { ok: true, megjegyzes: `Megvan: ${c.vlan}${c.nev ? ` (${c.nev})` : ""}` };
     },
@@ -11176,6 +13672,39 @@
     "hid-port": (f, c) => MT_CELOK["hid-port"](f, c),
     "hid-vlan": (f, c) => MT_CELOK["hid-vlan"](f, c),
     "vlan-szures": (f, c) => MT_CELOK["vlan-szures"](f, c),
+    /** Az L3 switch routol-e („ip routing”; MikroTiken mindig). { eszkoz } */
+    "ip-routing"(f, c) {
+      const sw = f.eszkoz(c.eszkoz);
+      if (sw.gyarto === "mikrotik") return MT_CELOK["ip-routing"](f, c);
+      return sw.ipRouting ? { ok: true, megjegyzes: `${c.eszkoz}-en be van kapcsolva az ip routing.` } : { ok: false, megjegyzes: `${c.eszkoz} még nem routol: hiányzik az „ip routing” (a switch alapból csak kapcsol).` };
+    },
+    /** SVI: { eszkoz, vlan, ip, hossz } – az interface vlan N megvan, a címe jó, nincs leállítva, és „up/up”. */
+    svi(f, c) {
+      const sw = f.eszkoz(c.eszkoz);
+      if (sw.gyarto === "mikrotik") return MT_CELOK.svi(f, c);
+      const v = (sw.sviK || []).find((x) => x.vlan === c.vlan);
+      if (!v) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs „interface vlan ${c.vlan}” (SVI).` };
+      const hibak = [];
+      if (v.ip !== c.ip) hibak.push(v.ip ? `a cím most ${v.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
+      else if (v.maszk !== maszkSzoveg(c.hossz)) hibak.push(`a maszk most ${v.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
+      if (v.leallitva) hibak.push("az SVI le van kapcsolva (no shutdown kell)");
+      else if (!v.fent) hibak.push(`az SVI down: ${aVlan2(c.vlan)} VLAN-nak léteznie kell, és legalább egy működő portnak kell lennie benne`);
+      if (hibak.length) return { ok: false, megjegyzes: `Vlan${c.vlan}: ${hibak.join("; ")}.` };
+      return { ok: true, megjegyzes: `Vlan${c.vlan}: ${c.ip}/${c.hossz}, up/up.` };
+    },
+    /** Routolt port: { eszkoz, port, ip, hossz } – „no switchport”, saját IP-cím, nincs leállítva. */
+    "routed-port"(f, c) {
+      const sw = f.eszkoz(c.eszkoz);
+      if (sw.gyarto === "mikrotik") return MT_CELOK["routed-port"](f, c);
+      const p = portKeres(sw, c.port);
+      const hibak = [];
+      if (!p.routed) hibak.push("a port még kapcsolóport (kell a „no switchport”)");
+      if (p.ip !== c.ip) hibak.push(p.ip ? `a cím most ${p.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
+      else if (p.maszk !== maszkSzoveg(c.hossz)) hibak.push(`a maszk most ${p.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
+      if (p.leallitva) hibak.push("a port le van kapcsolva (no shutdown kell)");
+      if (hibak.length) return { ok: false, megjegyzes: `${rovid4(c.port)}: ${hibak.join("; ")}.` };
+      return { ok: true, megjegyzes: `${rovid4(c.port)}: routolt port, ${c.ip}/${c.hossz}.` };
+    },
     vlan(f, c) {
       const sw = f.eszkoz(c.eszkoz);
       if (sw.gyarto === "mikrotik") return MT_CELOK.vlan(f, c);
@@ -11233,13 +13762,13 @@
     "vtp-szinkron"(f, c) {
       const sw = f.eszkoz(c.eszkoz);
       const forras = f.eszkoz(c.forras);
-      const lista4 = (e) => Object.entries(e.vlanok).filter(([, v]) => !v.gyari).map(([n, v]) => `${n} ${v.nev}`).sort().join(", ");
-      const sajat = lista4(sw);
-      const ott = lista4(forras);
-      if (sw.vtpRevizio === forras.vtpRevizio && sajat === ott) {
-        return { ok: true, megjegyzes: `Azonos revízió (${sw.vtpRevizio}) és azonos VLAN-ok: ${sajat || "–"}.` };
+      const lista5 = (e) => Object.entries(e.vlanok).filter(([, v]) => !v.gyari).map(([n, v]) => `${n} ${v.nev}`).sort().join(", ");
+      const sajat2 = lista5(sw);
+      const ott = lista5(forras);
+      if (sw.vtpRevizio === forras.vtpRevizio && sajat2 === ott) {
+        return { ok: true, megjegyzes: `Azonos revízió (${sw.vtpRevizio}) és azonos VLAN-ok: ${sajat2 || "–"}.` };
       }
-      let megj = `${c.eszkoz}: revízió ${sw.vtpRevizio}, VLAN-ok: ${sajat || "–"}. ${c.forras}: revízió ${forras.vtpRevizio}, VLAN-ok: ${ott || "–"}.`;
+      let megj = `${c.eszkoz}: revízió ${sw.vtpRevizio}, VLAN-ok: ${sajat2 || "–"}. ${c.forras}: revízió ${forras.vtpRevizio}, VLAN-ok: ${ott || "–"}.`;
       if (sw.vtpRevizio > forras.vtpRevizio) megj += ` ${c.eszkoz} revíziója nagyobb – ő írná felül a többieket!`;
       else if (sw.vtpRevizio === forras.vtpRevizio) megj += " Egyenlő revíziónál nincs átvétel: módosíts valamit a serveren (pl. hozz létre és törölj egy VLAN-t).";
       else megj += " A hirdetés nem ért ide: nézd meg a trunkokat, a tartománynevet, a jelszót és a köztes switch verzióját.";
@@ -11423,11 +13952,11 @@
       const cs = c.csalad || 4;
       const nev = cs === 4 ? "EIGRP" : "EIGRP IPv6";
       if (!eigrpAllapot(r, cs).fut) return { ok: false, megjegyzes: `${c.eszkoz}-en nem fut ${nev}.` };
-      const lista4 = eigrpSzomszedok(r, cs);
+      const lista5 = eigrpSzomszedok(r, cs);
       const cim = cs === 4 ? c.cim : ipv6Szoveg(ipv6Elemez(c.cim));
-      const n = lista4.find((x) => x.cim === cim && (!c.port || x.port === c.port));
+      const n = lista5.find((x) => x.cim === cim && (!c.port || x.port === c.port));
       if (!n) {
-        const vannak = lista4.map((x) => `${x.cim} (${rovid4(x.port)})`).join(", ") || "senki";
+        const vannak = lista5.map((x) => `${x.cim} (${rovid4(x.port)})`).join(", ") || "senki";
         return { ok: false, megjegyzes: `${c.eszkoz} nem látja szomszédként ${cim}-t. Most ezeket látja: ${vannak}.` };
       }
       return { ok: true, megjegyzes: `${c.eszkoz} – ${n.cim} (${rovid4(n.port)}): szomszédság él.` };
@@ -11482,7 +14011,58 @@
       if (c.port && !e.utak.some((u) => u.port === c.port)) {
         return { ok: false, megjegyzes: `${c.halozat} most erre megy: ${utak.map(rovid4).join(", ")} (${rovid4(c.port)} felé kellene).` };
       }
+      if (c.kovetkezo && !e.utak.some((u) => u.kovetkezo !== null && u.kovetkezo !== void 0 && kovSzoveg(u.kovetkezo) === c.kovetkezo)) {
+        return { ok: false, megjegyzes: `${c.halozat} most erre megy: ${utak.map(rovid4).join(", ") || "–"} (a(z) ${c.kovetkezo} felé kellene).` };
+      }
       return { ok: true, megjegyzes: `${e.kod} ${c.halozat} [${e.ad}/${e.metrika}]${utak.length ? " – " + utak.map(rovid4).join(", ") : ""}` };
+    },
+    /**
+     * BGP-folyamat: { eszkoz, as, routerId, halozatok: ['X/n'] (amit ténylegesen hirdet), nincsHalozat: ['X/n']
+     * (ami NE legyen beállítva) }. Gyártófüggetlen: Ciscón a router bgp, RouterOS-ben az instance és a
+     * kapcsolatok címlistái.
+     */
+    bgp(f, c) {
+      const r = f.eszkoz(c.eszkoz);
+      const cfg = bgpKonfig(r);
+      if (!cfg) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs BGP beállítva.` };
+      const a = bgpAllapot(r);
+      const hibak = [];
+      if (c.as !== void 0 && cfg.as !== c.as) hibak.push(cfg.as ? `a saját AS most ${cfg.as} (${c.as} kellene)` : `nincs megadva a saját AS (${c.as} kellene)`);
+      if (c.routerId && a.rid !== c.routerId) hibak.push(`a router ID most ${a.rid || "nincs"} (${c.routerId} kellene)`);
+      const beallitott = new Set(cfg.szomszedok.flatMap((n) => n.halozatok.map((x) => `${ipSzoveg(x.halozat)}/${x.hossz}`)));
+      if (!cfg.ros && r.bgp) for (const n of r.bgp.halozatok) beallitott.add(`${n.cim}/${n.hossz}`);
+      for (const h of c.halozatok || []) {
+        if (a.sajatok.includes(h)) continue;
+        hibak.push(beallitott.has(h) ? `a(z) ${h} be van állítva, de nincs pontosan így a routing táblában` : `nem hirdeti a(z) ${h} hálózatot`);
+      }
+      for (const h of c.nincsHalozat || []) if (beallitott.has(h)) hibak.push(`a hibás ${h} még mindig be van állítva`);
+      if (hibak.length) return { ok: false, megjegyzes: hibak.join("; ") + "." };
+      return { ok: true, megjegyzes: `AS ${cfg.as}, router ID ${a.rid}, hirdetett saját hálózat: ${a.sajatok.join(", ") || "–"}.` };
+    },
+    /** Egy BGP-szomszédság: { eszkoz, cim, as?, allapot: 'Established' } */
+    "bgp-szomszed"(f, c) {
+      const r = f.eszkoz(c.eszkoz);
+      if (!bgpKonfig(r)) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs BGP beállítva.` };
+      const n = bgpSzomszedok(r).find((x) => x.cim === c.cim);
+      if (!n) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs beállítva a(z) ${c.cim} szomszéd.` };
+      if (c.as !== void 0 && n.remoteAs !== null && n.remoteAs !== c.as) return { ok: false, megjegyzes: `${c.eszkoz}: a(z) ${c.cim} szomszéd AS-e most ${n.remoteAs} (${c.as} kellene).` };
+      const allapot3 = c.allapot || "Established";
+      const most9 = n.leallitva ? "lekapcsolva (shutdown / disabled)" : n.allapot;
+      if (n.leallitva || n.allapot !== allapot3) return { ok: false, megjegyzes: `${c.eszkoz} – ${c.cim}: most ${most9} (${allapot3} kellene).` };
+      return { ok: true, megjegyzes: `${c.eszkoz} – ${c.cim} (AS ${n.tanultAs || n.remoteAs}): ${n.allapot}, ${n.elotag} hálózatot kapott.` };
+    },
+    /** A legjobb BGP-út egy hálózathoz: { eszkoz, halozat: 'X/n', asPath: '65002' | '65003 65002', kovetkezo? } */
+    "bgp-ut"(f, c) {
+      const r = f.eszkoz(c.eszkoz);
+      const b = bgpBejegyzes(r, c.halozat);
+      const legjobb2 = b && b.utak.find((u) => u.legjobb);
+      if (!legjobb2) return { ok: false, megjegyzes: `${c.eszkoz} BGP-táblájában nincs (érvényes) út ide: ${c.halozat}.` };
+      const ut = legjobb2.asPath.join(" ");
+      if (c.asPath !== void 0 && ut !== String(c.asPath)) {
+        return { ok: false, megjegyzes: `${c.halozat}: a legjobb út AS_PATH-ja most „${ut || "saját"}” („${c.asPath}” kellene).` };
+      }
+      if (c.kovetkezo && legjobb2.kovetkezo !== c.kovetkezo) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út most ${legjobb2.kovetkezo} felé megy (${c.kovetkezo} kellene).` };
+      return { ok: true, megjegyzes: `${c.halozat}: legjobb út ${legjobb2.kovetkezo}, AS_PATH ${ut || "(saját)"}; összesen ${b.utak.length} út ismert.` };
     },
     "pc-ip"(f, c) {
       const pc = f.eszkoz(c.eszkoz);
@@ -11490,6 +14070,7 @@
       const hibak = [];
       if (pc.ip !== c.ip) hibak.push(`IP-cím most: ${pc.ip} (${c.ip} kellene)`);
       if (pc.maszk !== c.maszk) hibak.push(`maszk most: ${pc.maszk || "nincs"} (${c.maszk} kellene)`);
+      if (c.atjaro && pc.atjaro !== c.atjaro) hibak.push(`alapértelmezett átjáró most: ${pc.atjaro || "nincs"} (${c.atjaro} kellene)`);
       if (hibak.length) return { ok: false, megjegyzes: hibak.join("; ") + "." };
       return { ok: true, megjegyzes: `${pc.ip} / ${pc.maszk}` };
     }
@@ -11526,7 +14107,7 @@
       const db = c.db || 1;
       const vart = c.vart !== false;
       const eredmenyek = [];
-      let bemelegites = f.halozat.eszkozok.some((x) => x.tipus === "router") ? 3 : 0;
+      let bemelegites = f.halozat.eszkozok.some((x) => x.tipus === "router" || x.l3 || x.tipus === "switch" && x.mtUtak) ? 3 : 0;
       let elment = bemelegites === 0;
       const kovetkezo = () => {
         egyProbaPing(f, c.honnan, ip, (e) => {
@@ -11880,7 +14461,10 @@
       }
       const nincsUt = eredmenyek.find((e) => e.fajta === "halozat-elerhetetlen");
       if (nincsUt) {
-        m.push(`[Szimulátor] A „Destination net unreachable” a(z) ${nincsUt.kitol} routertől jött: nincs útvonala a célhálózat felé (nézd meg a routing tábláját: show ip route).`);
+        const h = this.halozat;
+        const rt = h && h.eszkozok.find((e) => e.tipus === "router" && e.portok.some((p) => p.ip === nincsUt.kitol));
+        const parancs = rt && rt.gyarto === "mikrotik" ? "/ip route print" : "show ip route";
+        m.push(`[Szimulátor] A „Destination net unreachable” a(z) ${nincsUt.kitol} routertől jött: nincs útvonala a célhálózat felé (nézd meg a routing tábláját: ${parancs}).`);
       }
       const elso = eredmenyek.findIndex((e) => e.fajta !== "idotullepes");
       const elsoElveszett = elso > 0 && eredmenyek.slice(elso).every((e) => e.fajta === "valasz");
@@ -12054,10 +14638,10 @@
      *          ipv6?: boolean, atjaroKell?: boolean}} p
      *   ipv6: legyenek-e IPv6-mezők; atjaroKell: a feladatban kell-e átjáró (a mező mintaszövegéhez)
      */
-    constructor(szulo, { eszkoz, halozat, valtozott: valtozott4 = () => {
+    constructor(szulo, { eszkoz, halozat, valtozott: valtozott6 = () => {
     }, parancsUtan, ipv6 = false, atjaroKell = false }) {
       this.pc = eszkoz;
-      this.valtozott = valtozott4;
+      this.valtozott = valtozott6;
       this.doboz = elem3("section", "hsz-pc-ablak");
       this.doboz.setAttribute("aria-label", `${eszkoz.hostname} – IP-beállítások és parancssor`);
       const urlap = elem3("form", "hsz-pc-urlap");
@@ -12377,8 +14961,8 @@
       this.lista.hidden = false;
       const sorok2 = this.f.feladat.celok.map((c) => {
         const li = elem4("li", "hsz-cel hsz-cel--var");
-        const jel = elem4("span", "hsz-cel__jel", "·");
-        jel.setAttribute("aria-hidden", "true");
+        const jel2 = elem4("span", "hsz-cel__jel", "·");
+        jel2.setAttribute("aria-hidden", "true");
         const szoveg = elem4("span", "hsz-cel__szoveg");
         const cim = elem4("span", "hsz-cel__cim", c.szoveg);
         if (c.ellenproba) cim.classList.add("hsz-cel__cim--ellenproba");
@@ -12386,9 +14970,9 @@
         megj.hidden = !this.feloldva;
         const allapot3 = elem4("span", "hsz-rejtett", probaE(c) ? "vár" : "");
         szoveg.append(cim, megj);
-        li.append(jel, allapot3, szoveg);
+        li.append(jel2, allapot3, szoveg);
         this.lista.append(li);
-        return { li, jel, megj, allapot: allapot3 };
+        return { li, jel: jel2, megj, allapot: allapot3 };
       });
       ellenoriz(this.f, {
         szunet: PROBA_SZUNET,
@@ -12555,9 +15139,9 @@
     return g.HaloszimFeladatok || [];
   }
   function feladatKeres(azon) {
-    const lista4 = feladatLista();
-    if (!azon) return lista4[0] || null;
-    return lista4.find((f) => f.azon === azon) || null;
+    const lista5 = feladatLista();
+    if (!azon) return lista5[0] || null;
+    return lista5.find((f) => f.azon === azon) || null;
   }
   function feladatGyartok(feladat) {
     return [feladat.gyarto || "cisco", ...Object.keys(feladat.gyartok || {})];
@@ -12575,8 +15159,10 @@
       let eszkoz;
       const gyarto = e.gyarto || feladat.gyarto || "cisco";
       if (e.tipus === "switch" && gyarto === "mikrotik") eszkoz = ujCrs326({ hostname: e.nev });
+      else if (e.tipus === "switch" && e.modell === "3560") eszkoz = ujSwitch3560({ hostname: e.nev });
       else if (e.tipus === "switch") eszkoz = ujSwitch2960({ hostname: e.nev });
       else if (e.tipus === "pc") eszkoz = ujPc({ nev: e.nev });
+      else if (e.tipus === "router" && gyarto === "mikrotik") eszkoz = ujMtRouter({ hostname: e.nev });
       else if (e.tipus === "router") eszkoz = ujRouter4331({ hostname: e.nev });
       else throw new Error(`Ismeretlen eszköztípus: ${e.tipus}`);
       halozat.hozzaad(eszkoz);
@@ -12589,12 +15175,16 @@
         ipBeallit(eszkoz, beall3);
         continue;
       }
+      if (eszkoz.tipus === "router" && eszkoz.gyarto === "mikrotik") {
+        mtRouterBeallit(eszkoz, beall3);
+        continue;
+      }
       if (eszkoz.tipus === "router") {
         routerBeallit(eszkoz, beall3);
         continue;
       }
       if (eszkoz.gyarto === "mikrotik") {
-        if (beall3.hostname) eszkoz.hostname = beall3.hostname;
+        mtSwitchBeallit(eszkoz, beall3);
         continue;
       }
       if (beall3.hostname) eszkoz.hostname = beall3.hostname;
@@ -12607,6 +15197,7 @@
       for (const [szam, vnev] of Object.entries(beall3.vlanok || {})) {
         eszkoz.vlanok[szam] = { nev: vnev, gyari: false, tamogatott: true };
       }
+      switchPortBeallit(eszkoz, beall3);
     }
     for (const [a, pa, b, pb, opciok] of feladat.topologia.kabelek || []) {
       halozat.kabel(nevek.get(a), pa, nevek.get(b), pb, opciok || {});
@@ -12615,11 +15206,13 @@
     ripIndit(halozat);
     ospfIndit(halozat);
     eigrpIndit(halozat);
+    bgpIndit(halozat);
     for (const e of halozat.eszkozok) {
       if (e.tipus !== "router") continue;
       ripValtozott(e, { keres: true });
       ospfValtozott(e);
       eigrpValtozott(e);
+      bgpValtozott(e);
     }
     return {
       feladat,
@@ -12667,6 +15260,87 @@
     if (b.ospf6) r.ospf6 = { ...ujOspf(b.ospf6.folyamat || 1), ...b.ospf6 };
     if (b.eigrp) r.eigrp = { ...ujEigrp(b.eigrp.as || 1, 4), ...b.eigrp };
     if (b.eigrp6) r.eigrp6 = { ...ujEigrp(b.eigrp6.as || 1, 6), ...b.eigrp6 };
+    if (b.bgp) {
+      r.bgp = {
+        ...ujBgp(b.bgp.as),
+        ...b.bgp,
+        szomszedok: (b.bgp.szomszedok || []).map((n) => ({ leallitva: false, leiras: "", ...n })),
+        halozatok: (b.bgp.halozatok || []).map((n) => ({ cim: ipSzoveg(halozatSzam(ipSzam(n.cim), n.hossz)), hossz: n.hossz }))
+      };
+    }
+  }
+  function switchPortBeallit(sw, b) {
+    for (const [pnev, pb] of Object.entries(b.portok || {})) {
+      const p = sw.portok.find((x) => x.nev === pnev);
+      if (!p) throw new Error(`Nincs ilyen port: ${sw.hostname} ${pnev}`);
+      if (pb.mod) p.mod = pb.mod;
+      if (pb.accessVlan) p.accessVlan = pb.accessVlan;
+      if (pb.encapsulation) p.encapsulation = pb.encapsulation;
+      if (pb.be === false) p.leallitva = true;
+      if (pb.routed) {
+        p.routed = true;
+        p.ip = pb.ip || "";
+        p.maszk = pb.maszk || "";
+      }
+    }
+    if (!sw.l3) return;
+    if (b.ipRouting) sw.ipRouting = true;
+    for (const [vlan, sb] of Object.entries(b.svik || {})) {
+      const s = sviLetrehoz(sw, Number(vlan));
+      s.ip = sb.ip || "";
+      s.maszk = sb.maszk || "";
+      s.leallitva = sb.be === false;
+    }
+    for (const r of b.statikus || []) sw.statikus.push({ ...r });
+  }
+  function mtSwitchBeallit(sw, b) {
+    if (b.hostname) sw.hostname = b.hostname;
+    if (b.ipCimek) {
+      sw.ipCimek = b.ipCimek.map((c) => {
+        const { cim, hossz } = cimHossz(c.cim);
+        return { cim, hossz, interfesz: c.interfesz, komment: c.komment || "", letiltva: false };
+      });
+    }
+    for (const u of b.mtUtak || []) sw.mtUtak.push({ dst: u.dst, gateway: u.gateway, komment: u.komment || "", letiltva: false });
+    mtUtSzinkron(sw);
+    for (const n of b.letiltva || []) {
+      const p = sw.portok.find((x) => x.nev === n);
+      if (p) p.leallitva = true;
+    }
+  }
+  function cimHossz(szoveg) {
+    const [c, h] = String(szoveg).split("/");
+    return { cim: c, hossz: h === void 0 ? 32 : Number(h) };
+  }
+  function mtRouterBeallit(r, b) {
+    if (b.hostname) r.hostname = b.hostname;
+    for (const c of b.ipCimek || []) {
+      const { cim, hossz } = cimHossz(c.cim);
+      r.ipCimek.push({ cim, hossz, interfesz: c.interfesz, komment: c.komment || "", letiltva: false });
+    }
+    for (const c of b.cimListak || []) {
+      const { cim, hossz } = cimHossz(c.cim);
+      r.cimListak.push({ lista: c.lista, cim: ipSzoveg(halozatSzam(ipSzam(cim), hossz)), hossz, komment: c.komment || "", letiltva: false, ido: 0 });
+    }
+    for (const p of b.bgpPeldanyok || []) r.bgpPeldanyok.push({ nev: p.nev, as: p.as, routerId: p.routerId || "", komment: "", letiltva: false });
+    for (const k of b.bgpKapcsolatok || []) {
+      r.bgpKapcsolatok.push({
+        nev: k.nev,
+        peldany: k.peldany,
+        as: k.as || null,
+        remoteCim: k.remoteCim,
+        remoteAs: k.remoteAs || null,
+        szerep: k.szerep || "ebgp",
+        halozatLista: k.halozatLista || "",
+        komment: k.komment || "",
+        letiltva: false
+      });
+    }
+    for (const n of b.letiltva || []) {
+      const p = routerPort(r, n);
+      if (p) p.leallitva = true;
+    }
+    mtCimSzinkron(r);
   }
 
   // src/feladat/veletlen.js
@@ -12696,7 +15370,7 @@
       }
       const tilos = (sz.kulonbozik || []).map((n) => e[n]);
       let ertek;
-      for (let proba = 0; proba < 200; proba++) {
+      for (let proba2 = 0; proba2 < 200; proba2++) {
         ertek = sorsol(sz, r);
         if (!tilos.includes(ertek)) break;
       }
@@ -12754,7 +15428,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.11.0" : "fejlesztői";
+  var VERZIO = true ? "0.13.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK = [
@@ -12778,9 +15452,9 @@
   function tipusa(f) {
     return f.tipus || "Egyéb";
   }
-  function indit(gyoker, beallitasok = {}) {
-    gyoker.classList.add("hsz");
-    gyoker.textContent = "";
+  function indit(gyoker2, beallitasok = {}) {
+    gyoker2.classList.add("hsz");
+    gyoker2.textContent = "";
     let azon = beallitasok.feladat;
     let mod = beallitasok.mod;
     let kezdoMag = beallitasok.mag;
@@ -12802,8 +15476,8 @@
     const hibajelento = typeof beallitasok.hibajelento === "string" && beallitasok.hibajelento ? beallitasok.hibajelento : HIBAJELENTO;
     const kisKepernyo = elem5("p", "hsz-kiskepernyo", "Tipp: nagyobb képernyőn kényelmesebb a gyakorlás.");
     const tartalom = elem5("div", "hsz-tartalom");
-    gyoker.append(kisKepernyo);
-    const lista4 = feladatLista();
+    gyoker2.append(kisKepernyo);
+    const lista5 = feladatLista();
     let aktualis = null;
     let fut4 = null;
     let mag = null;
@@ -12837,7 +15511,7 @@
       }
     };
     const mehet = (kerdes) => !fut4 || !fut4.piszkos || window.confirm(kerdes);
-    const valaszto = lista4.length ? feladatValaszto(lista4, {
+    const valaszto = lista5.length ? feladatValaszto(lista5, {
       feladat: (f) => {
         if (!mehet("Másik feladatra váltasz? Az eddigi beállítások elvesznek.")) return false;
         betolt(f);
@@ -12865,8 +15539,8 @@
         return true;
       }
     }) : null;
-    if (valaszto) gyoker.append(valaszto.doboz);
-    gyoker.append(tartalom);
+    if (valaszto) gyoker2.append(valaszto.doboz);
+    gyoker2.append(tartalom);
     betolt(feladatKeres(azon) || SZABAD, mod, kezdoMag);
     return {
       /** Feladat betöltése azonosító szerint. */
@@ -12921,7 +15595,7 @@
       valaszt: (e, fokusz) => fut4.valaszt(e, fokusz)
     };
   }
-  function feladatValaszto(lista4, h) {
+  function feladatValaszto(lista5, h) {
     const doboz = elem5("div", "hsz-valaszto");
     doboz.setAttribute("role", "group");
     doboz.setAttribute("aria-label", "Feladat és mód választása");
@@ -12967,11 +15641,11 @@
     ujValtGomb.title = "Ugyanez a feladat más véletlen adatokkal (számok, nevek, címek)";
     ujValtGomb.addEventListener("click", () => h.ujValtozat());
     doboz.append(ujraGomb, ujValtGomb);
-    const tipusok = [...new Set(lista4.map(tipusa))];
+    const tipusok = [...new Set(lista5.map(tipusa))];
     for (const t of tipusok) tipusSel.append(new Option(t, t));
     const feladatokTolt = (tipus) => {
       feladatSel.textContent = "";
-      for (const f of lista4.filter((x) => tipusa(x) === tipus)) {
+      for (const f of lista5.filter((x) => tipusa(x) === tipus)) {
         feladatSel.append(new Option(f.szint ? `${f.cim} (${f.szint})` : f.cim, f.azon));
       }
     };
@@ -12985,10 +15659,10 @@
     };
     tipusSel.addEventListener("change", () => {
       feladatokTolt(tipusSel.value);
-      if (!h.feladat(lista4.find((x) => x.azon === feladatSel.value))) visszaallit();
+      if (!h.feladat(lista5.find((x) => x.azon === feladatSel.value))) visszaallit();
     });
     feladatSel.addEventListener("change", () => {
-      if (!h.feladat(lista4.find((x) => x.azon === feladatSel.value))) visszaallit();
+      if (!h.feladat(lista5.find((x) => x.azon === feladatSel.value))) visszaallit();
     });
     return {
       doboz,
@@ -13005,13 +15679,13 @@
           g.classList.toggle("hsz-modgomb--aktiv", kulcs3 === mod);
         }
         ujValtGomb.hidden = mod === "oktato" || !f.valtozok;
-        if (!lista4.includes(f)) return;
+        if (!lista5.includes(f)) return;
         jelenlegi = f;
         visszaallit();
       }
     };
   }
-  function bemutatoIndito({ f, feladat, gyoker, panel, topologia, nezetek, utolsoParancs, halozat, valasztott }) {
+  function bemutatoIndito({ f, feladat, gyoker: gyoker2, panel, topologia, nezetek, utolsoParancs, halozat, valasztott }) {
     const nevbol = (nev) => f.eszkoz(nev);
     const nevre = (eszkoz) => {
       const el = f.elemek.find((x) => x.eszkoz === eszkoz);
@@ -13124,7 +15798,7 @@
     let leiratkozas = null;
     return {
       indit() {
-        if (!buborek) buborek = new Buborek(gyoker);
+        if (!buborek) buborek = new Buborek(gyoker2);
         aktiv2 = true;
         vezeto.index = 0;
         utoljaraMutatott = null;
@@ -13172,13 +15846,13 @@
     sor2.append(cim, csoport);
     return sor2;
   }
-  function feladatInditas(gyoker, feladat, mod, valtozatLink, sebesseg, hibajelento = HIBAJELENTO) {
+  function feladatInditas(gyoker2, feladat, mod, valtozatLink, sebesseg, hibajelento = HIBAJELENTO) {
     const ora = new Ora();
     let elozo = performance.now();
     const idozito = setInterval(() => {
-      const most7 = performance.now();
-      ora.lep((most7 - elozo) * sebesseg.kap());
-      elozo = most7;
+      const most9 = performance.now();
+      ora.lep((most9 - elozo) * sebesseg.kap());
+      elozo = most9;
     }, 20);
     const f = feladatBetolt(feladat, { ora, kesleltetes: ANIM_KESLELTETES });
     const { halozat } = f;
@@ -13186,7 +15860,7 @@
     const felso = elem5("div", `hsz-felso${!feladat.celok.length || szeles ? " hsz-felso--egy" : ""}`);
     const munka = elem5("section", "hsz-munka");
     munka.setAttribute("aria-label", "Az eszközök kezelése");
-    gyoker.append(felso, munka);
+    gyoker2.append(felso, munka);
     let valasztott = null;
     const topologia = new Topologia(felso, { elemek: f.elemek, halozat, meret: feladat.topologia.meret, feliratok: feladat.topologia.feliratok }, {
       sebesseg: sebesseg.kap,
@@ -13307,7 +15981,7 @@
       bemutato = bemutatoIndito({
         f,
         feladat,
-        gyoker,
+        gyoker: gyoker2,
         panel,
         topologia,
         nezetek,
@@ -13322,7 +15996,7 @@
     const felirat = (gyartokItt.length ? gyartokItt : ["cisco"]).map((g) => GYARTOK[g].felirat).join(" · ");
     const verzio = elem5("span", "", `${felirat} · Haloszim v${VERZIO.replace(/\.0$/, "")}`);
     lab.append(verzio, jelzo);
-    gyoker.append(lab);
+    gyoker2.append(lab);
     const elso = nezetek.get(f.elemek[0].eszkoz);
     return {
       feladat: f,

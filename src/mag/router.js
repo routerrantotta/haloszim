@@ -5,7 +5,8 @@
  *     leghosszabb egyező előtag, következő ugrás,
  *   - ICMP-hibaüzenetek: „Time exceeded” (lejárt a TTL – ebből dolgozik a traceroute) és
  *     „Destination unreachable” (nincs útvonal),
- *   - a routernek szóló csomagok: ping-válasz, RIP / RIPng (mag/rip.js), OSPF (mag/ospf.js).
+ *   - a routernek szóló csomagok: ping-válasz, RIP / RIPng (mag/rip.js), OSPF (mag/ospf.js),
+ *     EIGRP (mag/eigrp.js), BGP (mag/bgp.js – egyetlen „bgp” protokollú csomag a TCP 179 helyett).
  *
  * Valódi viselkedés, amit érdemes tudni: ha a router még nem ismeri a következő ugrás MAC-címét,
  * elküldi az ARP-kérdést, de az éppen továbbítandó csomagot eldobja. Ezért vész el gyakran az első
@@ -28,6 +29,8 @@ import { keres4, keres6, portFent, portLinkLocal, ipv6Engedelyezve, NULL0 } from
 import { ripFogad4, ripFogad6 } from './rip.js';
 import { ospfFogad } from './ospf.js';
 import { eigrpFogad } from './eigrp.js';
+import { bgpFogad } from './bgp.js';
+import { l3Portok, tovabbitE } from './l3.js';
 
 /** A routernek szóló IPv4-csoportcímek: RIPv2, OSPF (minden router, DR-ek), EIGRP. */
 const CSOPORT4 = ['224.0.0.9', '224.0.0.5', '224.0.0.6', '224.0.0.10'];
@@ -42,7 +45,7 @@ export const ROUTER_PING_VARAKOZAS = 2000;
 const belso = new WeakMap();
 function allapot(r) {
   let a = belso.get(r);
-  if (!a) belso.set(r, (a = { varok: new Map(), sorszam: 1, utolsoElerhetetlen: -Infinity, ndSor: new Map() }));
+  if (!a) belso.set(r, (a = { varok: new Map(), sorszam: 1, utolsoElerhetetlen: -Infinity, ndSor: new Map(), arpSor: new Map() }));
   return a;
 }
 
@@ -52,7 +55,7 @@ function csoportMac(mac) {
 }
 
 function port(r, nev) {
-  return r.portok.find((p) => p.nev === nev);
+  return l3Portok(r).find((p) => p.nev === nev);
 }
 
 /** Egy keret elküldése egy porton (a router saját MAC-címével). */
@@ -66,7 +69,7 @@ export function keretKuld(h, r, p, celMac, tipus, adat) {
 
 /** A router saját IPv4-címe-e (működő interfészen). */
 export function sajat4(r, ip) {
-  return r.portok.some((p) => p.ip === ip && portFent(p));
+  return l3Portok(r).some((p) => p.ip === ip && portFent(p));
 }
 
 /** A router saját IPv6-címe-e (a link-local csak a beérkezés portján számít). */
@@ -77,7 +80,7 @@ function sajat6(r, cel, bePort) {
     const ll = bePort && portLinkLocal(bePort);
     return !!ll && ipv6Szoveg(ll) === cel;
   }
-  return r.portok.some((p) => portFent(p) && p.ipv6.some((x) => x.cim === cel));
+  return l3Portok(r).some((p) => portFent(p) && p.ipv6.some((x) => x.cim === cel));
 }
 
 /** A port első globális IPv6-címe (vagy a link-local, ha nincs globális). */
@@ -112,6 +115,22 @@ function kuld4Porton(h, r, p, kovetkezo, csomag) {
   const b = r.arpTabla[kovetkezo];
   if (b && b.port === p.nev) {
     keretKuld(h, r, p, b.mac, 'ipv4', csomag);
+    return true;
+  }
+  if (r.gyarto === 'mikrotik') {
+    // A RouterOS (Linux) néhány csomagot sorba tesz, amíg az ARP-válasz meg nem jön: az első ping sem vész el.
+    const a = allapot(r);
+    const kulcs = `${p.nev}|${kovetkezo}`;
+    let sor = a.arpSor.get(kulcs);
+    if (sor) {
+      if (sor.csomagok.length >= 3) return false;
+      sor.csomagok.push(csomag);
+      return true;
+    }
+    sor = { csomagok: [csomag], idozito: null };
+    a.arpSor.set(kulcs, sor);
+    sor.idozito = h.ora.utemez(ND_VARAKOZAS, () => a.arpSor.delete(kulcs));
+    arpKerdez(h, r, p, kovetkezo);
     return true;
   }
   arpKerdez(h, r, p, kovetkezo);
@@ -235,6 +254,12 @@ export function routerFogad(h, r, p, keret) {
 function arpFogad(h, r, p, arp) {
   if (!p.ip || arp.celIp !== p.ip || arp.kuldoIp === '0.0.0.0') return;
   r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
+  const sor = allapot(r).arpSor.get(`${p.nev}|${arp.kuldoIp}`);
+  if (sor) {
+    allapot(r).arpSor.delete(`${p.nev}|${arp.kuldoIp}`);
+    h.ora.lemond(sor.idozito);
+    for (const cs of sor.csomagok) keretKuld(h, r, p, arp.kuldoMac, 'ipv4', cs);
+  }
   if (arp.muvelet === 'keres') {
     keretKuld(h, r, p, arp.kuldoMac, 'arp', { muvelet: 'valasz', kuldoMac: p.mac, kuldoIp: p.ip, celMac: arp.kuldoMac, celIp: arp.kuldoIp });
   }
@@ -244,7 +269,8 @@ function ipv4Fogad(h, r, p, cs, keret) {
   if (!p.ip) return; // IP-cím nélküli porton a router nem dolgoz fel IPv4-et
   if (cs.celIp === '255.255.255.255' || CSOPORT4.includes(cs.celIp) || sajat4(r, cs.celIp)) return helyi4(h, r, p, cs, keret);
   if (cs.protokoll === 'ospf' || cs.protokoll === 'eigrp') return; // ezek a csomagok nem mennek tovább
-  // Továbbítás
+  // Továbbítás (a Cisco L3 switch csak az „ip routing” után routol)
+  if (!tovabbitE(r)) return h.eldob(r, p, { tipus: 'ipv4', adat: cs }, `${r.hostname}: az „ip routing” nincs bekapcsolva, ezért a switch nem továbbítja a csomagot a(z) ${cs.celIp} felé.`);
   const ttl = cs.ttl - 1;
   if (ttl <= 0) return icmpHiba4(h, r, p, cs, 'ido-lejart');
   const ut = keres4(r, ipSzam(cs.celIp));
@@ -280,6 +306,7 @@ function helyi4(h, r, p, cs, keret) {
   if (cs.protokoll === 'udp' && cs.udp.port === 520) ripFogad4(h, r, p, cs);
   if (cs.protokoll === 'ospf') ospfFogad(h, r, p, cs, 4, keret.forrasMac);
   if (cs.protokoll === 'eigrp') eigrpFogad(h, r, p, cs, 4, keret.forrasMac);
+  if (cs.protokoll === 'bgp' && sajat4(r, cs.celIp)) bgpFogad(h, r, p, cs);
 }
 
 function ipv6Fogad(h, r, p, keret) {
@@ -368,7 +395,7 @@ export function routerPing(h, r, cel, cb, { ttl, varakozas = ROUTER_PING_VARAKOZ
   };
   const idozito = h.ora.utemez(varakozas, () => vege({ fajta: 'idotullepes' }));
   a.varok.set(sorszam, (v) => {
-    if (v.tipus === 'echo-valasz') vege({ fajta: 'valasz', kitol: v.kitol, keses: v.keses });
+    if (v.tipus === 'echo-valasz') vege({ fajta: 'valasz', kitol: v.kitol, keses: v.keses, ttl: v.ttl });
     else if (v.tipus === 'ido-lejart') vege({ fajta: 'ido-lejart', kitol: v.kitol, keses: v.keses });
     else vege({ fajta: 'elerhetetlen', kitol: v.kitol, keses: v.keses });
   });

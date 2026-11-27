@@ -22,6 +22,8 @@ import { routerFogad, szomszedTorol } from './router.js';
 import { ripPortValtozott } from './rip.js';
 import { ospfPortValtozott } from './ospf.js';
 import { eigrpPortValtozott } from './eigrp.js';
+import { bgpPortValtozott } from './bgp.js';
+import { routoltPortE } from './l3.js';
 
 /** Ennyi idő után jön a „link up” üzenet a bekapcsolt porton (ms). */
 export const LINK_FEL_IDO = 1000;
@@ -133,7 +135,8 @@ export class Halozat {
   /** @private – egy keret megérkezett egy portra */
   fogad(eszkoz, port, keret) {
     if (!port.fent) return;
-    if (eszkoz.tipus === 'switch' && eszkoz.gyarto === 'mikrotik') hidFogad(this, eszkoz, port, keret);
+    if (eszkoz.tipus === 'switch' && routoltPortE(eszkoz, port)) routerFogad(this, eszkoz, port, keret); // routolt port: a switch routerrésze kapja
+    else if (eszkoz.tipus === 'switch' && eszkoz.gyarto === 'mikrotik') hidFogad(this, eszkoz, port, keret);
     else if (eszkoz.tipus === 'switch') kapcsoloFogad(this, eszkoz, port, keret);
     else if (eszkoz.tipus === 'router') routerFogad(this, eszkoz, port, keret);
     else vegpontFogad(this, eszkoz, port, keret);
@@ -165,6 +168,7 @@ export class Halozat {
         ripPortValtozott(this, eszkoz, port);
         ospfPortValtozott(this, eszkoz);
         eigrpPortValtozott(this, eszkoz);
+        bgpPortValtozott(this, eszkoz);
       }
       this.esemeny({ tipus: 'allapot' });
       return;
@@ -178,12 +182,16 @@ export class Halozat {
       if (k.a.port.fent) {
         for (const v of vegek) {
           v.port.fent = false;
-          if (v.eszkoz.tipus === 'switch') macTorolPort(v.eszkoz, v.port.nev);
+          if (v.eszkoz.tipus === 'switch') {
+            macTorolPort(v.eszkoz, v.port.nev);
+            if (v.eszkoz.arpTabla) szomszedTorol(v.eszkoz, v.port.nev); // L3 switch: a routolt port szomszédai is elvesznek
+          }
           if (v.eszkoz.tipus === 'router') {
             szomszedTorol(v.eszkoz, v.port.nev);
             ripPortValtozott(this, v.eszkoz, v.port);
             ospfPortValtozott(this, v.eszkoz);
             eigrpPortValtozott(this, v.eszkoz);
+            bgpPortValtozott(this, v.eszkoz);
           }
           // A túloldalon (ahol nem kapcsolták le) a fizikai link is leesik.
           if (!v.port.leallitva) this.naplo(v.eszkoz, `%LINK-3-UPDOWN: Interface ${v.port.nev}, changed state to down`);
@@ -214,6 +222,7 @@ export class Halozat {
           ripPortValtozott(this, v.eszkoz, v.port);
           ospfPortValtozott(this, v.eszkoz);
           eigrpPortValtozott(this, v.eszkoz);
+          bgpPortValtozott(this, v.eszkoz);
         }
         this.esemeny({ tipus: 'allapot' });
       }));

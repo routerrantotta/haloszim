@@ -340,8 +340,9 @@ function bejar(fak, mod, tokenek, sor, kornyezet, { megallMaradeknal = false } =
     const t = tokenek[i];
     const jeloltek = kulcsszoJeloltek(cs, t.szoveg);
     // A „még nincs meg” jelölésű parancs a sor többi részét nem vizsgálja
-    // (kivéve, ha a folytatás egy már elkészült parancs, pl. „show interfaces trunk”).
-    if (cs.parancs && cs.parancs.nincsMeg && jeloltek.length === 0) break;
+    // (kivéve, ha a folytatás egy már elkészült parancs, pl. „show interfaces trunk”, vagy van paraméteres folytatás,
+    // pl. „show interfaces <port> switchport”).
+    if (cs.parancs && cs.parancs.nincsMeg && jeloltek.length === 0 && cs.parameterek.length === 0) break;
     if (jeloltek.length === 1) {
       cs = jeloltek[0].csomopont;
       i++;

@@ -17,8 +17,10 @@ import {
 } from '../../../mag/rip.js';
 import { ipProtocolsOspf, ipv6ProtocolsOspf } from './ospf.js';
 import { ipProtocolsEigrp, ipv6ProtocolsEigrp, eigrpKonfigSorok } from './eigrp.js';
+import { ipProtocolsBgp, bgpKonfigSorok } from './bgp.js';
 import { savszelesseg } from '../../../mag/ospf.js';
 import { keseses } from '../../../mag/eigrp.js';
+import { l3Portok } from '../../../mag/l3.js';
 
 /** Eltelt idő hh:mm:ss alakban (a routing táblában a RIP-útvonal kora). */
 export function kor(ms) {
@@ -40,9 +42,14 @@ function allapotSzoveg(p) {
 // show ip interface brief / show ipv6 interface brief
 // ---------------------------------------------------------------------------
 
+/** A „show ip interface brief” sorai: routeren a portok; L3 switchen a fizikai portok és az SVI-k is. */
+function ifLista(r) {
+  return r.l3 ? [...[...r.sviK].sort((a, b) => a.vlan - b.vlan), ...r.portok] : r.portok;
+}
+
 export function showIpIntBrief(r) {
   const s = ['Interface              IP-Address      OK? Method Status                Protocol'];
-  for (const p of r.portok) {
+  for (const p of ifLista(r)) {
     const ip = p.ip || 'unassigned';
     const mod = p.ip ? 'manual' : 'unset ';
     const allapot = allapotSzoveg(p);
@@ -71,7 +78,7 @@ export function showIpv6IntBrief(r) {
 // ---------------------------------------------------------------------------
 
 const KODOK4 = [
-  'Codes: L - local, C - connected, S - static, R - RIP, O - OSPF, D - EIGRP',
+  'Codes: L - local, C - connected, S - static, R - RIP, B - BGP, O - OSPF, D - EIGRP',
   '       E1 - OSPF external type 1, E2 - OSPF external type 2',
   '       * - candidate default',
 ];
@@ -91,7 +98,7 @@ function utSorok(r, e, eleje) {
     if (e.kod === 'S' && u.kovetkezo === null) resz = `is directly connected, ${u.port}`;
     else {
       resz = `[${e.ad}/${e.metrika}] via ${ipSzoveg(u.kovetkezo)}`;
-      if (e.kod === 'R' || e.kod === 'O' || e.kod === 'D') resz += `, ${kor(most(r) - u.ido)}`;
+      if (e.kod === 'R' || e.kod === 'O' || e.kod === 'D' || e.kod === 'B') resz += `, ${kor(most(r) - u.ido)}`;
       if (u.port) resz += `, ${u.port}`;
     }
     if (i === 0) sorok.push(`${eleje} ${resz}`);
@@ -105,6 +112,10 @@ function utSorok(r, e, eleje) {
  * @param {'rip'|'connected'|'static'|null} [szuro]
  */
 export function showIpRoute(r, szuro = null) {
+  if (r.ipRouting === false) {
+    // L3 switch „ip routing” nélkül: nincs routing tábla, csak alapértelmezett átjáró
+    return ['Default gateway is not set', '', 'Host               Gateway           Last Use    Total Uses  Interface', 'ICMP redirect cache is empty'];
+  }
   const s = [...KODOK4, ''];
   const gw = utolsoMenedek4(r);
   if (gw && !szuro) {
@@ -120,7 +131,7 @@ export function showIpRoute(r, szuro = null) {
   s.push('');
   const teljes = tabla4(r);
   const kell = (e) => !szuro || (szuro === 'rip' && e.kod === 'R') || (szuro === 'static' && e.kod === 'S')
-    || (szuro === 'ospf' && e.kod === 'O') || (szuro === 'eigrp' && e.kod === 'D')
+    || (szuro === 'ospf' && e.kod === 'O') || (szuro === 'eigrp' && e.kod === 'D') || (szuro === 'bgp' && e.kod === 'B')
     || (szuro === 'connected' && (e.kod === 'C' || e.kod === 'L'));
   // Csoportok osztályos hálózat szerint (a 0.0.0.0/0 külön, legelöl).
   const csoportok = new Map();
@@ -192,6 +203,7 @@ export function showIpProtocols(r) {
   const s = ['*** IP Routing is NSF aware ***', ''];
   s.push(...ipProtocolsEigrp(r));
   s.push(...ipProtocolsOspf(r));
+  s.push(...ipProtocolsBgp(r));
   const rip = r.rip;
   if (!rip) return s;
   const t = rip.idozitok;
@@ -328,12 +340,12 @@ export function showIpv6RipDatabase(r) {
 export function showIpArp(r) {
   const s = ['Protocol  Address          Age (min)  Hardware Addr   Type   Interface'];
   const sorok = [];
-  for (const p of r.portok) {
-    if (p.ip && portFent(p) && p.tipus === 'GigabitEthernet') sorok.push([p.ip, '-', p.mac, p.nev]);
+  for (const p of l3Portok(r)) {
+    if (p.ip && portFent(p) && p.tipus !== 'Serial') sorok.push([p.ip, '-', p.mac, p.nev]);
   }
   for (const [ip, b] of Object.entries(r.arpTabla)) {
-    const port = r.portok.find((p) => p.nev === b.port);
-    if (port && port.tipus === 'GigabitEthernet') sorok.push([ip, String(Math.floor((most(r) - b.ido) / 60000)), b.mac, b.port]);
+    const port = l3Portok(r).find((p) => p.nev === b.port);
+    if (port && port.tipus !== 'Serial') sorok.push([ip, String(Math.floor((most(r) - b.ido) / 60000)), b.mac, b.port]);
   }
   sorok.sort((a, b) => ipSzam(a[0]) - ipSzam(b[0]));
   for (const [ip, kor_, mac, port] of sorok) {
@@ -437,6 +449,7 @@ export function routerKonfiguracio(r) {
     if (!rip.autoSummary) s.push(' no auto-summary');
     s.push('!');
   }
+  s.push(...bgpKonfigSorok(r));
   s.push('ip forward-protocol nd', 'no ip http server', 'ip http secure-server');
   for (const st of r.statikus) {
     s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);

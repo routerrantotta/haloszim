@@ -15,6 +15,10 @@ import { SZORAS } from './ethernet.js';
 import { vtpFogad } from './vtp.js';
 import { esRag, nevelo } from '../magyar.js';
 import { hidUzemmod } from './hid.js';
+import { routerFogad } from './router.js';
+import { ujKeretAzon } from './ethernet.js';
+import { portFent } from './utvonal.js';
+import { sviKeres } from './l3.js';
 
 /** A MAC-bejegyzések élettartama (az IOS alapértéke 300 másodperc). */
 export const MAC_ELETKOR = 300000;
@@ -51,6 +55,7 @@ export function vlanAktiv(sw, vlan) {
 
 /** Továbbíthat-e a port az adott VLAN-ban. */
 export function portTagja(sw, port, vlan) {
+  if (port.routed) return false; // a routolt port nem kapcsolóport: nincs VLAN-ja
   if (uzemmod(sw, port) === 'trunk') return vlanAktiv(sw, vlan);
   return port.accessVlan === vlan;
 }
@@ -97,6 +102,14 @@ export function kapcsoloFogad(h, sw, port, keret) {
 
   if (keret.forrasMac !== SZORAS) macTanul(sw, vlan, keret.forrasMac, port.nev, h.ora.ido);
 
+  // L3 switch: ha ebben a VLAN-ban van (működő) SVI, a keret a switch routerrészéhez is eljut.
+  // A switch saját MAC-címére küldött keret csak oda megy, a kapcsolóba nem kerül vissza.
+  const svi = sw.l3 ? sviKeres(sw, vlan) : null;
+  if (svi && portFent(svi)) {
+    routerFogad(h, sw, svi, { ...keret, vlan: undefined });
+    if (keret.celMac === svi.mac) return;
+  }
+
   let kimenok;
   const ismert = keret.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret.celMac);
   if (ismert) {
@@ -111,5 +124,24 @@ export function kapcsoloFogad(h, sw, port, keret) {
     const trunk = uzemmod(sw, p) === 'trunk';
     const cimke = trunk && vlan !== p.nativVlan ? vlan : undefined;
     h.kuld(sw, p, { ...keret, vlan: cimke });
+  }
+}
+
+/**
+ * Az SVI (a switch routerrésze) küld egy keretet a VLAN-jába: mintha egy porton érkezett volna,
+ * csak nincs bemeneti port. Ismert cél-MAC-nál egy portra, egyébként (szórás, ismeretlen) a VLAN
+ * minden működő portjára megy.
+ * @param {import('./halozat.js').Halozat} h
+ */
+export function sviKuld(h, sw, svi, keret) {
+  if (!h || !portFent(svi)) return;
+  const vlan = svi.vlan;
+  const ismert = keret.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret.celMac);
+  const kimenok = ismert ? sw.portok.filter((p) => p.nev === ismert.port) : sw.portok;
+  for (const p of kimenok) {
+    if (!p.fent || !portTagja(sw, p, vlan)) continue;
+    const trunk = uzemmod(sw, p) === 'trunk';
+    const cimke = trunk && vlan !== p.nativVlan ? vlan : undefined;
+    h.kuld(sw, p, { ...keret, azon: keret.azon || ujKeretAzon(), vlan: cimke });
   }
 }

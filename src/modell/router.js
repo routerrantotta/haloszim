@@ -62,14 +62,26 @@ export function ujOspfPort() {
 }
 
 function ujPort(hostname, tipus, szam) {
+  return ujRouterPort(hostname, tipus, szam, tipus + szam, ROUTER_ROVID[tipus] + szam);
+}
+
+/**
+ * Egy router-port alapértékei (a MikroTik-router is ezt használja, más nevekkel).
+ * @param {string} hostname
+ * @param {string} tipus – GigabitEthernet, Serial, Loopback; MikroTiknél ether
+ * @param {string} szam
+ * @param {string} nev – a teljes név (pl. GigabitEthernet0/0/0, ether1)
+ * @param {string} rovid – a rövid név (pl. Gi0/0/0, ether1)
+ */
+export function ujRouterPort(hostname, tipus, szam, nev, rovid) {
   return {
-    nev: tipus + szam,
-    rovid: ROUTER_ROVID[tipus] + szam,
+    nev,
+    rovid,
     tipus,
     szam,
     leallitva: tipus !== 'Loopback',
     fent: false,
-    mac: macNevbol(`router:${hostname}:${tipus}${szam}`),
+    mac: macNevbol(`router:${hostname}:${nev}`),
     ip: '',
     maszk: '',
     ipv6: [],
@@ -159,6 +171,20 @@ export function ujEigrp(as, csalad = 4) {
 }
 
 /**
+ * @typedef {Object} BgpBeallitas – a BGP-folyamat (router bgp AS)
+ * @property {number} as             – a saját autonóm rendszer száma
+ * @property {string} routerId       – bgp router-id ('' = automatikus)
+ * @property {{cim: string, remoteAs: number, leallitva: boolean, leiras: string}[]} szomszedok – neighbor …
+ * @property {{cim: string, hossz: number}[]} halozatok – network … [mask …] (a hálózatcím, előtaghossz)
+ * @property {boolean} naplo         – bgp log-neighbor-changes (gyárilag be)
+ */
+
+/** Új BGP-folyamat a gyári értékekkel (router bgp AS után). */
+export function ujBgp(as) {
+  return { as, routerId: '', szomszedok: [], halozatok: [], naplo: true };
+}
+
+/**
  * Új, gyári állapotú router.
  * @param {{hostname?: string}} [b]
  */
@@ -193,17 +219,19 @@ export function ujRouter4331(b = {}) {
     eigrp: null,
     /** @type {EigrpBeallitas|null} ipv6 router eigrp AS */
     eigrp6: null,
+    /** @type {BgpBeallitas|null} router bgp AS */
+    bgp: null,
     /** debug ip rip, debug ipv6 rip, debug ip|ipv6 ospf hello/adj, debug eigrp packets/neighbors, debug ip eigrp */
     debug: {
       rip: false, ripng: false, ospfHello: false, ospfAdj: false, ospf6Hello: false, ospf6Adj: false,
-      eigrp: false, eigrpCsomag: false, eigrpSzomszed: false,
+      eigrp: false, eigrpCsomag: false, eigrpSzomszed: false, bgp: false, bgpUpdate: false,
     },
   };
 }
 
 /** Port keresése teljes név szerint. */
 export function routerPort(r, nev) {
-  return r.portok.find((p) => p.nev === nev);
+  return r.portok.find((p) => p.nev === nev) || (r.sviK && r.sviK.find((p) => p.nev === nev));
 }
 
 /** Loopback interfész létrehozása (ha még nincs), a portok listájának végére. */

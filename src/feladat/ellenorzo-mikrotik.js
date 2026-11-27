@@ -14,6 +14,11 @@
  *   hid-port:    { eszkoz, port, pvid?, kerettipus? } – a bridge-port beállítása
  *   hid-vlan:    { eszkoz, vlan, tagged?: [], untagged?: [] } – a VLAN-tábla tagjai (legalább ezek)
  *   vlan-szures: { eszkoz, be: true|false } – a bridge VLAN-szűrése
+ *
+ * Réteg-3 célok (L3 switch; a Cisco-megfelelőjük az ellenorzo.js-ben):
+ *   svi:         VLAN-interfész a bridge-en, rajta IP-cím ({ eszkoz, vlan, ip, hossz })
+ *   routed-port: a port nincs a bridge-ben, az IP-cím közvetlenül az ether-interfészen van ({ eszkoz, port, ip, hossz })
+ *   ip-routing:  RouterOS-ben mindig be van kapcsolva (a /ip settings ip-forward alapból yes)
  */
 
 import { hidPortja, l3Kapcsolat } from '../mag/hid.js';
@@ -49,6 +54,29 @@ function cimkezettVlanok(sw, hid, portNev) {
 }
 
 export const MT_CELOK = {
+  svi(f, c) {
+    return MT_CELOK['kezelo-ip'](f, { ...c, ip: `${c.ip}/${c.hossz}` });
+  },
+
+  'routed-port'(f, c) {
+    const sw = f.eszkoz(c.eszkoz);
+    const p = sw.portok.find((x) => x.nev === c.port);
+    if (!p) return { ok: false, megjegyzes: `${c.eszkoz}-nek nincs ${c.port} portja.` };
+    const hibak = [];
+    const hp = hidPortja(sw, c.port);
+    if (hp) hibak.push(`a(z) ${c.port} még a(z) ${hp.hid} bridge tagja (vedd ki: /interface bridge port remove)`);
+    const ip = sw.ipCimek.find((x) => x.interfesz === c.port && !x.letiltva);
+    if (!ip) hibak.push(`a(z) ${c.port} interfészen nincs IP-cím`);
+    else if (ip.cim !== c.ip || String(ip.hossz) !== String(c.hossz)) hibak.push(`a cím most ${ip.cim}/${ip.hossz} (${c.ip}/${c.hossz} kellene)`);
+    if (p.leallitva) hibak.push('a port le van tiltva (disabled)');
+    if (hibak.length) return { ok: false, megjegyzes: hibak.join('; ') + '.' };
+    return { ok: true, megjegyzes: `${c.port}: ${c.ip}/${c.hossz}, nincs a bridge-ben.` };
+  },
+
+  'ip-routing'() {
+    return { ok: true, megjegyzes: 'RouterOS-ben az IP-továbbítás alapból be van kapcsolva.' };
+  },
+
   'hid-port'(f, c) {
     const sw = f.eszkoz(c.eszkoz);
     const hp = hidPortja(sw, c.port);

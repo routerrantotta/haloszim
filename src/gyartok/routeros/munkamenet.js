@@ -16,9 +16,11 @@
  *     ssh-val újra be lehet lépni (vagy konzolkábellel).
  */
 
-import { MENUFA, menuUtbol } from './menuk.js';
+import { menufa, menuUtbol } from './fa.js';
 import { vegrehajt, sugo, kiegeszit } from './parancssor.js';
 import { konfigMentes, konfigVisszaallit } from '../../modell/mikrotik.js';
+import { mtRouterMentes, mtRouterVisszaallit } from '../../modell/mikrotik-router.js';
+import { bgpValtozott } from '../../mag/bgp.js';
 import { kezelhetoE } from '../../mag/hid.js';
 import { portValtozott } from '../../mag/halozat.js';
 import { Ora } from '../../mag/ido.js';
@@ -97,7 +99,7 @@ export class RouterOsMunkamenet {
 
   /** @private */
   kornyezet() {
-    return { sw: this.eszkoz, menu: menuUtbol(this.ut) || MENUFA, ora: this.ora };
+    return { sw: this.eszkoz, menu: menuUtbol(this.ut, this.eszkoz) || menufa(this.eszkoz), ora: this.ora };
   }
 
   /**
@@ -165,7 +167,7 @@ export class RouterOsMunkamenet {
     let kimenet;
     if (!this.safeMode) {
       this.safeMode = true;
-      this.mentes = konfigMentes(this.eszkoz);
+      this.mentes = this.eszkoz.tipus === 'router' ? mtRouterMentes(this.eszkoz) : konfigMentes(this.eszkoz);
       kimenet = ['[Safe Mode taken]'];
     } else {
       this.safeMode = false;
@@ -179,8 +181,9 @@ export class RouterOsMunkamenet {
   /** @private – a Safe Mode óta tett változtatások visszavonása */
   visszavon(mentes) {
     const sw = this.eszkoz;
-    const valtozott = konfigVisszaallit(sw, mentes);
+    const valtozott = sw.tipus === 'router' ? mtRouterVisszaallit(sw, mentes) : konfigVisszaallit(sw, mentes);
     for (const p of valtozott) portValtozott(sw, p);
+    if (sw.tipus === 'router') bgpValtozott(sw);
     if (sw.halozat) sw.halozat.esemeny({ tipus: 'allapot' });
   }
 

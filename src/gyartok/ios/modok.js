@@ -7,12 +7,15 @@
  *   konfig-if          Switch(config-if)#       (egy interfész beállítása)
  *   konfig-if-tartomany Switch(config-if-range)# (több interfész egyszerre)
  *   konfig-vlan        Switch(config-vlan)#     (egy VLAN beállítása)
+ *   konfig-if-l3       Switch(config-if)#       (L3 switch: routolt port – „no switchport” után; van IP-cím, nincs switchport)
+ *   konfig-if-svi      Switch(config-if)#       (L3 switch: SVI, interface vlan N)
  *   konfig-router      Router(config-router)#   (router rip – a RIP beállításai)
  *   konfig-rtr         Router(config-rtr)#      (ipv6 router rip NÉV – a RIPng-folyamat beállításai)
  *   konfig-ospf        Router(config-router)#   (router ospf N – ugyanaz a prompt, mint a RIP-nél, de más parancsok)
  *   konfig-ospf6       Router(config-rtr)#      (ipv6 router ospf N – az OSPFv3-folyamat beállításai)
  *   konfig-eigrp       Router(config-router)#   (router eigrp AS – az EIGRP-folyamat beállításai)
  *   konfig-eigrp6      Router(config-rtr)#      (ipv6 router eigrp AS – az EIGRP IPv6-folyamata)
+ *   konfig-bgp         Router(config-router)#   (router bgp AS – a BGP-folyamat beállításai)
  *
  * Mezők:
  *   prompt(hostname)  – a prompt szövege
@@ -42,6 +45,20 @@ export const MODOK = {
     sugoFejlec: 'Configure commands:',
   },
   'konfig-if': {
+    prompt: (h) => `${h}(config-if)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Interface configuration commands:',
+  },
+  'konfig-if-l3': {
+    prompt: (h) => `${h}(config-if)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Interface configuration commands:',
+  },
+  'konfig-if-svi': {
     prompt: (h) => `${h}(config-if)#`,
     konfig: true,
     visszaesik: 'konfig',
@@ -92,6 +109,13 @@ export const MODOK = {
   },
   'konfig-eigrp6': {
     prompt: (h) => `${h}(config-rtr)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Router configuration commands:',
+  },
+  'konfig-bgp': {
+    prompt: (h) => `${h}(config-router)#`,
     konfig: true,
     visszaesik: 'konfig',
     tortenet: 'konfig',

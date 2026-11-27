@@ -21,9 +21,10 @@
  */
 
 import { SZORAS } from './ethernet.js';
-import { vegpontFogad } from './vegpont.js';
 import { ipSzam, maszkSzoveg, halozatSzam } from './ip.js';
 import { hidKeres, sorVlanjai } from '../modell/mikrotik.js';
+import { routerFogad } from './router.js';
+import { l3Portok } from './l3.js';
 
 /** A MAC-bejegyzések élettartama (a RouterOS alapértéke: ageing-time=5m). */
 export const HID_MAC_ELETKOR = 300000;
@@ -209,9 +210,6 @@ function tovabbit(h, sw, hid, forras, vlan, keret) {
 // A switch saját IP-címei (virtuális végpontok)
 // ---------------------------------------------------------------------------
 
-/** @type {WeakMap<Object, Map<string, Object>>} */
-const vegpontTar = new WeakMap();
-
 /**
  * Az L3-interfész (bridge vagy VLAN-interfész) melyik bridge-hez és milyen címkével kapcsolódik.
  * @returns {{hid: Object, cimke: number|undefined}|null}
@@ -227,45 +225,15 @@ export function l3Kapcsolat(sw, ifNev) {
 }
 
 /**
- * A switch IP-címeihez tartozó végpontok (a konfigurációhoz igazítva: az új címekhez új végpont,
- * a törölt címek végpontja megszűnik).
- * @returns {Object[]} – PC-szerű objektumok: { ip, maszk, mac, arpTabla, portok: [virtuális port], ifNev }
+ * A switch saját IP-címei a bridge-en át (bridge- és VLAN-interfészek): { ip, ifNev, mac }.
+ * (A fizikai, routolt portok címei nem tartoznak ide: azok nincsenek a bridge-en.)
+ * @returns {{ip: string, ifNev: string, mac: string}[]}
  */
 export function sajatVegpontok(sw) {
-  let tar = vegpontTar.get(sw);
-  if (!tar) vegpontTar.set(sw, (tar = new Map()));
-  const kell = new Map();
-  for (const c of sw.ipCimek) {
-    if (c.letiltva) continue;
-    const k = l3Kapcsolat(sw, c.interfesz);
-    if (!k) continue;
-    kell.set(`${c.interfesz}|${c.cim}/${c.hossz}`, { c, k });
-  }
-  for (const kulcs of [...tar.keys()]) if (!kell.has(kulcs)) tar.delete(kulcs);
-  for (const [kulcs, { c, k }] of kell) {
-    if (tar.has(kulcs)) continue;
-    const ifNev = c.interfesz;
-    const ep = {
-      tipus: 'sajat',
-      hostname: sw.hostname,
-      ifNev,
-      mac: k.hid.mac,
-      ip: c.cim,
-      maszk: maszkSzoveg(c.hossz),
-      atjaro: '',
-      arpTabla: {},
-      ipv6: '',
-      ipv6Hossz: 64,
-      ipv6Atjaro: '',
-      ndTabla: {},
-      portok: [{ nev: ifNev, rovid: ifNev, fent: true, virtualis: true, kuld: (keret) => cpuKuld(sw, ifNev, keret) }],
-    };
-    tar.set(kulcs, ep);
-  }
-  return [...tar.values()];
+  return l3Portok(sw).filter((p) => p.virtualis && p.fent).map((p) => ({ ip: p.ip, ifNev: p.nev, mac: p.mac }));
 }
 
-/** A switch processzora (a bridge mint port) kapott egy keretet. */
+/** A switch processzora (a bridge mint port) kapott egy keretet: a routerrész dolgozza fel. */
 function cpuFogad(h, sw, hid, cimke, keret) {
   let ifNev = hid.nev;
   if (cimke !== undefined) {
@@ -273,14 +241,12 @@ function cpuFogad(h, sw, hid, cimke, keret) {
     if (!v) return; // ehhez a VLAN-hoz nincs VLAN-interfész: a processzor nem foglalkozik vele
     ifNev = v.nev;
   }
-  for (const ep of sajatVegpontok(sw)) {
-    if (ep.ifNev !== ifNev) continue;
-    vegpontFogad(h, ep, ep.portok[0], { ...keret, vlan: undefined });
-  }
+  const p = l3Portok(sw).find((x) => x.nev === ifNev);
+  if (p) routerFogad(h, sw, p, { ...keret, vlan: undefined });
 }
 
 /** A switch processzora küld egy keretet egy L3-interfészéről (a bridge-en át). */
-function cpuKuld(sw, ifNev, keret) {
+export function cpuKuld(sw, ifNev, keret) {
   const h = sw.halozat;
   if (!h) return;
   const k = l3Kapcsolat(sw, ifNev);

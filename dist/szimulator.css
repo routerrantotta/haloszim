@@ -73,6 +73,8 @@
 .hsz-port--lekapcsolva .hsz-port__aljzat { stroke: var(--hsz-yolk); stroke-width: 2; }
 /* router (saját rajz: henger, a tetején négy nyíllal) */
 .hsz-router__teto { fill: #3b3826; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-router--mt .hsz-router__teto { fill: #1f2a30; }
+.hsz-router--mt .hsz-eszkoz__haz { fill: #34434b; }
 .hsz-router__nyil { fill: none; stroke: var(--hsz-sarga); stroke-width: 2.4; stroke-linecap: round; }
 .hsz-router__nyilhegy { fill: var(--hsz-sarga); }
 .hsz-eszkoz--router:hover .hsz-router__teto, .hsz-eszkoz--router.hsz-eszkoz--kijelolt .hsz-router__teto { stroke: var(--hsz-yolk); stroke-width: 3; }
@@ -94,6 +96,7 @@
 .hsz-csomag--rip circle { fill: #2f9e44; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--ospf circle { fill: #1c7ed6; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--eigrp circle { fill: #9c36b5; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--bgp circle { fill: #e8590c; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--vtp circle { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 2.5; stroke-dasharray: 3 2; }
 .hsz-csomag__cimke rect { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 1.5; }
 .hsz-csomag__cimke text { fill: var(--hsz-fekete); font: 700 11px var(--hsz-betu); }
@@ -112,6 +115,7 @@
 .hsz-potty--rip { background: #2f9e44; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--ospf { background: #1c7ed6; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--eigrp { background: #9c36b5; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--bgp { background: #e8590c; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--icmp { background: var(--hsz-fekete); border: 2px solid var(--hsz-sarga); }
 .hsz-cimke-minta { font-size: .75rem; border: 1.5px solid var(--hsz-fekete); border-radius: .3rem; padding: 0 .25rem; background: var(--hsz-feher); }
 .hsz-x-minta { display: inline-grid; place-items: center; width: 1rem; height: 1rem; border-radius: 50%; background: #b3261e; color: #fff; font-size: .65rem; }

@@ -57,7 +57,7 @@ export function showInterfacesStatus(sw) {
     if (p.leallitva) allapot = 'disabled';
     else if (p.fent) allapot = 'connected';
     else allapot = 'notconnect';
-    const vlan = p.fent && uzemmod(sw, p) === 'trunk' ? 'trunk' : String(p.accessVlan);
+    const vlan = p.routed ? 'routed' : p.fent && uzemmod(sw, p) === 'trunk' ? 'trunk' : String(p.accessVlan);
     const giga = p.tipus === 'GigabitEthernet';
     const duplex = p.fent ? 'a-full' : 'auto';
     const sebesseg = p.fent ? (giga ? 'a-1000' : 'a-100') : 'auto';

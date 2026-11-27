@@ -15,10 +15,11 @@
  * forrásaik a docs/forrasok.md-ben.
  */
 
-import { MENUFA } from './menuk.js';
+import { gyoker } from './fa.js';
 import { vlanListaElemez, interfeszKeres, hidKeres } from '../../modell/mikrotik.js';
 import { ipSzam, ipSzoveg } from '../../mag/ip.js';
-import { tablaKiir, reszletesKiir, exportKiir, identityKiir, pingFolyamat } from './kimenetek.js';
+import { tablaKiir, reszletesKiir, exportKiir, identityKiir, routerPingFolyamat } from './kimenetek.js';
+import { l3Portok } from '../../mag/l3.js';
 
 // ---------------------------------------------------------------------------
 // Szavakra bontás
@@ -78,12 +79,12 @@ const PARANCS_SUGO = {
   enable: 'Elem(ek) engedélyezése',
   disable: 'Elem(ek) letiltása',
   export: 'A beállítások kiírása parancsként (ebből a menüből és az almenükből)',
-  ping: 'Ping egy IP-címre (a switch saját címéről)',
+  ping: 'Ping egy IP-címre (az eszköz saját címéről)',
 };
 
 /** Egy menüben elérhető parancsok. */
 export function parancsok(menu) {
-  if (menu === MENUFA) return ['export', 'ping'];
+  if (!menu.szulo) return ['export', 'ping'];
   const a = menu.adat;
   if (!a) return ['export'];
   if (!a.lista) return ['export', 'print', 'set'];
@@ -99,7 +100,12 @@ function elemesParancs(parancs, menu) {
 
 /** A parancs név=érték paraméterei. */
 function nevesParameterek(parancs, menu) {
-  if (parancs === 'ping') return [{ nev: 'count', tipus: 'szam', min: 1, max: 100, sugo: 'Hány pinget küldjön (alapból 4)' }];
+  if (parancs === 'ping') {
+    return [
+      { nev: 'count', tipus: 'szam', min: 1, max: 100, sugo: 'Hány pinget küldjön (alapból 4)' },
+      { nev: 'src-address', tipus: 'ipv4', sugo: 'A ping forráscíme (az eszköz egyik saját címe; alapból a kimenő interfészé)' },
+    ];
+  }
   if (parancs !== 'add' && parancs !== 'set') return [];
   return (menu.adat.tulajdonsagok || []).filter((t) => !t.csakOlvas);
 }
@@ -140,7 +146,7 @@ export function utvonal(tokenek, kezdoMenu) {
     let resz = t.szoveg;
     let eltolas = 0;
     if (resz.startsWith('/')) {
-      menu = MENUFA;
+      menu = gyoker(menu);
       resz = resz.slice(1);
       eltolas = 1;
     }
@@ -151,7 +157,7 @@ export function utvonal(tokenek, kezdoMenu) {
       eltolas += szo.length + 1;
       if (szo === '') continue;
       if (szo === '..') {
-        menu = menu.szulo || MENUFA;
+        menu = menu.szulo || menu;
         continue;
       }
       const r = szoIllesztes(menu, szo);
@@ -217,6 +223,26 @@ export function ertekElemez(t, nyers, sw) {
       const l = vlanListaElemez(v);
       if (!l) return { ok: false, hiba: `value of ${t.nev} out of range (1..4094)` };
       return { ok: true, ertek: v };
+    }
+    case 'ipv4': {
+      const n = ipSzam(v);
+      return n === null || !/^\d+\.\d+\.\d+\.\d+$/.test(v) ? { ok: false, hiba: `invalid value for argument ${t.nev}` } : { ok: true, ertek: ipSzoveg(n) };
+    }
+    case 'as': {
+      if (!/^\d+$/.test(v)) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+      const n = Number(v);
+      if (n < 1 || n > 4294967295) return { ok: false, hiba: `value of ${t.nev} out of range (1..4294967295)` };
+      return { ok: true, ertek: n };
+    }
+    case 'peldany':
+      return (sw.bgpPeldanyok || []).some((p) => p.nev === v) ? { ok: true, ertek: v } : nincs;
+    case 'atjaro': {
+      // a következő ugrás IP-címe, vagy egy interfész neve (nincs következő ugrás: a cél közvetlenül elérhető)
+      if (/^\d+\.\d+\.\d+\.\d+$/.test(v)) {
+        const n = ipSzam(v);
+        return n === null ? { ok: false, hiba: `invalid value for argument ${t.nev}` } : { ok: true, ertek: ipSzoveg(n) };
+      }
+      return interfeszKeres(sw, v) ? { ok: true, ertek: v } : nincs;
     }
     case 'cim': {
       const m = /^(\d+\.\d+\.\d+\.\d+)(?:\/(\d{1,2}))?$/.exec(v);
@@ -289,7 +315,7 @@ export function elemekKeres(nyers, menu, sw) {
   const ki = [];
   for (const resz of s.split(',')) {
     let e = null;
-    if (/^\d+$/.test(resz)) e = mind[Number(resz)];
+    if (/^\d+$/.test(resz)) e = mind.filter((x) => !(a.dinamikusSzamNelkul && x._dinamikus))[Number(resz)];
     else if (a.nevMezo) {
       const t = a.tulajdonsagok.find((x) => x.nev === a.nevMezo);
       e = mind.find((x) => olvas(t, x, sw) === idezetNelkul(resz));
@@ -367,13 +393,14 @@ function parancsFuttat(menu, parancs, tokenek, k) {
   switch (parancs) {
     case 'print':
       if (!menu.adat.lista) return { kimenet: identityKiir(sw) };
+      if (kulcsszavak.includes('detail') && menu.adat.reszletek) return { kimenet: reszletesKiir(menu.adat, sw, { detail: true }) };
       if (kulcsszavak.includes('detail') || menu.adat.reszletesKiiras) return { kimenet: reszletesKiir(menu.adat, sw) };
       return { kimenet: tablaKiir(menu.adat, sw) };
     case 'export':
       return { kimenet: exportKiir(sw, menu, k.ora) };
     case 'ping':
-      if (cim === null) return kerdez('address: ', (v) => pingInditas(sw, v, ertekek.count));
-      return pingInditas(sw, cim, ertekek.count);
+      if (cim === null) return kerdez('address: ', (v) => pingInditas(sw, v, ertekek.count, ertekek['src-address']));
+      return pingInditas(sw, cim, ertekek.count, ertekek['src-address']);
     case 'add':
       return hozzaad(menu, ertekek, k);
     case 'set':
@@ -397,10 +424,11 @@ function kerdez(prompt, folytat) {
   return { kimenet: [], kerdes: { prompt, folytat } };
 }
 
-function pingInditas(sw, cim, db) {
+function pingInditas(sw, cim, db, forras) {
   const n = ipSzam(cim);
   if (n === null) return { kimenet: ['invalid value for argument address'] };
-  return { kimenet: [pingFolyamat(sw, ipSzoveg(n), db || 4)] };
+  if (forras && !l3Portok(sw).some((p) => p.ip === forras)) return { kimenet: ['failure: src-address is not local'] };
+  return { kimenet: [routerPingFolyamat(sw, ipSzoveg(n), db || 4, forras)] };
 }
 
 /** add: a kötelező, de meg nem adott tulajdonságokat egyenként megkérdezi (mint a valódi eszköz). */
@@ -460,7 +488,7 @@ function sugoSorok(cim, elemek) {
 /** A menü tartalma a súgóhoz. */
 function menuSugoElemek(menu) {
   const ki = [];
-  if (menu.szulo) ki.push({ nev: '..', sugo: `vissza a(z) ${menu.szulo === MENUFA ? 'főmenübe' : `/${menu.szulo.ut.join('/')} menübe`}` });
+  if (menu.szulo) ki.push({ nev: '..', sugo: `vissza a(z) ${!menu.szulo.szulo ? 'főmenübe' : `/${menu.szulo.ut.join('/')} menübe`}` });
   for (const a of menu.almenuk) ki.push({ nev: a.nev, sugo: `[menü] ${a.sugo}` });
   for (const p of parancsok(menu)) ki.push({ nev: p, sugo: PARANCS_SUGO[p] });
   return ki.sort((x, y) => (x.nev === '..' ? -1 : y.nev === '..' ? 1 : x.nev.localeCompare(y.nev)));
@@ -472,6 +500,7 @@ function ertekLehetosegek(t, sw) {
     case 'bool': return [{ nev: 'yes', sugo: 'igen' }, { nev: 'no', sugo: 'nem' }];
     case 'enum': return t.ertekek.map((v) => ({ nev: v, sugo: (t.ertekSugo && t.ertekSugo[v]) || '' }));
     case 'hid': return sw.hidak.map((h) => ({ nev: h.nev, sugo: 'bridge' }));
+    case 'peldany': return (sw.bgpPeldanyok || []).map((p) => ({ nev: p.nev, sugo: `BGP-példány${p.as ? ` (AS ${p.as})` : ''}` }));
     case 'interfesz':
     case 'interfeszLista': {
       const ifek = [...sw.portok.map((p) => ({ nev: p.nev, f: 'ether' })), ...sw.hidak.map((h) => ({ nev: h.nev, f: 'bridge' })), ...sw.vlanIfek.map((v) => ({ nev: v.nev, f: 'vlan' }))];
@@ -486,7 +515,10 @@ function ertekForma(t) {
   switch (t.tipus) {
     case 'szam': return `szám: ${t.min}..${t.max}`;
     case 'vlanLista': return 'VLAN-azonosító(k), pl. 10 vagy 10,20 vagy 30-35';
+    case 'atjaro': return 'IP-cím vagy interfész neve';
     case 'cim': return 'IP-cím/előtaghossz, pl. 192.168.99.2/24';
+    case 'ipv4': return 'IP-cím, pl. 10.0.12.2';
+    case 'as': return 'AS-szám: 1..4294967295';
     case 'interfeszLista': return 'interfésznevek vesszővel elválasztva, pl. ether23,ether24';
     case 'nev': return 'név';
     case 'szoveg': return 'szöveg (szóközzel: idézőjelek között)';
@@ -517,7 +549,7 @@ export function sugo(sor, k) {
       resz = resz.slice(resz.lastIndexOf('/') + 1);
     }
     const elemek = menuSugoElemek(menu).filter((e) => e.nev.startsWith(resz));
-    return sugoSorok(menu === MENUFA ? 'Főmenü' : menu.sugo, elemek);
+    return sugoSorok(!menu.szulo ? 'Főmenü' : menu.sugo, elemek);
   }
 
   const defs = nevesParameterek(u.parancs, u.menu);

@@ -25,8 +25,8 @@ import { portValtozott } from '../../mag/halozat.js';
 // Közös tulajdonságok
 // ---------------------------------------------------------------------------
 
-const KOMMENT = { nev: 'comment', tipus: 'szoveg', mezo: 'komment', alap: '', sugo: 'Megjegyzés az elemhez (a listában ;;; után látszik)' };
-const LETILTVA = { nev: 'disabled', tipus: 'bool', mezo: 'letiltva', alap: false, sugo: 'Le van-e tiltva az elem (yes = nem működik)' };
+export const KOMMENT = { nev: 'comment', tipus: 'szoveg', mezo: 'komment', alap: '', sugo: 'Megjegyzés az elemhez (a listában ;;; után látszik)' };
+export const LETILTVA = { nev: 'disabled', tipus: 'bool', mezo: 'letiltva', alap: false, sugo: 'Le van-e tiltva az elem (yes = nem működik)' };
 
 const KERETTIPUS_SUGO = {
   'admit-all': 'címkés és címke nélküli keretet is fogad',
@@ -53,7 +53,7 @@ function ifTipus(i) {
 // ---------------------------------------------------------------------------
 
 /** /interface – minden interfész (csak listázni, tiltani, megjegyzést írni lehet) */
-const interfaceLista = {
+export const interfaceLista = {
   lista: true,
   nevMezo: 'name',
   szekcio: null,
@@ -346,7 +346,7 @@ function halozatSz(e) {
 }
 
 /** /ip address */
-const ipAddressLista = {
+export const ipAddressLista = {
   lista: true,
   nevMezo: null,
   szekcio: '/ip address',
@@ -384,7 +384,7 @@ const ipAddressLista = {
 };
 
 /** /system identity – egyetlen beállítás (nem lista) */
-const identityBeall = {
+export const identityBeall = {
   lista: false,
   szekcio: '/system identity',
   tulajdonsagok: [
@@ -435,16 +435,19 @@ export const MENUFA = {
   ],
 };
 
-// A szülő-hivatkozások és az útvonalak (a ? súgóhoz és a prompthoz).
-(function szulok(cs, szulo, ut) {
-  cs.szulo = szulo;
-  cs.ut = ut;
-  for (const a of cs.almenuk) szulok(a, cs, [...ut, a.nev]);
-})(MENUFA, null, []);
+/** A szülő-hivatkozások és az útvonalak beállítása egy menüfán (a ? súgóhoz és a prompthoz). */
+export function szulokBeallit(fa) {
+  (function szulok(cs, szulo, ut) {
+    cs.szulo = szulo;
+    cs.ut = ut;
+    for (const a of cs.almenuk) szulok(a, cs, [...ut, a.nev]);
+  })(fa, null, []);
+}
+szulokBeallit(MENUFA);
 
-/** Egy menü az útvonala szerint (pl. ['interface', 'bridge']). */
-export function menuUtbol(ut) {
-  let cs = MENUFA;
+/** Egy menü az útvonala szerint (pl. ['interface', 'bridge']) – alapból a switch menüfájában. */
+export function menuUtbol(ut, fa = MENUFA) {
+  let cs = fa;
   for (const n of ut) {
     cs = cs.almenuk.find((a) => a.nev === n);
     if (!cs) return null;
@@ -460,6 +463,7 @@ export const EXPORT_SORREND = [
   ['interface', 'bridge', 'port'],
   ['interface', 'bridge', 'vlan'],
   ['ip', 'address'],
+  ['ip', 'route'],
   ['system', 'identity'],
 ];
 

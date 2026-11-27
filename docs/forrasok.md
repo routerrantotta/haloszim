@@ -5,7 +5,8 @@ ezt a formát milyen nyilvános forrásokból állítottuk össze. Szöveget nem
 (oszlopok, sorrend, szóközök, hibaüzenetek), a súgószövegek és a magyarázatok saját megfogalmazások.
 
 Utánzott eszközök: **2960-24 jellegű switch, IOS 15.0 jellegű kimenetek**; **ISR 4331 jellegű router** (IOS XE 16);
-v0.10-től **CRS326-24G-2S+ jellegű MikroTik switch, RouterOS 7 jellegű kimenetek** (lásd a MikroTik-szakaszt lent).
+v0.10-től **CRS326-24G-2S+ jellegű MikroTik switch, RouterOS 7 jellegű kimenetek** (lásd a MikroTik-szakaszt lent);
+v0.12-től **RB5009UG+S+ jellegű MikroTik router** (BGP); v0.13-tól **3560-24 jellegű L3 switch** (SVI, routolt port).
 Homelab még nincs.
 Szabály: parancsonként legalább 2 forrás. Ahol ez még nincs meg, ott **„ellenőrizendő”** a jelölés –
 ezeket érdemes elsőként összevetni egy valódi eszközzel vagy újabb forrásokkal.
@@ -160,6 +161,48 @@ Utánzott eszköz ugyanaz (ISR 4331 jellegű router, IOS 15 / IOS XE jellegű EI
 | `show interfaces` (router, v0.11) | `IF is up, line protocol is up`, `Hardware is …`, `Internet address is …`, `MTU 1500 bytes, BW 1544 Kbit/sec, DLY 20000 usec,`, `reliability 255/255, txload 1/255, rxload 1/255`, `Encapsulation HDLC/ARPA`, sorok a számlálókkal | F41 (BW/DLY), E | a számlálók nullák – a kimenet végén `[Szimulátor]` megjegyzés jelzi |
 | EIGRP for IPv6 | `ipv6 router eigrp AS` (gyárilag `shutdown`), `eigrp router-id`, `no shutdown`, interfészen `ipv6 eigrp AS`; nincs network parancs | F42, F43 | rendben (IOS 15.2-től / CML-ben a folyamat már alapból fut – lásd az egyszerűsítéseket) |
 
+### BGP (v0.12)
+
+Utánzott eszköz ugyanaz (ISR 4331 jellegű router, IOS XE 16 jellegű BGP-kimenetek).
+
+| Forrás | Hol | Mit igazol |
+|--------|-----|------------|
+| F46 | [Cisco Community – Understanding „show ip bgp summary” output](https://community.cisco.com/t5/routing/understanding-quot-show-ip-bgp-summary-quot-output/m-p/2071683), [O'Reilly – Cisco BGP-4 Command Reference, show ip bgp summary](https://www.oreilly.com/library/view/cisco-bgp-4-command/158705017X/158705017X_ch14lev1sec114.html) | `BGP router identifier …, local AS number …`, `BGP table version is …, main routing table version …`, a memóriasorok (`network entries using`, `path entries using`, `path/bestpath attribute entries`, `AS-PATH entries`, `route-map cache`, `filter-list cache`, `BGP using … total bytes`), a szomszédtábla oszlopai (`Neighbor V AS MsgRcvd MsgSent TblVer InQ OutQ Up/Down State/PfxRcd`) |
+| F47 | [Cisco IOS IP Routing: BGP Command Reference – show ip bgp](https://www3-realm.cisco.com/en/US/docs/ios-xml/ios/iproute_bgp/command/bgp-s1.html) | a `show ip bgp` fejléce (`Status codes:` … `RPKI validation codes:`), oszlopai (`Network Next Hop Metric LocPrf Weight Path`), a `show ip bgp <hálózat>` bejegyzés (`Paths: (n available, best #k, table default)`, `Origin IGP, metric 0, localpref 100, valid, external, best`) |
+| F48 | Cisco Community: [NOTIFICATION 2/2](https://community.cisco.com/t5/ratings/ratingdetailpage/message-uid/1612404/rating-system/forum_topic_metoo), [BGP-3-NOTIFICATION 2/8](https://community.cisco.com/t5/routing/bgp-3-notification-received-from-neighbor-lt-neighbor-ip-gt-2-8/m-p/3764299/highlight/true); [RIPE 42 – Peer Establishment](https://ripe42.ripe.net/presentations/ripe42-eof-bgp/tsld102.html) | `%BGP-3-NOTIFICATION: sent to neighbor 10.1.0.1 passive 2/2 (peer in wrong AS) 2 bytes FC05` (az adat a kapott AS hexában), `received from neighbor … active 2/2 …`, `%BGP_SESSION-5-ADJCHANGE: … topology base removed from session  BGP Notification sent`, `debug`: `went from OpenSent to Idle` |
+| E | emlékezet | `%BGP-5-ADJCHANGE: neighbor X Up` / `Down Interface flap`, `Admin. shutdown`, `User reset`; `show ip bgp neighbors` sorai; `% Specify remote-as or peer-group commands first`; `BGP is already running; AS is …`; a `debug ip bgp updates` sorai (`rcvd UPDATE w/ attr`, `DENIED due to: AS-PATH contains our own AS;`) |
+
+| Mit | Forma a szimulátorban | Források | Állapot |
+|-----|------------------------|----------|---------|
+| `show ip bgp summary` | lásd F46; élő szomszédnál a kapott hálózatok száma jobbra igazítva, egyébként `Idle`, `Active`, `Idle (Admin)`; `never`, ha még soha nem volt fent | F46 | a memóriasorok számai számoltak (nem a valódi bájtszámok) |
+| `show ip bgp` | ` *>  192.168.1.0      0.0.0.0                  0         32768 i`; a további utak sorában a Network üres; osztályos maszknál a hálózat maszk nélkül, egyébként `/hossz`-szal; üres táblánál nincs kimenet | F47 | rendben |
+| `show ip bgp <hálózat>` | `BGP routing table entry for …, version …`, `Paths: (…)`, `Advertised to update-groups:`, `Refresh Epoch 1`, AS_PATH, `next hop from cím (router ID)`, `Origin IGP, …`, `rx pathid: 0, tx pathid: 0x0` | F47, E | ellenőrizendő (az utak sorrendje: itt a legjobb az első) |
+| `show ip bgp neighbors` | rövidített: állapot, időzítők, üzenetstatisztika, Prefixes Current, Connections established, Last reset, Local/Foreign host + `[Szimulátor]` megjegyzés | E | ellenőrizendő |
+| Naplóüzenetek | `%BGP-5-ADJCHANGE: neighbor 10.0.12.2 Up` / `Down <ok>`, `%BGP_SESSION-5-ADJCHANGE: neighbor … IPv4 Unicast topology base removed from session  <ok>`, `%BGP-3-NOTIFICATION: sent to / received from neighbor …` | F48, E | rendben |
+| `show ip route` BGP-sorai | `B     192.168.2.0/24 [20/0] via 10.0.12.2, 00:01:23` (kimenő interfész nélkül), a kódmagyarázatban `B - BGP` | E | rendben |
+| running-config | `router bgp 65001`, ` bgp router-id …`, ` bgp log-neighbor-changes`, ` network … [mask …]`, ` neighbor … remote-as …` (a RIP után) | E | ellenőrizendő (a sorrend) |
+
+### MikroTik router és BGP (v0.12)
+
+Utánzott eszköz: **RB5009UG+S+ jellegű router** (ether1–ether8, sfp-sfpplus1), RouterOS 7.24 jellegű kimenetek, üres
+(no-defaults) konfigurációból.
+
+| # | Forrás | Mire jó |
+|---|--------|---------|
+| F49 | [MikroTik 7.24 – BGP peering sessions](https://manual.mikrotik.com/docs/7.24/user-guides/routing-and-networking-protocols/unicast/bgp/peering-sessions) | `/routing/bgp/instance add name=… as=…`, `/routing/bgp/connection add name=… remote.address=… instance=… local.role=ebgp`; a `/routing/bgp/session print` alakja (`Flags: E - established`, `name=… instance=…`, `remote.address=… .as=… .id=… .capabilities=… .afi=… .messages=… .bytes=… .eor=""`, `local.…`, `output.procid=…`, `input.procid=… ebgp`, `hold-time=3m keepalive-time=1m uptime=4s70ms`, `last-started=…`, `prefix-count=…`) |
+| F50 | [MikroTik 7.24 CLI – /routing/bgp/connection](https://manual.mikrotik.com/docs/7.24/cli-reference/routing/bgp/connection), [/routing/bgp/instance](https://manual.mikrotik.com/docs/7.24/cli-reference/routing/bgp/instance) | kötelező: name, instance, local.role (értékei); `remote.as` elhagyható (az OPEN-ből tanulja); `as` felülírja a példányét; `output.network` = címlista neve; az instance-ban `as`, `router-id` |
+| F51 | [MikroTik – BGP (output.network)](https://help.mikrotik.com/docs/x/4QDYBg), [oneuptime – MikroTik BGP v7](https://oneuptime.com/blog/post/2026-03-20-mikrotik-bgp-ipv4/view) | a hálózat csak akkor megy ki, ha egyező útvonal van a routing táblában; `/ip firewall address-list add list=… address=…` + `output.network=…` |
+| F52 | [MikroTik 7.24 – routing decision](https://manual.mikrotik.com/docs/7.24/user-guides/routing-and-networking-protocols/routing-decision), [IP Routing](https://help.mikrotik.com/docs/spaces/ROS/pages/328084/IP+Routing) | `/ip route print`: `Flags: D - DYNAMIC; A - ACTIVE; c - CONNECT, …` (csoportonként `;`, azon belül `,`), `Columns: DST-ADDRESS, GATEWAY, ROUTING-TABLE, DISTANCE`, a sorok `DAc`, `As` jelzői; `/routing route print detail` mezői (`afi=`, `contribution=`, `immediate-gw=…%ether1`, `bgp.… .as-path="…" .origin=igp`) |
+| F53 | MikroTik fórum: [advertisements print](https://forum.mikrotik.com/t/routeros-7-8-how-to-see-how-many-routes-are-received-by-a-bgp-peer/166218), [inaktív BGP-utak a táblában](https://forum.mikrotik.com/t/advert-represenation-possible-bug/110959) | `/routing bgp advertisements print`: `0 peer=… dst=… afi=ip` / `nexthop=… origin=0 as-path=sequence …`; a nem aktív BGP-utak is látszanak (`Db`) |
+
+| Mit | Forma a szimulátorban | Források | Állapot |
+|-----|------------------------|----------|---------|
+| `/routing bgp session print` | F49 szerint; az élő kapcsolatnál `E`; a próbálkozó (még nem élő) kapcsolat is látszik, rövid sorokkal | F49 | a nem élő kapcsolat megjelenése és a bájtszámok ellenőrizendők |
+| `/routing bgp connection print` | `name="toR2" instance=bgp1` / `remote.address=… .as=…` / `local.role=ebgp` / `output.network=…` (csoportonként új sor) | F49, F50 | ellenőrizendő (a sortörések) |
+| `/ip firewall address-list` | `Columns: LIST, ADDRESS, CREATION-TIME`; a cím a hálózat címével tárolódik (192.168.30.0/16 → 192.168.0.0/16) | F51, E | a normalizálás ellenőrizendő |
+| `/ip route print` | F52; a dinamikus soroknak nincs sorszáma; tartalék BGP-út `D b` | F52, F53 | rendben |
+| export | `/routing bgp instance`, `/ip address`, `/ip firewall address-list`, `/routing bgp connection`, `/system identity` sorrendben | E | ellenőrizendő (a szekciók sorrendje) |
+
 ## MikroTik – RouterOS 7 jellegű parancssor (v0.10)
 
 Utánzott eszköz: **CRS326-24G-2S+ jellegű switch** (ether1–ether24, sfp-sfpplus1–2), RouterOS 7, gyári (defconf)
@@ -226,6 +269,60 @@ a gyári bejelentkezési „logó” (ASCII-rajz) szándékosan NINCS a szimulá
   való „átvétel” (hijack) nincs meg.
 - A bridge-port INACTIVE jelzője csak a link hiányát (vagy a hiányzó bridge-et) mutatja.
 - A VLAN-táblában a tagged/untagged listába bármely interfész beírható (a valódi eszköz ellenőrzi, hogy bridge-port-e).
+
+### Többrétegű (L3) switch (v0.13)
+
+Utánzott eszköz: **Catalyst 3560-24 jellegű L3 switch** (IOS 15.0 jellegű kimenetek, mint a 2960-nál) és a **CRS326**,
+routolva. Ennél a szakasznál a formákat az eddigi forrásokból és emlékezetből (E) állítottuk össze, külön új
+forrás még nincs felvéve – ezért **minden sor „ellenőrizendő”**, érdemes valódi 3560-nal / CRS-szel összevetni.
+
+| Parancs / üzenet | A szimulátor kimenete | Forrás | Állapot |
+|------------------|-----------------------|--------|---------|
+| `show ip route` `ip routing` nélkül | `Default gateway is not set` + üres sor + `Host  Gateway  Last Use  Total Uses  Interface` + `ICMP redirect cache is empty` | E | ellenőrizendő (a „Default gateway” az `ip default-gateway`-től függ) |
+| `show ip interface brief` | az SVI-k (Vlan1, Vlan10 …) a fizikai portok ELŐTT; SVI: `manual`, `up`/`up`, `down`/`down`, `administratively down`/`down` | E | ellenőrizendő (a sorrend) |
+| `show interfaces <port> switchport` | `Name: Fa0/1`, `Switchport: Enabled`, `Administrative Mode`, `Operational Mode`, `…Trunking Encapsulation`, `Negotiation of Trunking`, `Access Mode VLAN: 10 (neve)`, `Trunking Native Mode VLAN`, `Trunking VLANs Enabled: ALL`; routolt porton csak `Name` + `Switchport: Disabled` | E | ellenőrizendő (a rövidített kimenet: a valódiban több sor van) |
+| `show interfaces status` routolt porton | `Vlan` oszlopban `routed` | E | rendben (jól ismert), az oszlopszélesség ellenőrizendő |
+| `switchport mode trunk` encapsulation nélkül (3560) | `Command rejected: An interface whose trunk encapsulation is "Auto" can not be configured to "trunk" mode.` | E | ellenőrizendő (a pontos szöveg) |
+| Az SVI állapota (autostate) | up/up, ha a VLAN létezik, van benne működő (up) port, és az SVI nincs leállítva; egyébként down/down | E | rendben |
+| `shutdown` / `no shutdown` SVI-n | `%LINK-5-CHANGED: … administratively down` + `%LINEPROTO-5-UPDOWN: Line protocol on Interface VlanN, changed state to down`; visszakapcsoláskor `%LINK-3-UPDOWN …up` | E | ellenőrizendő |
+| `no switchport` (routolt port) | nincs kimenet; `show running-config`: ` no switchport` az interfész alatt | E | rendben |
+| `/ip route print` (RouterOS) | `Flags: X - DISABLED, D - DYNAMIC; A - ACTIVE; c - CONNECT, s - STATIC`, `Columns: DST-ADDRESS, GATEWAY, ROUTING-TABLE, DISTANCE`; statikus sor `As`, dinamikus `DAc`; a statikusak 0-tól számozva, a dinamikusak szám nélkül | F49–F53, E | a flag-sorrend és az oszlopok ellenőrizendő |
+| `/ip route add` (RouterOS) | `dst-address`, `gateway` (IP-cím vagy interfész), `comment`, `disabled`; hibás érték: `invalid value for argument …` | F49–F53, E | ellenőrizendő (a hibaüzenetek) |
+| `/export` (RouterOS) | új `/ip route` szakasz (`add disabled=yes dst-address=… gateway=…`), az `/ip address` után | E | ellenőrizendő (a szekciósorrend) |
+
+### Szándékos egyszerűsítések (v0.13-tól, L3 switch)
+
+- A Cisco L3 switch **nem** modellez minden 3560-as funkciót: nincs SDM-sablon (`sdm prefer`), nincs `ip routing` nélküli
+  `ip default-gateway` és `show ip route` default gateway sor, nincs HSRP, nincs ACL (az SVI-n sem), nincs `ip helper-address`.
+- A `show interfaces <port> switchport` rövidített: csak a tanításhoz fontos sorok vannak benne. A `show interfaces <port>`
+  (teljes) és a `show interfaces` még nincs meg.
+- Az SVI MAC-címe a switch MAC-címe (a valódiban a switch bázis-MAC-je is ugyanez, VLAN-onként azonos).
+- A routolt port a szimulátorban nem tanul MAC-t, és nem vesz részt a VLAN-ban; a STP-t nem modellezzük (v0.2 óta).
+- Az `ip routing` nélküli switch az SVI-ről érkező, nem a saját címére szóló csomagot eldobja (a valódi switch is, a forgalom
+  továbbítása hiányában); a saját SVI-címeit (ping) kiszolgálja.
+- A MikroTik switchen (CRS) a routolás alapból be van kapcsolva, és hardveres gyorsítás nélkül a routermag viszi az
+  útvonalat (a valóságban a CRS326 routolása nagyrészt a processzoron fut: ez a szimulátor és a valóság egyezik).
+- A MikroTik `/ip route` csak egy `main` routing táblát ismer (nincs `routing-table=`, `distance=`, `check-gateway=`, ECMP,
+  `scope`/`target-scope` módosítás).
+- A MikroTik-switchen az IP-címet a bridge-portként használt etherN-re is fel lehet venni (a RouterOS elfogadja), de a cím
+  nem működik, amíg a port a bridge tagja; a routolt portnál a portot előbb ki kell venni a bridge-ből.
+
+## Szándékos egyszerűsítések (v0.12-től, BGP)
+
+- Csak IPv4 unicast, egy BGP-folyamat routerenként. Nincs valódi TCP-kapcsolat: a BGP-üzenetek (OPEN, KEEPALIVE,
+  UPDATE, NOTIFICATION) egy-egy „bgp” protokollú IP-csomagként mennek (eBGP-n TTL 1, így a szomszédnak közvetlenül
+  kapcsoltnak kell lennie – multihop nincs).
+- A sikertelen kapcsolódást a router 5 másodpercenként (az első kettőt 1 másodperc után) újrapróbálja; a változásokat
+  1 másodpercen belül hirdeti (a valódi eszközön eBGP-n kb. 30 másodperces MRAI, 60 másodperces scanner van).
+- Közvetlen eBGP-szomszédnál az interfész leesésekor a kapcsolat azonnal bomlik (fast external fallover); a Hold-idő
+  180, a KEEPALIVE 60 másodperc, nem egyeztethető.
+- A legjobb út: (Cisco) a saját hálózat (weight 32768) → rövidebb AS_PATH → ORIGIN → MED (azonos szomszéd-AS-nél) →
+  eBGP az iBGP előtt → (Cisco) a régebbi eBGP-út → kisebb router ID → kisebb szomszédcím. Nincs LOCAL_PREF- és
+  weight-állítás, route-map, prefix-list, community, aggregálás, redistribute, maximum-paths (multipath).
+- Az IOS eBGP-n a szomszédnak is visszaküldi a tőle tanult legjobb utat (a szomszéd az AS_PATH miatt eldobja – ez
+  látszik a `debug ip bgp updates` kimenetében); a RouterOS-változat ezt nem küldi vissza.
+- A RouterOS-ben a hálózatok csak a kapcsolatok `output.network` címlistájából hirdethetők (nincs `/routing filter`,
+  template, `output.redistribute`). A MikroTik-router nem ír a konzolra naplóüzenetet (a valódi is csak a /log-ba).
 
 ## Szándékos egyszerűsítések (v0.11-től, EIGRP)
 

@@ -22,6 +22,7 @@ export function konfiguracioTorzs(sw) {
   s.push(`hostname ${sw.hostname}`, '!');
   s.push('boot-start-marker', 'boot-end-marker', '!', '!');
   s.push('no aaa new-model', 'system mtu routing 1500');
+  if (sw.l3 && sw.ipRouting) s.push('ip routing');
   // A VTP-beállítás a vlan.dat-ban van; a running-configban csak transparent módban látszik.
   if (sw.vtpMod === 'transparent') {
     if (sw.vtpTartomany) s.push(`vtp domain ${sw.vtpTartomany}`);
@@ -44,15 +45,35 @@ export function konfiguracioTorzs(sw) {
 
   for (const p of sw.portok) {
     s.push(`interface ${p.nev}`);
-    if (p.accessVlan !== 1) s.push(` switchport access vlan ${p.accessVlan}`);
-    if (p.mod === 'access') s.push(' switchport mode access');
-    else if (p.mod === 'trunk') s.push(' switchport mode trunk');
-    else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
+    if (p.routed) {
+      s.push(' no switchport');
+      s.push(p.ip ? ` ip address ${p.ip} ${p.maszk}` : ' no ip address');
+    } else {
+      if (p.accessVlan !== 1) s.push(` switchport access vlan ${p.accessVlan}`);
+      if (p.encapsulation === 'dot1q') s.push(' switchport trunk encapsulation dot1q');
+      if (p.mod === 'access') s.push(' switchport mode access');
+      else if (p.mod === 'trunk') s.push(' switchport mode trunk');
+      else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
+    }
     if (p.leallitva) s.push(' shutdown');
     s.push('!');
   }
-  s.push('interface Vlan1', ' no ip address', ' shutdown', '!');
-  s.push('ip http server', 'ip http secure-server', '!', '!', '!');
+  if (sw.l3) {
+    for (const v of sw.sviK) {
+      s.push(`interface ${v.nev}`);
+      s.push(v.ip ? ` ip address ${v.ip} ${v.maszk}` : ' no ip address');
+      if (v.leallitva) s.push(' shutdown');
+      s.push('!');
+    }
+  } else {
+    s.push('interface Vlan1', ' no ip address', ' shutdown', '!');
+  }
+  s.push('ip http server', 'ip http secure-server', '!');
+  if (sw.l3) {
+    for (const r of sw.statikus) s.push(`ip route ${r.halozat} ${r.maszk} ${r.kovetkezo || r.interfesz}`);
+    if (sw.statikus.length) s.push('!');
+  }
+  s.push('!', '!');
   s.push('line con 0', 'line vty 0 4', ' login', 'line vty 5 15', ' login', '!', 'end');
   return s;
 }
