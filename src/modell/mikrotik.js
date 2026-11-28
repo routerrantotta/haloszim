@@ -18,6 +18,7 @@
 
 import { macNevbol } from '../mag/ethernet.js';
 import { maszkSzoveg } from '../mag/ip.js';
+import { ujStp } from '../mag/stp.js';
 
 /** A modell neve (a rajzon és az export fejlécében). */
 export const MODELL = 'CRS326-24G-2S+';
@@ -131,6 +132,7 @@ export function ujCrs326(b = {}) {
     bgpPeldanyok: [],
     bgpKapcsolatok: [],
     debug: { rip: false, ripng: false },
+    stp: ujStp('mikrotik'),
   };
   if (b.gyari !== false) {
     // A gyári beállítás (defconf): minden port egy bridge-ben, a bridge-en a 192.168.88.1/24.

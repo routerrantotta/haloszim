@@ -2,6 +2,47 @@
 
 A legújabb van felül.
 
+## v0.14 – 2026-11-28 – Feszítőfa (STP): PVST+, Rapid PVST+, MST, védelmek – Cisco és MikroTik
+
+- **Új motor: feszítőfa-protokoll** (**src/mag/stp.js**): a switchek BPDU-kat cserélnek a szimulált órán, gyökérhidat
+  választanak, portszerepeket (gyökér / kijelölt / alternatív / tartalék) és állapotokat (blocking, listening, learning,
+  forwarding) számolnak, és a MAC-tábla is követi a topológiaváltozást (TC). Három család: **PVST+** (VLAN-onként),
+  **Rapid PVST+ / RSTP** (proposal–agreement kézfogással, másodperces átállás) és **MST / MSTP** (példányok, régió:
+  név + revízió + VLAN-leképezés digestje, HMAC-MD5). Az STP csak az `stp: true` feladatokban fut, a régi feladatok
+  (és mind a korábbi 240 teszt) változatlanok.
+- **Védelmek:** PortFast / edge port, **BPDU Guard** (err-disabled port, `errdisable recovery`), BPDU Filter,
+  **Root Guard**, **Loop Guard**. STP nélküli hurokban a szimulátor megszakítja a szórási vihart (nem fagy le).
+- **Új IOS-parancsok:** `spanning-tree mode pvst | rapid-pvst | mst`, `spanning-tree vlan … priority | root primary |
+  root secondary`, `spanning-tree portfast [default]`, `portfast bpduguard | bpdufilter default`, `spanning-tree mst
+  configuration` (új mód: `config-mst`: `name`, `revision`, `instance N vlan …`), `spanning-tree mst N priority | root`,
+  `spanning-tree guard root | loop | none`, `bpduguard`, `bpdufilter`, `cost`, `port-priority`, `link-type`,
+  `errdisable recovery cause | interval`, és a `show spanning-tree` család (`vlan N`, `summary`, `root`, `interface`,
+  `blockedports`, `inconsistentports`, `mst`, `mst configuration [digest]`), `show errdisable recovery`;
+  a `show interfaces status` az `err-disabled` portot is mutatja, a `show running-config` az STP-sorokat.
+- **Új RouterOS-parancsok:** a bridge `protocol-mode` (`none | stp | rstp | mstp`), `priority` (hexa), `region-name`,
+  `region-revision`; bridge-port `edge`, `point-to-point`, `path-cost`, `internal-path-cost`, `priority`, `bpdu-guard`;
+  `/interface bridge msti`; `monitor` parancs (`/interface bridge monitor bridge once`, `… port monitor X once`);
+  új `hex` paramétertípus (`0x1000` vagy tízes szám, tartomány- és lépéshiba).
+- **Öt új feladat** (két új feladattípus):
+  - **STP – Cisco IOS** (három switch, háromszög): **PVST+ és a gyökérhíd beállítása** (`stp-1`: gyökér- és másodlagos
+    gyökérhíd VLAN-onként, terhelésmegosztás); **Rapid PVST+ és MST** (`stp-2`: átállási idő, majd régió és két példány);
+    **PortFast, BPDU Guard és a többi védelem** (`stp-3`: patch-kábel a faliportok között, Root Guard próba, Loop Guard,
+    BPDU Filter).
+  - **MikroTik – STP:** **RSTP a MikroTik RouterOS 7-en** (`mt-stp-1`: gyökérhíd, path-cost, edge és bpdu-guard, kiesés-próba);
+    **MSTP és együttműködés Cisco-val, közös MST-régióval** (`mt-stp-2`: egy Cisco és két MikroTik switch, két példány,
+    példányonként másik gyökér és másik blokkolt kábel).
+- **Új céltípusok az ellenőrzőben:** `stp-mod`, `stp-gyoker`, `stp-szerep`, `stp-edge`, `stp-guard`, `stp-regio`,
+  `stp-hibaport`, `stp-prioritas`, `stp-koltseg` (src/feladat/ellenorzo-stp.js). A betöltő (`kiindulo`) új mezői: `mac`
+  (rögzített MAC-cím, hogy kiszámítható legyen, ki a gyökér), `stp` (mód, prioritások, PortFast, régió…), és MikroTik
+  switchre `hid`, `hidPortok`, `hidVlanok`.
+- **Nézet:** a blokkoló port LED-je borostyánszínű (halványabb, ha csak egy példányban blokkol), a súgóbuborék az STP-állapotot
+  is mondja; a BPDU-k saját színű csomagok (jelmagyarázattal); a switch önmagához kötött kábele (patch-kábel) kis hurokként
+  rajzolódik, a hosszú switch–switch kábelek magasabb ívben mennek.
+- Új tesztek: **tesztek/stp.test.js** (11 teszt: gyökérválasztás, átállási idő PVST+ és Rapid PVST+ között, PortFast nélküli port
+  várakozása, MST-régió és digest, BPDU Guard és `errdisable recovery`, Root Guard, MikroTik RSTP, Cisco–MikroTik MSTP, hurokvédelem);
+  a bemutató- és feladatteszt kibővítve az új feladatokra. Összesen **266 teszt**, mind zöld.
+- Szándékos egyszerűsítések és „ellenőrizendő” kimenetek: docs/forrasok.md, „Feszítőfa (STP, RSTP, MSTP) – v0.14”.
+
 ## v0.13 – 2026-11-27 – Többrétegű (L3) switch: SVI-k, routolt portok, statikus útvonalak (Cisco és MikroTik)
 
 - **Új eszköz: többrétegű switch** – Cisco Catalyst 3560-24 jellegű (`modell: '3560'` a feladat eszközénél) és a

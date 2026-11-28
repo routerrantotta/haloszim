@@ -15,15 +15,17 @@ const MEG_NINCS = '(a szimulátorban még nincs meg)';
 
 /** Mód → a még hiányzó parancsok nevei (több szóból is állhat, pl. „switchport trunk”). */
 const LISTA = {
-  felhasznalo: ['connect', 'disconnect', 'ping', 'ssh', 'telnet', 'terminal', 'traceroute', 'show interfaces', 'show vtp counters'],
+  felhasznalo: ['connect', 'disconnect', 'ping', 'ssh', 'telnet', 'terminal', 'traceroute', 'show interfaces', 'show vtp counters', 'show spanning-tree detail'],
   priv: ['clear', 'clock', 'connect', 'copy', 'debug', 'delete', 'dir', 'disconnect', 'erase', 'more',
     'ping', 'reload', 'setup', 'ssh', 'telnet', 'terminal', 'traceroute', 'undebug', 'write', 'show interfaces', 'show vtp counters'],
   konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'default', 'enable', 'ip',
-    'line', 'logging', 'mac', 'ntp', 'service', 'snmp-server', 'spanning-tree', 'username',
-    'vtp pruning', 'vtp interface', 'vtp file'],
-  'konfig-if': ['cdp', 'channel-group', 'description', 'duplex', 'ip', 'spanning-tree', 'speed',
+    'line', 'logging', 'mac', 'ntp', 'service', 'snmp-server', 'username',
+    'spanning-tree uplinkfast', 'spanning-tree backbonefast', 'spanning-tree etherchannel', 'spanning-tree transmit',
+    'spanning-tree loopguard', 'spanning-tree mst forward-time', 'spanning-tree mst hello-time', 'spanning-tree mst max-age',
+    'spanning-tree mst max-hops', 'vtp pruning', 'vtp interface', 'vtp file'],
+  'konfig-if': ['cdp', 'channel-group', 'description', 'duplex', 'ip', 'spanning-tree etherchannel', 'speed',
     'switchport trunk', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
-  'konfig-if-tartomany': ['cdp', 'channel-group', 'description', 'duplex', 'spanning-tree', 'speed',
+  'konfig-if-tartomany': ['cdp', 'channel-group', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
     'switchport trunk', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
 };
 

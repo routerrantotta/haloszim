@@ -78,6 +78,7 @@ const PARANCS_SUGO = {
   print: 'Az elemek listázása (print detail: minden beállítással)',
   enable: 'Elem(ek) engedélyezése',
   disable: 'Elem(ek) letiltása',
+  monitor: 'Az elem működés közbeni állapota (STP: gyökérhíd, port szerepe)',
   export: 'A beállítások kiírása parancsként (ebből a menüből és az almenükből)',
   ping: 'Ping egy IP-címre (az eszköz saját címéről)',
 };
@@ -89,13 +90,14 @@ export function parancsok(menu) {
   if (!a) return ['export'];
   if (!a.lista) return ['export', 'print', 'set'];
   if (a.csakOlvas) return ['print'];
-  if (a.nincsAdd) return ['disable', 'enable', 'export', 'print', 'set'];
-  return ['add', 'disable', 'enable', 'export', 'print', 'remove', 'set'];
+  const ki = a.nincsAdd ? ['disable', 'enable', 'export', 'print', 'set'] : ['add', 'disable', 'enable', 'export', 'print', 'remove', 'set'];
+  if (a.monitor) ki.splice(ki.indexOf('print') + 1, 0, 'monitor');
+  return ki;
 }
 
 /** A parancs elfogad-e elem-megnevezést (numbers) első paraméterként. */
 function elemesParancs(parancs, menu) {
-  return menu.adat && menu.adat.lista && ['set', 'remove', 'enable', 'disable'].includes(parancs);
+  return menu.adat && menu.adat.lista && ['set', 'remove', 'enable', 'disable', 'monitor'].includes(parancs);
 }
 
 /** A parancs név=érték paraméterei. */
@@ -113,6 +115,7 @@ function nevesParameterek(parancs, menu) {
 /** Pozícionális (név nélküli) szavak, amelyeket a parancs elfogad. */
 function pozicios(parancs) {
   if (parancs === 'print') return ['detail'];
+  if (parancs === 'monitor') return ['once'];
   return [];
 }
 
@@ -203,6 +206,14 @@ export function ertekElemez(t, nyers, sw) {
     }
     case 'enum':
       return t.ertekek.includes(v) ? { ok: true, ertek: v } : nincs;
+    case 'hex': {
+      // 0x8000 alakú hexa vagy sima tízes szám
+      if (!/^(0x[0-9a-fA-F]+|\d+)$/.test(v)) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+      const n = v.toLowerCase().startsWith('0x') ? parseInt(v.slice(2), 16) : Number(v);
+      if (n < t.min || n > t.max) return { ok: false, hiba: `value of ${t.nev} out of range (0x${t.min.toString(16)}..0x${t.max.toString(16)})` };
+      if (t.lepes && n % t.lepes !== 0) return { ok: false, hiba: `invalid value for argument ${t.nev}: must be a multiple of 0x${t.lepes.toString(16)}` };
+      return { ok: true, ertek: n };
+    }
     case 'hid':
       return hidKeres(sw, v) ? { ok: true, ertek: v } : nincs;
     case 'interfesz': {
@@ -398,6 +409,15 @@ function parancsFuttat(menu, parancs, tokenek, k) {
       return { kimenet: tablaKiir(menu.adat, sw) };
     case 'export':
       return { kimenet: exportKiir(sw, menu, k.ora) };
+    case 'monitor': {
+      const run = (nev) => {
+        const ker = elemekKeres(nev, menu, sw);
+        if (!ker.ok) return { kimenet: [ker.hiba] };
+        return { kimenet: ker.elemek.flatMap((e, i) => [...(i ? [''] : []), ...menu.adat.monitor(sw, e.elem || e)]) };
+      };
+      if (numbers === null) return kerdez('numbers: ', (v) => (v.trim() === '' ? { kimenet: [] } : run(v)));
+      return run(numbers);
+    }
     case 'ping':
       if (cim === null) return kerdez('address: ', (v) => pingInditas(sw, v, ertekek.count, ertekek['src-address']));
       return pingInditas(sw, cim, ertekek.count, ertekek['src-address']);
@@ -514,6 +534,7 @@ function ertekLehetosegek(t, sw) {
 function ertekForma(t) {
   switch (t.tipus) {
     case 'szam': return `szám: ${t.min}..${t.max}`;
+    case 'hex': return `hexa vagy tízes szám: 0x${t.min.toString(16)}..0x${t.max.toString(16)}, ${t.lepes ? `0x${t.lepes.toString(16)} többszöröse` : ''}`;
     case 'vlanLista': return 'VLAN-azonosító(k), pl. 10 vagy 10,20 vagy 30-35';
     case 'atjaro': return 'IP-cím vagy interfész neve';
     case 'cim': return 'IP-cím/előtaghossz, pl. 192.168.99.2/24';

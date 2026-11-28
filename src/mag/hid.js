@@ -25,6 +25,7 @@ import { ipSzam, maszkSzoveg, halozatSzam } from './ip.js';
 import { hidKeres, sorVlanjai } from '../modell/mikrotik.js';
 import { routerFogad } from './router.js';
 import { l3Portok } from './l3.js';
+import { stpFogad, stpAllapot, stpHurok } from './stp.js';
 
 /** A MAC-bejegyzések élettartama (a RouterOS alapértéke: ageing-time=5m). */
 export const HID_MAC_ELETKOR = 300000;
@@ -167,12 +168,19 @@ function macTanul(sw, hid, vlan, mac, port, ido) {
  */
 export function hidFogad(h, sw, port, keret) {
   if (keret.tipus === 'vtp') return; // a MikroTik nem ismeri a VTP-t: eldobja
+  if (keret.tipus === 'stp') return stpFogad(h, sw, port, keret);
+  if (stpHurok(sw, keret)) return h.eldob(sw, port, keret, `Hurok: ugyanaz a keret már többször áthaladt a(z) ${sw.hostname} switchen (szórási vihar) – a szimulátor megszakította.`);
   const hp = hidPortja(sw, port.nev);
   if (!hp) return h.eldob(sw, port, keret, `${port.nev} nincs egyetlen bridge-ben sem, ezért ${sw.hostname} nem továbbítja a keretet.`);
   const hid = hidKeres(sw, hp.hid);
   if (!hid || hid.letiltva) return h.eldob(sw, port, keret, `A(z) ${hp.hid} bridge le van tiltva.`);
   const be = hidBe(sw, hid, port.nev, keret.vlan);
   if (!be.ok) return h.eldob(sw, port, keret, be.miert);
+  const stpAll = stpAllapot(sw, port, be.vlan);
+  if (stpAll !== 'fwd') {
+    if (stpAll === 'lrn' && keret.forrasMac !== SZORAS) macTanul(sw, hid, be.vlan, keret.forrasMac, port.nev, h.ora.ido);
+    return h.eldob(sw, port, keret, `A(z) ${port.nev} port STP-állapota most ${stpAll === 'lrn' ? 'learning (csak a MAC-címeket tanulja)' : 'blokkolt'}, ezért nem továbbít adatkeretet.`);
+  }
   tovabbit(h, sw, hid, port.nev, be.vlan, keret);
 }
 
@@ -201,7 +209,7 @@ function tovabbit(h, sw, hid, forras, vlan, keret) {
       continue;
     }
     const p = sw.portok.find((x) => x.nev === cel);
-    if (!p || !p.fent) continue;
+    if (!p || !p.fent || stpAllapot(sw, p, vlan) !== 'fwd') continue;
     h.kuld(sw, p, { ...keret, vlan: ki.cimke });
   }
 }

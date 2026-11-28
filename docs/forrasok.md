@@ -297,7 +297,7 @@ forrás még nincs felvéve – ezért **minden sor „ellenőrizendő”**, ér
 - A `show interfaces <port> switchport` rövidített: csak a tanításhoz fontos sorok vannak benne. A `show interfaces <port>`
   (teljes) és a `show interfaces` még nincs meg.
 - Az SVI MAC-címe a switch MAC-címe (a valódiban a switch bázis-MAC-je is ugyanez, VLAN-onként azonos).
-- A routolt port a szimulátorban nem tanul MAC-t, és nem vesz részt a VLAN-ban; a STP-t nem modellezzük (v0.2 óta).
+- A routolt port a szimulátorban nem tanul MAC-t, és nem vesz részt a VLAN-ban; az STP-t az STP-s feladatokban (v0.14-től) modellezzük, az L3 portokat ezek nem érintik.
 - Az `ip routing` nélküli switch az SVI-ről érkező, nem a saját címére szóló csomagot eldobja (a valódi switch is, a forgalom
   továbbítása hiányában); a saját SVI-címeit (ping) kiszolgálja.
 - A MikroTik switchen (CRS) a routolás alapból be van kapcsolva, és hardveres gyorsítás nélkül a routermag viszi az
@@ -306,6 +306,59 @@ forrás még nincs felvéve – ezért **minden sor „ellenőrizendő”**, ér
   `scope`/`target-scope` módosítás).
 - A MikroTik-switchen az IP-címet a bridge-portként használt etherN-re is fel lehet venni (a RouterOS elfogadja), de a cím
   nem működik, amíg a port a bridge tagja; a routolt portnál a portot előbb ki kell venni a bridge-ből.
+
+### Feszítőfa (STP, RSTP, MSTP) – v0.14
+
+Utánzott működés: **PVST+** (802.1D, VLAN-onként), **Rapid PVST+** / **RSTP** (802.1w), **MST** / **MSTP** (802.1s); Cisco IOS 15.0
+jellegű kimenetek és RouterOS 7 jellegű bridge-beállítások. Ennél a szakasznál a formákat a szabványból (802.1D/w/s),
+a Cisco- és MikroTik-tananyagok általános ismeretéből és emlékezetből (E) állítottuk össze, a vendor-dokumentációból
+szöveget **nem** másoltunk (csak a parancsok és kimenetek alakját követjük). Új forrás még nincs felvéve a
+forrástáblába – ezért **minden sor „ellenőrizendő”**, érdemes valódi switchekkel összevetni, majd a forrásokat felvenni.
+
+| Parancs / üzenet | A szimulátor kimenete | Forrás | Állapot |
+|------------------|-----------------------|--------|---------|
+| `show spanning-tree [vlan N]` | `VLANnnnn` + `Spanning tree enabled protocol ieee \| rstp \| mstp`, `Root ID` (Priority, Address, `This bridge is the root` vagy Cost / Port, Hello / Max Age / Forward Delay), `Bridge ID`, `Aging Time`, majd `Interface Role Sts Cost Prio.Nbr Type` (Root / Desg / Altn / Back, FWD / LRN / LIS / BLK, `P2p`, `P2p Edge`, `Shr`) | E | ellenőrizendő (a szóközök, a „sys-id-ext” szöveg) |
+| `show spanning-tree summary` | `Switch is in … mode`, `Root bridge for: …`, az állapot-számlálók (EtherChannel misconfig guard, Extended system ID, Portfast Default, PortFast BPDU Guard Default, Portfast BPDU Filter Default, Loopguard Default, UplinkFast / BackboneFast), példányonkénti összesítő tábla | E | ellenőrizendő (a sorok sorrendje) |
+| `show spanning-tree root` | `Vlan  Root ID  Root Cost  Hello Time  Max Age  Fwd Dly  Root Port` | E | ellenőrizendő |
+| `show spanning-tree interface X` / `blockedports` / `inconsistentports` | a port szerepe/állapota példányonként; a blokkolt portok VLAN-onként; `Root Inconsistent` / `Loop Inconsistent` lista | E | ellenőrizendő |
+| `show spanning-tree mst [N]` / `mst configuration [digest]` | `##### MST0 vlans mapped: …`, Bridge/Root, `Interface Role Sts Cost Prio.Nbr Type`; konfiguráció: `Name`, `Revision`, `Instances configured`, a példány–VLAN tábla; az alapértelmezett régió digestje `AC36177F50283CD4B83821D8AB26DE62` | E | a digest számítása (HMAC-MD5, a 8192 bájtos VLAN–példány táblán) jól ismert; a kimenet alakja ellenőrizendő |
+| `show errdisable recovery` | `ErrDisable Reason  Timer Status` tábla (bpduguard), `Timer interval: N seconds` | E | ellenőrizendő |
+| Naplóüzenetek | `%SPANTREE-2-BLOCK_BPDUGUARD`, `%PM-4-ERR_DISABLE`, `%PM-4-ERR_RECOVER`, `%SPANTREE-2-ROOTGUARD_BLOCK` / `_UNBLOCK`, `%SPANTREE-2-LOOPGUARD_BLOCK` / `_UNBLOCK` | E | ellenőrizendő (a pontos szöveg) |
+| `show interfaces status` | `err-disabled` állapot (BPDU Guard miatt letiltott portnál) | E | rendben (jól ismert) |
+| `/interface bridge print` (RouterOS) | `protocol-mode` (`none`, `stp`, `rstp`, `mstp`), `priority` (hexa, pl. `0x8000`), `region-name`, `region-revision` | E | ellenőrizendő |
+| `/interface bridge monitor bridge once` | `state`, `current-mac-address`, `root-bridge`, `root-bridge-id` (`0x8000.AA:BB:…`), `root-path-cost`, `root-port`, `port-count`, `designated-port-count`, `fast-forward` | E | ellenőrizendő (a mezők köre és sorrendje) |
+| `/interface bridge port monitor X once` | `status`, `port-number`, `role` (`root-port`, `designated-port`, `alternate-port`, `backup-port`, `disabled-port`), `edge-port`, `edge-port-discovery`, `point-to-point-port`, `external-fdb`, `sending-rstp`, `learning`, `forwarding` | E | ellenőrizendő |
+| `/interface bridge port set … edge=yes bpdu-guard=yes path-cost=…` | `edge` (`yes` / `no` / `auto`), `bpdu-guard`, `path-cost`, `internal-path-cost`, `point-to-point`, `priority` (hexa, 16-os lépés) | E | ellenőrizendő |
+| `/interface bridge msti add\|print` | `bridge`, `identifier` (1–31), `vlan-mapping`, `priority` (hexa, 4096-os lépés), `comment` | E | ellenőrizendő |
+
+### Szándékos egyszerűsítések (v0.14-től, feszítőfa)
+
+- A feszítőfa csak azokban a feladatokban fut, amelyek kérik (`stp: true`); a régebbi feladatokban a portok továbbra is
+  blokkolás nélkül működnek. A feladat betöltésekor a szimulált óra 60 másodpercet előreugrik, így a tanuló már az
+  összeállt (konvergált) hálózatot látja.
+- A szimulált óra 1 másodperces rácson halad: a hello (2 s), a forward delay (15 s) és a max age (20 s) értéke a szokásos,
+  de nincs „message age” növekedés a BPDU-ban, és az időzítők egész másodpercre kerekítettek.
+- Topológiaváltozáskor (TC) a switch a **teljes** MAC-táblát törli (a valódi eszköz csak az érintett portokét, rapid módban
+  a TC-t kapó port kivételével).
+- Rapid módban a proposal / agreement kézfogás működik (az élport azonnal továbbít), a nem élport pedig a szinkronizálás
+  alatt blokkol: PortFast nélküli hozzáférési porton az átállás után kb. fél percig nem megy a forgalom (a kézfogásra a PC nem válaszol).
+- A **PVST+ és az MST/RSTP** csak az 1. VLAN-on működik együtt (a valódi PVST+ szimulációs szabályokat egyszerűsítettük);
+  az STP-keretek áthaladása (BPDU-átengedés) nincs szimulálva.
+- Az **MST**-ben egy példányban egyetlen gyökérvektor van (nincs külön CIST- és IST-gyökér); a régióhatáron a példányok
+  a közös fa (CIST) szerepét tükrözik; `show spanning-tree mst` a határportot `Bound(RSTP)` jelzéssel írja.
+- A **költségek**: a Cisco az MST-ben a „hosszú” módszert használja (Gigabit: 20000, Fast: 200000; a PVST+/Rapid PVST+ rövid módszert:
+  4 és 19), a MikroTik gyári költsége portonként 10. Vegyes hálózatban ezt a feladat magyarázata kiemeli; a szimulátor a
+  RouterOS 7 sebességfüggő költségeit (`path-cost=auto`) nem ismeri.
+- A MikroTik switchen **egy** bridge futtat STP-t (több bridge esetén az első számít). A `monitor` kimenete a bridge alap (CIST)
+  fáját mutatja; a példányonkénti (MSTI) portállapotot a RouterOS `monitor`-ja nem külön mezőkben adja meg ellenőrizendő módon.
+- Nincs UDLD, UplinkFast, BackboneFast, `spanning-tree etherchannel guard misconfig`, BPDU Filter globális módja (`bpdufilter default`
+  csak az élportokra), `show spanning-tree detail`, `debug spanning-tree`, EtherChannel.
+- A **Loop Guard** beállítása és a védelem logikája (a BPDU kimaradásakor loop-inconsistent) megvan, de egyirányú kábelhibát
+  a szimulátor nem tud előidézni (a link mindig kétirányú), ezért a feladatokban csak a beállítást ellenőrizzük.
+- A **BPDU Filter** a porton a BPDU-küldést és -fogadást is leállítja (az `enable` forma); a globális `portfast bpdufilter default`
+  csak a PortFast portokra hat.
+- A **szórási vihar** elleni védelem: ha ugyanaz a keret háromnál többször halad át egy switchen, a szimulátor eldobja,
+  és „Hurok” üzenetet ír (STP nélküli hurokban a szimulátor így nem fagy le).
 
 ## Szándékos egyszerűsítések (v0.12-től, BGP)
 
@@ -384,7 +437,7 @@ forrás még nincs felvéve – ezért **minden sor „ellenőrizendő”**, ér
 
 ## Szándékos egyszerűsítések (v0.2-től)
 
-- Feszítőfa (STP) még nincs: a port a link feljötte után azonnal továbbít (a valódi eszközön portfast nélkül kb. 30 s).
+- Feszítőfa (STP) a v0.2-ben még nincs; a v0.14-től az `stp: true` feladatokban van (lásd fent). Az STP nélküli feladatokban a port a link feljötte után azonnal továbbít (a valódi eszközön portfast nélkül kb. 30 s).
 - DTP egyszerűsítve: dynamic auto + trunk/desirable → trunk; auto + auto → access. A trunkon minden VLAN átmegy
   (1–4094), a natív VLAN mindig 1 (a `switchport trunk …` parancsok még nincsenek meg).
 - VTP-terjesztés nincs (gyári állapotban, üres tartománynévvel a valódi eszközök sem terjesztenek).

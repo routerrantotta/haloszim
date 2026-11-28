@@ -4,7 +4,7 @@ Böngészőben futó, feladat-alapú hálózati szimulátor a [routerrantotta.hu
 
 **Kipróbálás:** https://routerrantotta.github.io/haloszim/ (fejlesztői kipróbáló oldal)
 
-Jelenleg (v0.12) nyolc feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
+Jelenleg (v0.14) tizenöt feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
 (2 switch, 4 PC – Cisco vagy MikroTik eszközökkel, a „Gyártó” választóval), **VTP: server, transparent, client**
 (3 switch, 4 PC), **Menedzsment-VLAN és Safe Mode (MikroTik)** (a switch hálózaton át, SSH-val kezelve – ki is
 lehet zárni magad), és a **Dinamikus routing** csoportban
@@ -13,7 +13,7 @@ lehet zárni magad), és a **Dinamikus routing** csoportban
 **EIGRP (IPv4 és IPv6)** (3 router soros vonalakkal – egy gyors és egy lassú úttal –, successor és feasible successor,
 DUAL, auto-summary és hibatűrés), és **BGP alapok (eBGP, három AS)** (3 router, 3 AS – Cisco vagy MikroTik
 routerekkel –, AS_PATH, legjobb út, beépített hiba és hibatűrés), valamint a többrétegű (L3) switchekkel: **VLAN-ok közötti routing SVI-vel**
-(3 VLAN, egy L3 switch – Cisco vagy MikroTik) és **routolt port két L3 switch között, statikus útvonalakkal** (Statikus routing). Minden feladat három módban
+(3 VLAN, egy L3 switch – Cisco vagy MikroTik) és **routolt port két L3 switch között, statikus útvonalakkal** (Statikus routing), valamint a feszítőfával (STP): **STP – Cisco IOS** (PVST+ és a gyökérhíd; Rapid PVST+ és MST; PortFast, BPDU Guard és a többi védelem – három switch, háromszögben) és **MikroTik – STP** (RSTP a RouterOS 7-en; MSTP és együttműködés Cisco-val közös MST-régióban). Minden feladat három módban
 játszható: **Oktató** (parancsokkal és lépésről lépésre vezető buborékokkal), **Gyakorló** (csak a cél, tippekkel), **Vizsga** (önellenőrzés, időméréssel,
 Beadás gombbal); gyakorló és vizsga módban minden indításkor más adatokkal, megosztható változatlinkkel.
 Minden feladat végén magyarázat van. A Cisco switchek (2960 jellegű) és a routerek (ISR 4331 jellegű)
@@ -64,7 +64,7 @@ src/gyartok/routeros/  a RouterOS-szerű parancssor: menük (adatként), értelm
                   (Safe Mode, hálózati kezelés); src/gyartok/index.js választ gyártó szerint
 src/feladat/      feladat betöltése, eredményalapú ellenőrzés, véletlen adatok, bemutató (vezetett.js)
 src/nezet/        terminál, SVG-topológia animációval, PC-ablak, feladatpanel, bemutató-buborék
-feladatok/        egy feladat = egy fájl (vlan-1.js, vtp-1.js, mgmt-1.js, rip-1.js, ospf-1.js, ospf-2.js, eigrp-1.js, bgp-1.js, svi-1.js, routed-1.js);
+feladatok/        egy feladat = egy fájl (vlan-1.js, vtp-1.js, mgmt-1.js, rip-1.js, ospf-1.js, ospf-2.js, eigrp-1.js, bgp-1.js, svi-1.js, routed-1.js, stp-1.js, stp-2.js, stp-3.js, mt-stp-1.js, mt-stp-2.js);
                   az index.html-ben a betöltés sorrendje
                   a választó sorrendje
 css/              a szimulátor stílusa (csak .hsz- osztályok)
@@ -91,6 +91,11 @@ A `dist/szimulator.js`, a `dist/szimulator.css` és a `feladatok/*.js` kell hozz
 <script src="haloszim/feladatok/bgp-1.js"></script>
 <script src="haloszim/feladatok/svi-1.js"></script>
 <script src="haloszim/feladatok/routed-1.js"></script>
+<script src="haloszim/feladatok/stp-1.js"></script>
+<script src="haloszim/feladatok/stp-2.js"></script>
+<script src="haloszim/feladatok/stp-3.js"></script>
+<script src="haloszim/feladatok/mt-stp-1.js"></script>
+<script src="haloszim/feladatok/mt-stp-2.js"></script>
 <script>Haloszim.indit(document.getElementById('haloszim'), { feladat: 'vlan-1', hibajelento: '../otlet.html' });</script>
 ```
 

@@ -13,6 +13,7 @@ import { sviLetrehoz } from '../mag/l3.js';
 import { ujPc } from '../modell/pc.js';
 import { ipBeallit } from '../mag/vegpont.js';
 import { vtpIdozitoIndit } from '../mag/vtp.js';
+import { stpIndit } from '../mag/stp.js';
 import { ujRouter4331, routerPort, loopbackLetrehoz, ujOspf, ujEigrp, ujBgp } from '../modell/router.js';
 import { ujMtRouter, mtCimSzinkron } from '../modell/mikrotik-router.js';
 import { ripIndit, ripValtozott } from '../mag/rip.js';
@@ -111,6 +112,11 @@ export function feladatBetolt(feladat, beallitasok = {}) {
       continue;
     }
     if (beall.hostname) eszkoz.hostname = beall.hostname;
+    if (beall.mac) {
+      eszkoz.mac = beall.mac;
+      for (const p of eszkoz.portok) p.mac = macTobb(beall.mac, eszkoz.portok.indexOf(p) + 1);
+    }
+    if (beall.stp) stpBeallit(eszkoz, beall.stp);
     const v = beall.vtp || {};
     if (v.mod) eszkoz.vtpMod = v.mod;
     if (v.tartomany) eszkoz.vtpTartomany = v.tartomany;
@@ -127,6 +133,9 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     halozat.kabel(nevek.get(a), pa, nevek.get(b), pb, opciok || {});
   }
   vtpIdozitoIndit(halozat);
+  // Feszítőfa (STP): csak a feladat kéri (stp: true) – a régi feladatokban a portok nem blokkolnak.
+  // Az óra előre fut, hogy a tanuló már a „bejáratott” (konvergált) hálózatot lássa.
+  if (feladat.stp) stpIndit(halozat, { elokonvergal: feladat.stpElore === undefined ? 60000 : feladat.stpElore });
   ripIndit(halozat);
   ospfIndit(halozat);
   eigrpIndit(halozat);
@@ -249,6 +258,26 @@ function switchPortBeallit(sw, b) {
  */
 function mtSwitchBeallit(sw, b) {
   if (b.hostname) sw.hostname = b.hostname;
+  if (b.mac) {
+    // A bridge MAC-címe (és ezzel a BID) a feladatban rögzíthető: így a gyökérhíd-választás kiszámítható.
+    sw.mac = b.mac;
+    sw.portok.forEach((p, i) => { p.mac = macTobb(b.mac, i); });
+    for (const h of sw.hidak) {
+      h.mac = sw.portok[0].mac;
+      if (h.adminMac) h.adminMac = sw.portok[0].mac;
+    }
+  }
+  if (b.stp) stpBeallit(sw, b.stp);
+  // Bridge-szintű kezdőbeállítás: { vlanSzures, pvid, kerettipus } a bridge-re, hidPortok: { ether1: { pvid, kerettipus, bemenetiSzures } }.
+  for (const h of sw.hidak) Object.assign(h, b.hid || {});
+  for (const [n, v] of Object.entries(b.hidPortok || {})) {
+    const hp = sw.hidPortok.find((x) => x.interfesz === n);
+    if (!hp) throw new Error(`Nincs ilyen bridge-port: ${sw.hostname} ${n}`);
+    Object.assign(hp, v);
+  }
+  for (const v of b.hidVlanok || []) {
+    sw.hidVlanok.push({ hid: v.hid || 'bridge', vlanok: v.vlanok, cimkezett: v.cimkezett || [], cimkezetlen: v.cimkezetlen || [], komment: v.komment || '', letiltva: false });
+  }
   if (b.ipCimek) {
     sw.ipCimek = b.ipCimek.map((c) => {
       const { cim, hossz } = cimHossz(c.cim);
@@ -261,6 +290,26 @@ function mtSwitchBeallit(sw, b) {
     const p = sw.portok.find((x) => x.nev === n);
     if (p) p.leallitva = true;
   }
+}
+
+/** A feladatban megadott alap-MAC (12 hexa számjegy) + n az utolsó bájton: a portok MAC-címe. */
+function macTobb(mac, n) {
+  const e = parseInt(mac.slice(-2), 16);
+  return mac.slice(0, -2) + ((e + n) % 256).toString(16).padStart(2, '0');
+}
+
+/**
+ * Az STP kezdőbeállítása (kiindulo[switch].stp): a switch sw.stp mezőit írja felül;
+ * a portok (portok: { 'GigabitEthernet0/1': { portfast: true } }) és a MST-konfiguráció (mst) mélyen egyesül.
+ */
+function stpBeallit(sw, seed) {
+  const { portok, mst, regio, mstiK, errdisable, ...egyeb } = seed;
+  Object.assign(sw.stp, egyeb);
+  for (const [n, c] of Object.entries(portok || {})) sw.stp.portok[n] = { ...(sw.stp.portok[n] || {}), ...c };
+  if (mst) sw.stp.mst = { ...sw.stp.mst, ...mst, peldanyok: { ...(mst.peldanyok || {}) } };
+  if (regio) sw.stp.regio = { ...sw.stp.regio, ...regio };
+  if (mstiK) sw.stp.mstiK = mstiK.map((m) => ({ hid: 'bridge', prio: 0x8000, komment: '', ...m }));
+  if (errdisable) sw.stp.errdisable = { ...sw.stp.errdisable, ...errdisable };
 }
 
 /** „192.168.1.1/24” → { cim, hossz } */

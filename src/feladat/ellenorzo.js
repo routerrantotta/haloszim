@@ -30,6 +30,7 @@ import {
 import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes } from '../mag/bgp.js';
 import { portKeres } from '../modell/switch.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
+import { STP_CELOK } from './ellenorzo-stp.js';
 import { esRag, nevelo } from '../magyar.js';
 
 /** „a 10-es” / „az 5-ös” */
@@ -54,6 +55,8 @@ function kovSzoveg(k) {
 
 /** A próba nélküli (azonnal eldönthető) célok. */
 const ALLAPOT_CELOK = {
+  /** Feszítőfa (STP) célok – lásd ellenorzo-stp.js. */
+  ...STP_CELOK,
   /** A MikroTik-switch kezelő IP-címe egy VLAN-interfészen (lásd ellenorzo-mikrotik.js). */
   'kezelo-ip': (f, c) => MT_CELOK['kezelo-ip'](f, c),
   'hid-port': (f, c) => MT_CELOK['hid-port'](f, c),

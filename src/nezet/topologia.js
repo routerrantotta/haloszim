@@ -15,6 +15,7 @@ import { uzemmod } from '../mag/kapcsolas.js';
 import { ipSzoveg } from '../mag/ip.js';
 import { ipv6Szoveg } from '../mag/ipv6.js';
 import { hidPortja } from '../mag/hid.js';
+import { stpPortOsszegzes } from '../mag/stp.js';
 import { hidKeres } from '../modell/mikrotik.js';
 
 const SVG_NS = 'http://www.w3.org/2000/svg';
@@ -90,6 +91,8 @@ export class Topologia {
     // VTP csak Cisco-switchek között van (a MikroTik nem ismeri).
     this.vanVtp = elemek.filter((e) => e.tipus === 'switch' && e.eszkoz.gyarto !== 'mikrotik').length > 1;
     this.vanSwitch = elemek.some((e) => e.tipus === 'switch');
+    /** Fut-e feszítőfa-protokoll (STP) a feladatban: BPDU-jel és a blokkoló port jele a jelmagyarázatban. */
+    this.vanStp = elemek.some((e) => e.tipus === 'switch' && e.eszkoz.stp && e.eszkoz.stp.aktiv);
     this.vanRouter = elemek.some((e) => e.tipus === 'router');
     this.vanSoros = halozat.kabelek.some((k) => k.soros);
     this.beallitasok = beallitasok;
@@ -141,6 +144,8 @@ export class Topologia {
       + (this.vanRouter ? '<span data-fajta="eigrp" hidden><i class="hsz-potty hsz-potty--eigrp"></i>EIGRP</span>' : '')
       + (this.vanRouter ? '<span data-fajta="bgp" hidden><i class="hsz-potty hsz-potty--bgp"></i>BGP</span>' : '')
       + (this.vanVtp ? '<span><i class="hsz-potty hsz-potty--vtp"></i>VTP-hirdetés</span>' : '')
+      + (this.vanStp ? '<span data-fajta="stp" hidden><i class="hsz-potty hsz-potty--stp"></i>STP-BPDU</span>' : '')
+      + (this.vanStp ? '<span><i class="hsz-potty hsz-potty--stp-blk"></i>blokkoló port (STP)</span>' : '')
       + (this.vanSwitch ? '<span><b class="hsz-cimke-minta">10</b>802.1Q-címke (VLAN)</span>' : '')
       + '<span><b class="hsz-x-minta">✕</b>eldobott keret</span>'
       + (this.vanSwitch ? '<span><i class="hsz-vonal-minta"></i>trunk</span>' : '')
@@ -308,11 +313,21 @@ export class Topologia {
       cimkek.push(cimke('a', ra, pa, tav(ra)));
       cimkek.push(cimke('b', rb, pb, tav(rb)));
     } else if (ra.tipus === 'switch' && rb.tipus === 'switch') {
-      // Két switch: a portokból felfelé, és felül át.
-      const fent = Math.min(ra.felso, rb.felso) - 30;
-      d = `M ${pa.x} ${pa.y} L ${pa.x} ${fent} L ${pb.x} ${fent} L ${pb.x} ${pb.y}`;
-      cimkek.push({ x: pa.x + 5, y: ra.felso - 5, szoveg: k.a.port.rovid, igazit: 'start' });
-      cimkek.push({ x: pb.x - 5, y: rb.felso - 5, szoveg: k.b.port.rovid, igazit: 'end' });
+      if (ra === rb) {
+        // Egy switch két portja összekötve (pl. egy „patch-kábel”): kis hurok a switch alatt.
+        const lent = ra.also + 34;
+        d = `M ${pa.x} ${pa.y} L ${pa.x} ${lent} L ${pb.x} ${lent} L ${pb.x} ${pb.y}`;
+        cimkek.push({ x: pa.x - 4, y: ra.also + 14, szoveg: k.a.port.rovid, igazit: 'end' });
+        cimkek.push({ x: pb.x + 4, y: ra.also + 14, szoveg: k.b.port.rovid, igazit: 'start' });
+      } else {
+        // Két switch: a portokból felfelé, és felül át. A hosszabb (más switchek fölött átívelő) kábel magasabban megy,
+        // hogy ne fusson egybe a szomszédos switchek közötti kábelekkel.
+        const fesztav = Math.abs(pa.x - pb.x);
+        const fent = Math.min(ra.felso, rb.felso) - 30 - Math.floor(fesztav / 360) * 26;
+        d = `M ${pa.x} ${pa.y} L ${pa.x} ${fent} L ${pb.x} ${fent} L ${pb.x} ${pb.y}`;
+        cimkek.push({ x: pa.x + 5, y: ra.felso - 5, szoveg: k.a.port.rovid, igazit: 'start' });
+        cimkek.push({ x: pb.x - 5, y: rb.felso - 5, szoveg: k.b.port.rovid, igazit: 'end' });
+      }
     } else {
       // Switch és PC: a portból lefelé, ívben a PC tetejéig.
       const [sw, swp, swk, pcp] = ra.tipus === 'switch' ? [ra, pa, k.a, pb] : [rb, pb, k.b, pa];
@@ -365,16 +380,21 @@ export class Topologia {
       for (const p of eszkoz.portok) {
         const pe = r.portok.get(p.nev);
         pe.pg.classList.toggle('hsz-port--lekapcsolva', p.leallitva);
-        pe.led.classList.toggle('hsz-led--be', p.fent);
+        const stp = stpPortOsszegzes(eszkoz, p);
+        // Feszítőfa: a blokkoló port LED-je borostyánszínű (mint a valódi switcheken), a részben blokkolóé halványabb.
+        pe.led.classList.toggle('hsz-led--be', p.fent && !(stp && (stp.allapot === 'blk' || stp.allapot === 'resz' || stp.allapot === 'lrn')));
+        pe.led.classList.toggle('hsz-led--stp', !!stp && stp.allapot === 'blk');
+        pe.led.classList.toggle('hsz-led--stp-resz', !!stp && (stp.allapot === 'resz' || stp.allapot === 'lrn'));
+        const stpSzoveg = stp ? ` – ${stp.szoveg}` : '';
         if (eszkoz.gyarto === 'mikrotik') {
-          pe.cim.textContent = mtPortLeiras(eszkoz, p);
+          pe.cim.textContent = mtPortLeiras(eszkoz, p) + stpSzoveg;
           continue;
         }
         let allapot;
         if (p.leallitva) allapot = 'lekapcsolva (shutdown)';
         else if (p.fent) allapot = uzemmod(eszkoz, p) === 'trunk' ? 'működik, trunk' : `működik, VLAN ${p.accessVlan}`;
         else allapot = 'nincs kábel';
-        pe.cim.textContent = `${p.nev} – ${allapot} (mód: ${MOD_SZOVEG[p.mod]})`;
+        pe.cim.textContent = `${p.nev} – ${allapot} (mód: ${MOD_SZOVEG[p.mod]})${stpSzoveg}`;
       }
     }
     for (const kr of this.kabelek) {
@@ -404,7 +424,7 @@ export class Topologia {
     const elore = kr.k.a.eszkoz === e.honnan.eszkoz && kr.k.a.port === e.honnan.port;
     const fajta = csomagFajta(e.keret);
     // A protokoll jelmagyarázata az első csomagjánál jelenik meg (RIP-es feladatban nem kell az OSPF, és fordítva).
-    if (fajta === 'rip' || fajta === 'ospf' || fajta === 'eigrp' || fajta === 'bgp') {
+    if (fajta === 'rip' || fajta === 'ospf' || fajta === 'eigrp' || fajta === 'bgp' || fajta === 'stp') {
       const jel = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta}"]`);
       if (jel && jel.hidden) jel.hidden = false;
     }
@@ -471,7 +491,7 @@ export class Topologia {
 
 /** A csomag színe a rajzon: arp (ARP és IPv6 ND), rip (RIP, RIPng), ospf, eigrp, vtp, icmp (minden más). */
 function csomagFajta(k) {
-  if (k.tipus === 'arp' || k.tipus === 'vtp') return k.tipus;
+  if (k.tipus === 'arp' || k.tipus === 'vtp' || k.tipus === 'stp') return k.tipus;
   const a = k.adat || {};
   if (a.protokoll === 'udp') return 'rip';
   if (a.protokoll === 'ospf') return 'ospf';
@@ -567,6 +587,12 @@ function csomagLeiras(k) {
   }
   if (k.tipus === 'ipv4' && a.icmp && a.icmp.tipus !== 'echo-keres' && a.icmp.tipus !== 'echo-valasz') {
     return `${ICMP_NEV[a.icmp.tipus]}: ${a.forrasIp} → ${a.celIp}`;
+  }
+  if (k.tipus === 'stp') {
+    const r = (k.peldanyok || [])[0];
+    const mod = { stp: 'STP', rstp: 'RSTP', mstp: 'MSTP', mst: 'MSTP', pvst: 'PVST+', 'rapid-pvst': 'Rapid PVST+' }[k.mod] || 'STP';
+    const gy = r && r.root ? ` – gyökér: ${r.root.mac}, költség ${r.cost}` : '';
+    return `${mod}-BPDU (${k.kuldo}), ${k.peldanyok ? k.peldanyok.length : 0} példány${gy}`;
   }
   if (k.tipus === 'vtp') {
     const a = k.adat;

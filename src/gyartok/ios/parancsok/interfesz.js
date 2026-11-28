@@ -37,6 +37,7 @@ export const interfeszKozos = [
     vegrehajt(ctx) {
       for (const nev of ctx.kontextus.portok) {
         const p = portKeres(ctx.eszkoz, nev);
+        p.errdisabled = null;
         if (!p.leallitva) {
           p.leallitva = true;
           ctx.naplo(`%LINK-5-CHANGED: Interface ${p.nev}, changed state to administratively down`);
@@ -54,6 +55,7 @@ export const interfeszKozos = [
       // kábel nélkül a port „down” marad, és nincs üzenet.
       for (const nev of ctx.kontextus.portok) {
         const p = portKeres(ctx.eszkoz, nev);
+        p.errdisabled = null;
         if (!p.leallitva) continue;
         p.leallitva = false;
         portValtozott(ctx.eszkoz, p);

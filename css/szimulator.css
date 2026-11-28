@@ -70,6 +70,9 @@
 .hsz-port__nyelv { fill: #3b3826; }
 .hsz-led { fill: #45412f; }
 .hsz-led--be { fill: #3ccf4e; }
+/* feszítőfa: a blokkoló port LED-je borostyán, a részben blokkoló/épülő halványabb */
+.hsz-led--stp { fill: #f08c00; }
+.hsz-led--stp-resz { fill: #ffd43b; }
 .hsz-port--lekapcsolva .hsz-port__aljzat { stroke: var(--hsz-yolk); stroke-width: 2; }
 /* router (saját rajz: henger, a tetején négy nyíllal) */
 .hsz-router__teto { fill: #3b3826; stroke: var(--hsz-fekete); stroke-width: 2; }
@@ -97,6 +100,7 @@
 .hsz-csomag--ospf circle { fill: #1c7ed6; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--eigrp circle { fill: #9c36b5; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--bgp circle { fill: #e8590c; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--stp circle { fill: #f1b0c8; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--vtp circle { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 2.5; stroke-dasharray: 3 2; }
 .hsz-csomag__cimke rect { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 1.5; }
 .hsz-csomag__cimke text { fill: var(--hsz-fekete); font: 700 11px var(--hsz-betu); }
@@ -111,6 +115,8 @@
 .hsz-jelmagyarazat span[hidden] { display: none; }
 .hsz-potty { display: inline-block; width: .8rem; height: .8rem; border-radius: 50%; }
 .hsz-potty--arp { background: var(--hsz-yolk); border: 2px solid var(--hsz-fekete); }
+.hsz-potty--stp { background: #f1b0c8; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--stp-blk { background: #f08c00; border-radius: 1px; width: .8rem; height: .3rem; }
 .hsz-potty--vtp { background: var(--hsz-feher); border: 2px dashed var(--hsz-fekete); }
 .hsz-potty--rip { background: #2f9e44; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--ospf { background: #1c7ed6; border: 2px solid var(--hsz-fekete); }

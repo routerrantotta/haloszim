@@ -7,6 +7,7 @@
  *   konfig-if          Switch(config-if)#       (egy interfész beállítása)
  *   konfig-if-tartomany Switch(config-if-range)# (több interfész egyszerre)
  *   konfig-vlan        Switch(config-vlan)#     (egy VLAN beállítása)
+ *   konfig-mst         Switch(config-mst)#      (spanning-tree mst configuration: az MST-régió beállítása)
  *   konfig-if-l3       Switch(config-if)#       (L3 switch: routolt port – „no switchport” után; van IP-cím, nincs switchport)
  *   konfig-if-svi      Switch(config-if)#       (L3 switch: SVI, interface vlan N)
  *   konfig-router      Router(config-router)#   (router rip – a RIP beállításai)
@@ -120,6 +121,13 @@ export const MODOK = {
     visszaesik: 'konfig',
     tortenet: 'konfig',
     sugoFejlec: 'Router configuration commands:',
+  },
+  'konfig-mst': {
+    prompt: (h) => `${h}(config-mst)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'MST configuration commands:',
   },
   'konfig-vlan': {
     prompt: (h) => `${h}(config-vlan)#`,

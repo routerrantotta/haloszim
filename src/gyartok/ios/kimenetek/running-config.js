@@ -9,6 +9,8 @@
  * módban viszont igen. Források és a forma leírása: docs/forrasok.md.
  */
 
+import { stpGlobalisSorok, stpMstBlokk, stpPortSorok } from './stp.js';
+
 /**
  * A konfiguráció törzse (a „!”-től az „end”-ig).
  * @param {import('../../../modell/switch.js').SwitchAllapot} sw
@@ -29,7 +31,8 @@ export function konfiguracioTorzs(sw) {
     s.push('vtp mode transparent');
   }
   s.push('!', '!', '!', '!', '!', '!');
-  s.push('spanning-tree mode pvst', 'spanning-tree extend system-id', '!');
+  s.push(...stpGlobalisSorok(sw), '!');
+  s.push(...stpMstBlokk(sw));
   s.push('vlan internal allocation policy ascending', '!');
 
   if (sw.vtpMod === 'transparent') {
@@ -55,7 +58,8 @@ export function konfiguracioTorzs(sw) {
       else if (p.mod === 'trunk') s.push(' switchport mode trunk');
       else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
     }
-    if (p.leallitva) s.push(' shutdown');
+    s.push(...stpPortSorok(sw, p));
+    if (p.leallitva && !p.errdisabled) s.push(' shutdown');
     s.push('!');
   }
   if (sw.l3) {

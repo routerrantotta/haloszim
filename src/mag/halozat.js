@@ -24,6 +24,7 @@ import { ospfPortValtozott } from './ospf.js';
 import { eigrpPortValtozott } from './eigrp.js';
 import { bgpPortValtozott } from './bgp.js';
 import { routoltPortE } from './l3.js';
+import { stpPortValtozott } from './stp.js';
 
 /** Ennyi idő után jön a „link up” üzenet a bekapcsolt porton (ms). */
 export const LINK_FEL_IDO = 1000;
@@ -184,6 +185,7 @@ export class Halozat {
           v.port.fent = false;
           if (v.eszkoz.tipus === 'switch') {
             macTorolPort(v.eszkoz, v.port.nev);
+            stpPortValtozott(v.eszkoz, v.port);
             if (v.eszkoz.arpTabla) szomszedTorol(v.eszkoz, v.port.nev); // L3 switch: a routolt port szomszédai is elvesznek
           }
           if (v.eszkoz.tipus === 'router') {
@@ -217,6 +219,7 @@ export class Halozat {
         }
         if (k.a.eszkoz.tipus === 'switch') vtpTrunkValtozas(k.a.eszkoz, k.a.port);
         else if (k.b.eszkoz.tipus === 'switch') vtpTrunkValtozas(k.b.eszkoz, k.b.port);
+        for (const v of vegek) if (v.eszkoz.tipus === 'switch') stpPortValtozott(v.eszkoz, v.port);
         for (const v of vegek) {
           if (v.eszkoz.tipus !== 'router') continue;
           ripPortValtozott(this, v.eszkoz, v.port);

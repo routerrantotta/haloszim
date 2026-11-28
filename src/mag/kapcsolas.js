@@ -19,6 +19,7 @@ import { routerFogad } from './router.js';
 import { ujKeretAzon } from './ethernet.js';
 import { portFent } from './utvonal.js';
 import { sviKeres } from './l3.js';
+import { stpFogad, stpAllapot, stpHurok } from './stp.js';
 
 /** A MAC-bejegyzések élettartama (az IOS alapértéke 300 másodperc). */
 export const MAC_ELETKOR = 300000;
@@ -89,6 +90,8 @@ function macTanul(sw, vlan, mac, portNev, ido) {
  */
 export function kapcsoloFogad(h, sw, port, keret) {
   if (keret.tipus === 'vtp') return vtpFogad(h, sw, port, keret);
+  if (keret.tipus === 'stp') return stpFogad(h, sw, port, keret);
+  if (stpHurok(sw, keret)) return h.eldob(sw, port, keret, `Hurok: ugyanaz a keret már többször áthaladt a(z) ${sw.hostname} switchen (szórási vihar) – a szimulátor megszakította.`);
   let vlan;
   if (uzemmod(sw, port) === 'trunk') {
     vlan = keret.vlan !== undefined ? keret.vlan : port.nativVlan;
@@ -100,6 +103,12 @@ export function kapcsoloFogad(h, sw, port, keret) {
     return h.eldob(sw, port, keret, `${nevelo(vlan) === 'az' ? 'Az' : 'A'} ${esRag(vlan)} VLAN nem létezik ezen a switchen (${sw.hostname}), ezért a keretet eldobta.`);
   }
 
+  // STP: blokkolt (vagy csak tanuló) porton nem megy át adatkeret.
+  const stpAll = stpAllapot(sw, port, vlan);
+  if (stpAll !== 'fwd') {
+    if (stpAll === 'lrn' && keret.forrasMac !== SZORAS) macTanul(sw, vlan, keret.forrasMac, port.nev, h.ora.ido);
+    return h.eldob(sw, port, keret, `A(z) ${port.rovid} port STP-állapota most ${stpAll === 'lrn' ? 'learning (csak a MAC-címeket tanulja)' : 'blokkolt'}, ezért nem továbbít adatkeretet.`);
+  }
   if (keret.forrasMac !== SZORAS) macTanul(sw, vlan, keret.forrasMac, port.nev, h.ora.ido);
 
   // L3 switch: ha ebben a VLAN-ban van (működő) SVI, a keret a switch routerrészéhez is eljut.
@@ -120,7 +129,7 @@ export function kapcsoloFogad(h, sw, port, keret) {
   }
 
   for (const p of kimenok) {
-    if (!p.fent || !portTagja(sw, p, vlan)) continue;
+    if (!p.fent || !portTagja(sw, p, vlan) || stpAllapot(sw, p, vlan) !== 'fwd') continue;
     const trunk = uzemmod(sw, p) === 'trunk';
     const cimke = trunk && vlan !== p.nativVlan ? vlan : undefined;
     h.kuld(sw, p, { ...keret, vlan: cimke });
@@ -139,7 +148,7 @@ export function sviKuld(h, sw, svi, keret) {
   const ismert = keret.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret.celMac);
   const kimenok = ismert ? sw.portok.filter((p) => p.nev === ismert.port) : sw.portok;
   for (const p of kimenok) {
-    if (!p.fent || !portTagja(sw, p, vlan)) continue;
+    if (!p.fent || !portTagja(sw, p, vlan) || stpAllapot(sw, p, vlan) !== 'fwd') continue;
     const trunk = uzemmod(sw, p) === 'trunk';
     const cimke = trunk && vlan !== p.nativVlan ? vlan : undefined;
     h.kuld(sw, p, { ...keret, azon: keret.azon || ujKeretAzon(), vlan: cimke });

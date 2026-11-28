@@ -4,6 +4,7 @@
  */
 
 import { uzemmod, vlanAktiv } from '../../../mag/kapcsolas.js';
+import { stpAllapot } from '../../../mag/stp.js';
 
 /** VLAN-számok tömör listája: [1,2,3,10,20] → "1-3,10,20" */
 export function vlanListaTomor(szamok) {
@@ -41,8 +42,11 @@ export function showInterfacesTrunk(sw) {
   };
   szakasz('Vlans allowed on trunk', '1-4094');
   szakasz('Vlans allowed and active in management domain', vlanListaTomor(aktivak));
-  // Feszítőfa (STP) még nincs a szimulátorban: minden aktív VLAN továbbító állapotú.
-  szakasz('Vlans in spanning tree forwarding state and not pruned', vlanListaTomor(aktivak));
+  s.push('', sor('Port', 'Vlans in spanning tree forwarding state and not pruned'));
+  for (const p of portok) {
+    const tovabbito = aktivak.filter((v) => stpAllapot(sw, p, v) === 'fwd');
+    s.push(sor(p.rovid, p.fent ? vlanListaTomor(tovabbito) || 'none' : 'none'));
+  }
   return s;
 }
 
@@ -54,7 +58,8 @@ export function showInterfacesStatus(sw) {
   const s = ['', 'Port      Name               Status       Vlan       Duplex  Speed Type'];
   for (const p of sw.portok) {
     let allapot;
-    if (p.leallitva) allapot = 'disabled';
+    if (p.errdisabled) allapot = 'err-disabled';
+    else if (p.leallitva) allapot = 'disabled';
     else if (p.fent) allapot = 'connected';
     else allapot = 'notconnect';
     const vlan = p.routed ? 'routed' : p.fent && uzemmod(sw, p) === 'trunk' ? 'trunk' : String(p.accessVlan);

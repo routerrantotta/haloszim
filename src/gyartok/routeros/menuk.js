@@ -20,6 +20,9 @@ import {
 import { tagsag, ismertVlanok, dinamikusTagok, hidMacTabla, hidPortja, l3Kapcsolat } from '../../mag/hid.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
 import { portValtozott } from '../../mag/halozat.js';
+import {
+  stpValtozott, portCfg, stpPeldanyok, stpGyoker, edgeMukodik as edgeVan,
+} from '../../mag/stp.js';
 
 // ---------------------------------------------------------------------------
 // Közös tulajdonságok
@@ -33,6 +36,18 @@ const KERETTIPUS_SUGO = {
   'admit-only-untagged-and-priority-tagged': 'csak címke nélküli keretet fogad (access port)',
   'admit-only-vlan-tagged': 'csak VLAN-címkés keretet fogad (trunk port)',
 };
+
+/** Szám 16-os számrendszerben, RouterOS-módra (0x8000). */
+export const hexSzoveg = (n) => `0x${Number(n).toString(16)}`;
+
+/** A bridge STP-beállításának módosítása után: újraszámolás (a protokoll- és prioritásváltozás azonnal hat). */
+const stpUtana = (sw) => {
+  for (const hp of sw.hidPortok) if (!hp.letiltva) delete hp.stpLetiltva;
+  stpValtozott(sw);
+};
+
+/** Egy bridge (híd) azonosítója a monitor kimenetében: 0x8000.AA:BB:CC:DD:EE:FF */
+const hidAzon = (bid) => `${hexSzoveg(bid.prio)}.${macSzoveg(bid.mac)}`;
 
 /** Egy interfész „fut-e” (running): van link, nincs letiltva; bridge: van működő portja; VLAN: a szülője fut. */
 export function fut(sw, nev) {
@@ -108,6 +123,33 @@ const bridgeLista = {
     { nev: 'pvid', tipus: 'szam', min: 1, max: 4094, mezo: 'pvid', alap: 1, sugo: 'A bridge saját (a switch processzora felé néző) VLAN-ja' },
     { nev: 'frame-types', tipus: 'enum', ertekek: KERETTIPUSOK, ertekSugo: KERETTIPUS_SUGO, mezo: 'kerettipus', alap: 'admit-all', sugo: 'Milyen kereteket fogad a bridge a processzortól' },
     { nev: 'ingress-filtering', tipus: 'bool', mezo: 'bemenetiSzures', alap: true, sugo: 'Bemeneti szűrés: eldobja a keretet, ha a bridge nem tagja a VLAN-jának' },
+    {
+      nev: 'protocol-mode', tipus: 'enum', ertekek: ['none', 'stp', 'rstp', 'mstp'], alap: 'rstp',
+      ertekSugo: {
+        none: 'nincs feszítőfa-protokoll (a kábelhurok így hurkot okoz!)',
+        stp: 'klasszikus STP (802.1D): lassú, ~30 s az átváltás',
+        rstp: 'gyors STP (802.1w): másodpercen belüli átváltás (gyári érték)',
+        mstp: 'többpéldányos STP (802.1s): a VLAN-ok példányokba rendezve, régióval',
+      },
+      sugo: 'Melyik feszítőfa-protokollt használja a bridge',
+      olvas: (e, sw) => sw.stp.mod,
+      ir: (e, v, sw) => { sw.stp.mod = v; },
+    },
+    {
+      nev: 'priority', tipus: 'hex', min: 0, max: 61440, lepes: 4096, alap: '0x8000', sugo: 'A bridge prioritása (hexa, 0x1000 többszöröse; kisebb = jobb, a gyökérhíd a legkisebb azonosítójú)',
+      olvas: (e, sw) => hexSzoveg(sw.stp.prio),
+      ir: (e, v, sw) => { sw.stp.prio = v; },
+    },
+    {
+      nev: 'region-name', tipus: 'szoveg', alap: '', sugo: 'MSTP: az MST-régió neve (a régióban minden switchen azonos kell legyen)',
+      olvas: (e, sw) => sw.stp.regio.nev,
+      ir: (e, v, sw) => { sw.stp.regio.nev = v; },
+    },
+    {
+      nev: 'region-revision', tipus: 'szam', min: 0, max: 65535, alap: 0, sugo: 'MSTP: az MST-régió revíziószáma (a régióban minden switchen azonos kell legyen)',
+      olvas: (e, sw) => sw.stp.regio.revizio,
+      ir: (e, v, sw) => { sw.stp.regio.revizio = v; },
+    },
     KOMMENT,
     LETILTVA,
   ],
@@ -116,6 +158,8 @@ const bridgeLista = {
     { betu: 'R', nev: 'RUNNING', fn: (e) => !e.letiltva },
   ],
   reszletesKiiras: true,
+  utana: stpUtana,
+  monitor: hidMonitor,
   hozzaad(sw, ertekek) {
     let nev = ertekek.name;
     if (!nev) for (let i = 1; !nev || interfeszKeres(sw, nev); i++) nev = `bridge${i}`;
@@ -135,13 +179,14 @@ const bridgeLista = {
   reszletek(sw, e) {
     const r = [
       ['name', `"${e.nev}"`], ['mtu', 'auto'], ['actual-mtu', '1500'], ['l2mtu', '1592'], ['arp', 'enabled'], ['arp-timeout', 'auto'],
-      ['mac-address', macSzoveg(e.mac)], ['protocol-mode', 'rstp'], ['fast-forward', 'yes'], ['igmp-snooping', 'no'],
+      ['mac-address', macSzoveg(e.mac)], ['protocol-mode', sw.stp.mod], ['fast-forward', 'yes'], ['igmp-snooping', 'no'],
     ];
     if (e.adminMac) r.push(['auto-mac', 'no'], ['admin-mac', macSzoveg(e.adminMac)]);
     else r.push(['auto-mac', 'yes']);
-    r.push(['ageing-time', '5m'], ['priority', '0x8000'], ['max-message-age', '20s'], ['forward-delay', '15s'], ['transmit-hold-count', '6'],
+    r.push(['ageing-time', '5m'], ['priority', hexSzoveg(sw.stp.prio)], ['max-message-age', '20s'], ['forward-delay', '15s'], ['transmit-hold-count', '6'],
       ['vlan-filtering', e.vlanSzures ? 'yes' : 'no']);
     if (e.vlanSzures) r.push(['ether-type', '0x8100'], ['pvid', String(e.pvid)], ['frame-types', e.kerettipus], ['ingress-filtering', e.bemenetiSzures ? 'yes' : 'no']);
+    if (sw.stp.mod === 'mstp') r.push(['region-name', `"${sw.stp.regio.nev}"`], ['region-revision', String(sw.stp.regio.revizio)]);
     r.push(['dhcp-snooping', 'no']);
     return r;
   },
@@ -160,9 +205,44 @@ const bridgePortLista = {
     { nev: 'pvid', tipus: 'szam', min: 1, max: 4094, mezo: 'pvid', alap: 1, sugo: 'A port VLAN-ja: a címke nélkül érkező keretek ebbe a VLAN-ba kerülnek' },
     { nev: 'frame-types', tipus: 'enum', ertekek: KERETTIPUSOK, ertekSugo: KERETTIPUS_SUGO, mezo: 'kerettipus', alap: 'admit-all', sugo: 'Milyen kereteket fogad a port (címkés, címke nélküli, mindkettő)' },
     { nev: 'ingress-filtering', tipus: 'bool', mezo: 'bemenetiSzures', alap: true, sugo: 'Bemeneti szűrés: eldobja a keretet, ha a port nem tagja a VLAN-jának' },
+    {
+      nev: 'edge', tipus: 'enum', ertekek: ['auto', 'yes', 'no'], alap: 'auto',
+      ertekSugo: { auto: 'automatikus: élport, amíg nem érkezik rá BPDU (gyári)', yes: 'élport: azonnal továbbít (végponti eszköz portja)', no: 'nem élport: a szokásos szerepegyeztetés' },
+      sugo: 'Élport (a PortFast megfelelője): végponti eszköz portja, azonnal továbbít',
+      olvas: (e, sw) => ({ igen: 'yes', nem: 'no' }[portCfg(sw, e.interfesz).edge] || 'auto'),
+      ir: (e, v, sw) => { portCfg(sw, e.interfesz).edge = { yes: 'igen', no: 'nem' }[v] || 'auto'; },
+    },
+    {
+      nev: 'point-to-point', tipus: 'enum', ertekek: ['auto', 'yes', 'no'], alap: 'auto',
+      ertekSugo: { auto: 'automatikus (gyári)', yes: 'pont-pont kapcsolat: a gyors átmenet működik', no: 'osztott közeg: a gyors átmenet nem működik' },
+      sugo: 'Pont-pont kapcsolat-e a link (a gyors, javaslat–elfogadás alapú átmenethez kell)',
+      olvas: (e, sw) => ({ p2p: 'yes', osztott: 'no' }[portCfg(sw, e.interfesz).linkTipus] || 'auto'),
+      ir: (e, v, sw) => { const c = portCfg(sw, e.interfesz); if (v === 'auto') delete c.linkTipus; else c.linkTipus = v === 'yes' ? 'p2p' : 'osztott'; },
+    },
+    {
+      nev: 'path-cost', tipus: 'szam', min: 1, max: 200000000, alap: 10, sugo: 'A port útköltsége (kisebb = jobb)',
+      olvas: (e, sw) => (portCfg(sw, e.interfesz).koltseg !== undefined ? portCfg(sw, e.interfesz).koltseg : 10),
+      ir: (e, v, sw) => { portCfg(sw, e.interfesz).koltseg = v; },
+    },
+    {
+      nev: 'internal-path-cost', tipus: 'szam', min: 1, max: 200000000, alap: 10, sugo: 'MSTP: a port útköltsége a régión belül (példányokban)',
+      olvas: (e, sw) => (portCfg(sw, e.interfesz).belsoKoltseg !== undefined ? portCfg(sw, e.interfesz).belsoKoltseg : 10),
+      ir: (e, v, sw) => { portCfg(sw, e.interfesz).belsoKoltseg = v; },
+    },
+    {
+      nev: 'priority', tipus: 'hex', min: 0, max: 240, lepes: 16, alap: '0x80', sugo: 'A port prioritása (hexa, 0x10 többszöröse; azonos költségnél kisebb = jobb)',
+      olvas: (e, sw) => hexSzoveg(portCfg(sw, e.interfesz).portPrio !== undefined ? portCfg(sw, e.interfesz).portPrio : 128),
+      ir: (e, v, sw) => { portCfg(sw, e.interfesz).portPrio = v; },
+    },
+    {
+      nev: 'bpdu-guard', tipus: 'bool', alap: false, sugo: 'BPDU Guard: ha a portra BPDU érkezik, a port letiltódik (élporton a védelem a szabálytalan switch ellen)',
+      olvas: (e, sw) => !!portCfg(sw, e.interfesz).bpduguard,
+      ir: (e, v, sw) => { portCfg(sw, e.interfesz).bpduguard = v; },
+    },
     KOMMENT,
     LETILTVA,
   ],
+  monitor: hidPortMonitor,
   zaszlok: [
     { betu: 'X', nev: 'DISABLED', fn: (e) => e.letiltva, csakHaVan: true },
     { betu: 'I', nev: 'INACTIVE', fn: (e, sw) => e.letiltva || !hidKeres(sw, e.hid) || !fut(sw, e.interfesz) },
@@ -173,9 +253,9 @@ const bridgePortLista = {
     { cim: 'BRIDGE', ertek: (e) => e.hid },
     { cim: 'HW', ertek: (e, sw) => (interfeszKeres(sw, e.interfesz) && interfeszKeres(sw, e.interfesz).fajta === 'ether' ? 'yes' : '') },
     { cim: 'PVID', ertek: (e) => String(e.pvid), jobbra: true },
-    { cim: 'PRIORITY', ertek: () => '0x80' },
-    { cim: 'PATH-COST', ertek: () => '10', jobbra: true },
-    { cim: 'INTERNAL-PATH-COST', ertek: () => '10', jobbra: true },
+    { cim: 'PRIORITY', ertek: (e, sw) => hexSzoveg(portCfg(sw, e.interfesz).portPrio !== undefined ? portCfg(sw, e.interfesz).portPrio : 128) },
+    { cim: 'PATH-COST', ertek: (e, sw) => String(portCfg(sw, e.interfesz).koltseg !== undefined ? portCfg(sw, e.interfesz).koltseg : 10), jobbra: true },
+    { cim: 'INTERNAL-PATH-COST', ertek: (e, sw) => String(portCfg(sw, e.interfesz).belsoKoltseg !== undefined ? portCfg(sw, e.interfesz).belsoKoltseg : 10), jobbra: true },
     { cim: 'HORIZON', ertek: () => 'none' },
   ],
   hozzaad(sw, ertekek) {
@@ -193,14 +273,115 @@ const bridgePortLista = {
   torol(sw, e) {
     sw.hidPortok = sw.hidPortok.filter((x) => x !== e);
   },
-  utana: (sw) => { sw.macTabla = []; },
+  utana: (sw) => { sw.macTabla = []; stpUtana(sw); },
   reszletek(sw, e) {
+    const c = portCfg(sw, e.interfesz);
     return [
-      ['interface', e.interfesz], ['bridge', e.hid], ['priority', '0x80'], ['path-cost', '10'], ['internal-path-cost', '10'],
-      ['edge', 'auto'], ['point-to-point', 'auto'], ['learn', 'auto'], ['horizon', 'none'], ['hw', 'yes'],
+      ['interface', e.interfesz], ['bridge', e.hid], ['priority', hexSzoveg(c.portPrio !== undefined ? c.portPrio : 128)], ['path-cost', String(c.koltseg !== undefined ? c.koltseg : 10)],
+      ['internal-path-cost', String(c.belsoKoltseg !== undefined ? c.belsoKoltseg : 10)],
+      ['edge', { igen: 'yes', nem: 'no' }[c.edge] || 'auto'], ['point-to-point', { p2p: 'yes', osztott: 'no' }[c.linkTipus] || 'auto'], ['bpdu-guard', c.bpduguard ? 'yes' : 'no'], ['learn', 'auto'], ['horizon', 'none'], ['hw', 'yes'],
       ['pvid', String(e.pvid)], ['frame-types', e.kerettipus], ['ingress-filtering', e.bemenetiSzures ? 'yes' : 'no'],
       ['unknown-unicast-flood', 'yes'], ['unknown-multicast-flood', 'yes'], ['broadcast-flood', 'yes'], ['tag-stacking', 'no'],
     ];
+  },
+};
+
+// ---------------------------------------------------------------------------
+// STP: monitor és msti
+// ---------------------------------------------------------------------------
+
+/** Egy „név: érték” lista a monitor kimenetéhez (a nevek jobbra igazítva, ahogy a RouterOS írja). */
+function monitorSorok(parok) {
+  const szel = Math.max(...parok.map(([n]) => n.length));
+  return parok.map(([n, v]) => `${n.padStart(szel + 2)}: ${v}`);
+}
+
+/** A bridge fő (CIST / RSTP) példánya, ha az STP fut. */
+function foPeldany(sw) {
+  return stpPeldanyok(sw).find((x) => x.kulcs === 'c0' || x.kulcs === 'm0');
+}
+
+/** /interface bridge monitor – a gyökérhíd és a gyökérport adatai (csak olvasható állapot). */
+function hidMonitor(sw, e) {
+  const fut_ = !e.letiltva;
+  const parok = [['state', fut_ ? 'enabled' : 'disabled'], ['current-mac-address', macSzoveg(e.mac)]];
+  const pel = foPeldany(sw);
+  if (sw.stp.mod === 'none' || !pel || !pel.gyoker) {
+    parok.push(['root-bridge', 'yes'], ['root-bridge-id', hidAzon({ prio: sw.stp.prio, mac: e.mac })], ['root-path-cost', '0'], ['root-port', 'none']);
+  } else {
+    const gyoker = stpGyoker(sw, pel);
+    parok.push(['root-bridge', gyoker ? 'yes' : 'no'], ['root-bridge-id', hidAzon(pel.gyoker.root)], ['root-path-cost', String(pel.gyoker.cost)],
+      ['root-port', gyoker ? 'none' : pel.gyokerPort || 'none']);
+  }
+  const tagok = sw.hidPortok.filter((x) => x.hid === e.nev && !x.letiltva);
+  parok.push(['port-count', String(tagok.length)]);
+  if (pel && sw.stp.mod !== 'none') {
+    const kijelolt = tagok.filter((x) => { const pp = pel.portok.get(x.interfesz); return pp && pp.szerep === 'kijelolt'; }).length;
+    parok.push(['designated-port-count', String(kijelolt)]);
+  }
+  parok.push(['fast-forward', 'yes']);
+  return monitorSorok(parok);
+}
+
+/** /interface bridge port monitor – a port STP-szerepe és állapota. */
+function hidPortMonitor(sw, e) {
+  const p = sw.portok.find((x) => x.nev === e.interfesz);
+  const pel = foPeldany(sw);
+  const pp = pel && pel.portok.get(e.interfesz);
+  const SZEREP = { gyoker: 'root-port', kijelolt: 'designated-port', alternativ: 'alternate-port', tartalek: 'backup-port', letiltva: 'disabled-port' };
+  const szerep = !p || e.letiltva || !pp ? 'disabled-port' : SZEREP[pp.szerep];
+  const tovabbit = !!pp && pp.allapot === 'fwd';
+  const tanul = !!pp && (pp.allapot === 'fwd' || pp.allapot === 'lrn');
+  const c = portCfg(sw, e.interfesz);
+  const sorszam = p ? sw.portok.indexOf(p) + 1 : 0;
+  return monitorSorok([
+    ['status', e.letiltva ? 'disabled' : 'in-bridge'], ['port-number', String(sorszam)], ['role', szerep],
+    ['edge-port', p && pp && !e.letiltva && edgeVan(sw, p) ? 'yes' : 'no'], ['edge-port-discovery', c.edge === undefined || c.edge === 'auto' ? 'yes' : 'no'],
+    ['point-to-point-port', c.linkTipus === 'osztott' ? 'no' : 'yes'], ['external-fdb', 'no'],
+    ['sending-rstp', sw.stp.mod === 'stp' ? 'no' : 'yes'], ['learning', tanul ? 'yes' : 'no'], ['forwarding', tovabbit ? 'yes' : 'no'],
+  ]);
+}
+
+/** /interface bridge msti – a MSTP-példányok (a VLAN–példány leképezés). */
+const mstiLista = {
+  lista: true,
+  nevMezo: 'identifier',
+  szekcio: '/interface bridge msti',
+  elemek: (sw) => sw.stp.mstiK,
+  tulajdonsagok: [
+    { nev: 'bridge', tipus: 'hid', mezo: 'hid', kotelezo: true, sugo: 'Melyik bridge-hez tartozzon a példány' },
+    { nev: 'identifier', tipus: 'szam', min: 1, max: 31, mezo: 'id', kotelezo: true, sugo: 'A példány azonosítója (1–31; a 0 a CIST, az mindig van)' },
+    { nev: 'vlan-mapping', tipus: 'vlanLista', mezo: 'vlanok', alap: '', sugo: 'A példányhoz tartozó VLAN-ok (a többi VLAN a 0. példányban marad)' },
+    {
+      nev: 'priority', tipus: 'hex', min: 0, max: 61440, lepes: 4096, alap: '0x8000', sugo: 'A bridge prioritása ebben a példányban (hexa, 0x1000 többszöröse)',
+      olvas: (e) => hexSzoveg(e.prio),
+      ir: (e, v) => { e.prio = v; },
+    },
+    KOMMENT,
+  ],
+  zaszlok: [],
+  oszlopok: [
+    { cim: 'BRIDGE', ertek: (e) => e.hid },
+    { cim: 'IDENTIFIER', ertek: (e) => String(e.id), jobbra: true },
+    { cim: 'VLAN-MAPPING', ertek: (e) => e.vlanok },
+    { cim: 'PRIORITY', ertek: (e) => hexSzoveg(e.prio) },
+  ],
+  hozzaad(sw, ertekek) {
+    if (ertekek.identifier !== undefined && sw.stp.mstiK.some((m) => m.id === ertekek.identifier)) return 'failure: such instance already exists';
+    const m = { hid: '', id: 0, vlanok: '', prio: 0x8000, komment: '' };
+    sw.stp.mstiK.push(m);
+    return { elem: m };
+  },
+  modosit(sw, e, ertekek) {
+    if (ertekek.identifier !== undefined && ertekek.identifier !== e.id && sw.stp.mstiK.some((m) => m.id === ertekek.identifier)) return 'failure: such instance already exists';
+    return null;
+  },
+  torol(sw, e) {
+    sw.stp.mstiK = sw.stp.mstiK.filter((x) => x !== e);
+  },
+  utana: stpUtana,
+  reszletek(sw, e) {
+    return [['bridge', e.hid], ['identifier', String(e.id)], ['vlan-mapping', e.vlanok], ['priority', hexSzoveg(e.prio)]];
   },
 };
 
@@ -413,6 +594,7 @@ export const MENUFA = {
             { nev: 'host', sugo: 'A bridge MAC-táblája: melyik MAC-cím melyik porton (és VLAN-ban) van', adat: bridgeHostLista, almenuk: [] },
             { nev: 'port', sugo: 'A bridge portjai és VLAN-beállításaik (PVID, kerettípus, bemeneti szűrés)', adat: bridgePortLista, almenuk: [] },
             { nev: 'vlan', sugo: 'A bridge VLAN-táblája: VLAN-onként a címkézett és címkézetlen tagok', adat: bridgeVlanLista, almenuk: [] },
+            { nev: 'msti', sugo: 'MSTP-példányok: melyik VLAN-ok tartoznak az egyes feszítőfákhoz', adat: mstiLista, almenuk: [] },
           ],
         },
         { nev: 'vlan', sugo: 'VLAN-interfészek: a switch saját „lába” egy VLAN-ban (pl. a kezelő IP-címhez)', adat: vlanLista, almenuk: [] },
@@ -461,6 +643,7 @@ export const EXPORT_SORREND = [
   ['interface', 'ethernet'],
   ['interface', 'vlan'],
   ['interface', 'bridge', 'port'],
+  ['interface', 'bridge', 'msti'],
   ['interface', 'bridge', 'vlan'],
   ['ip', 'address'],
   ['ip', 'route'],

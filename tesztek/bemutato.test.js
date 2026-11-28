@@ -67,7 +67,8 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
         // A PC IP-címének átírása (a hálózati kezelés lépéseihez) az ipBeallit-tal megy, nem itt.
       }
       // Routereknél a RIP 30 másodperces frissítését, OSPF-nél a 40 másodperces Wait- és Dead-időt is ki kell várni.
-      f.lep(!vanRouter ? (gyarto === 'mikrotik' || f.feladat.gyarto === 'mikrotik' ? 20000 : 10000)
+      f.lep(f.feladat.stp ? 60000 // a feszítőfa összeállása (PVST+: ~30–50 s)
+        : !vanRouter ? (gyarto === 'mikrotik' || f.feladat.gyarto === 'mikrotik' ? 20000 : 10000)
         : azon.startsWith('ospf') ? 60000 : azon.startsWith('eigrp') ? 30000 : 40000);
     } else if (l.hol === 'eszkoz') {
       valasztott = l.eszkoz;
@@ -82,7 +83,7 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
       // PC-űrlap: az IP-címek a lépés feltételeiből
       const kesz = Array.isArray(l.kesz) ? l.kesz : [l.kesz];
       for (const c of kesz) if (c.tipus === 'pc-ip') ipBeallit(f.eszkoz(c.eszkoz), { ip: c.ip, maszk: c.maszk, atjaro: c.atjaro });
-      f.lep(5000);
+      f.lep(f.feladat.stp ? 60000 : 5000);
     }
     v.frissit();
     assert.ok(v.index > elotte, `${azon} #${mag}: a(z) ${elotte + 1}. lépés teljesült („${l.szoveg}”)`);
@@ -96,6 +97,13 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
 for (const azon of ['vlan-1', 'vtp-1', 'rip-1', 'ospf-1', 'ospf-2', 'mgmt-1', 'eigrp-1', 'bgp-1', 'svi-1', 'routed-1']) {
   test(`${azon}: a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag) > 10);
+  });
+}
+
+// Feszítőfa-feladatok: a „bemutato” lépéseit a hálózat összeállására várva játssza végig (60 s lépésenként).
+for (const azon of ['stp-1', 'stp-2', 'stp-3', 'mt-stp-1', 'mt-stp-2']) {
+  test(`${azon}: a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag) >= 8);
   });
 }
 

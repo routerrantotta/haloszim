@@ -54,6 +54,7 @@
 
 import { macNevbol } from '../mag/ethernet.js';
 import { l3PortKeszit, sviLetrehoz } from '../mag/l3.js';
+import { ujStp } from '../mag/stp.js';
 
 /** Az alapértelmezett gépnév. */
 export const ALAP_HOSTNAME = 'Switch';
@@ -110,6 +111,7 @@ export function ujSwitch2960(beallitasok = {}) {
     vtpRevizio: 0,
     vtpModositva: null,
     vtpMd5Hiba: null,
+    stp: ujStp('cisco'),
   };
 }
 

@@ -19,6 +19,7 @@ import { ospfParancsok } from './parancsok/ospf.js';
 import { eigrpParancsok } from './parancsok/eigrp.js';
 import { bgpParancsok } from './parancsok/bgp.js';
 import { l3SwitchParancsok, l3MegNincsParancsok } from './parancsok/l3switch.js';
+import { stpParancsok } from './parancsok/stp.js';
 import { portTipusok } from '../../modell/switch.js';
 import { routerPortTipusok } from '../../modell/router.js';
 
@@ -36,7 +37,7 @@ export const ios = {
   felirat: 'IOS-szerű parancssor',
   modok: MODOK,
   kezdoMod: 'felhasznalo',
-  parancsok: [...alapParancsok, ...vlanParancsok, ...interfeszParancsok, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...megNincsParancsok],
+  parancsok: [...alapParancsok, ...vlanParancsok, ...interfeszParancsok, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...megNincsParancsok],
   formazHiba,
   formazSugo,
 
@@ -81,7 +82,7 @@ export const iosRouter = {
 export const iosL3Switch = {
   ...ios,
   parancsok: [
-    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...showParancsok, ...vtpParancsok],
+    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok],
     ...l3SwitchParancsok,
     ...l3MegNincsParancsok,
   ],
