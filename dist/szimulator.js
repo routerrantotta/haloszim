@@ -1,4 +1,4 @@
-/* Haloszim v0.14.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.15.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -17713,7 +17713,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.14.0" : "fejlesztői";
+  var VERZIO = true ? "0.15.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK = [

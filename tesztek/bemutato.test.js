@@ -101,11 +101,15 @@ for (const azon of ['vlan-1', 'vtp-1', 'rip-1', 'ospf-1', 'ospf-2', 'mgmt-1', 'e
 }
 
 // Feszítőfa-feladatok: a „bemutato” lépéseit a hálózat összeállására várva játssza végig (60 s lépésenként).
-for (const azon of ['stp-1', 'stp-2', 'stp-3', 'mt-stp-1', 'mt-stp-2']) {
+for (const azon of ['stp-1', 'stp-2', 'stp-3', 'mt-stp-1', 'mt-stp-2', 'stp-gyak']) {
   test(`${azon}: a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag) >= 8);
   });
 }
+
+test('stp-gyak (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
+  for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('stp-gyak', mag, 'mikrotik') >= 8);
+});
 
 test('vlan-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('vlan-1', mag, 'mikrotik') > 10);

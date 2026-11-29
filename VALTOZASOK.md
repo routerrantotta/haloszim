@@ -2,6 +2,27 @@
 
 A legújabb van felül.
 
+## v0.15 – 2026-11-29 – Összefoglaló STP-gyakorlás (Cisco és MikroTik)
+
+- **Új feladat: „Feszítőfa a gyakorlatban: jóslás, gyökérhíd, költség, védelem”** (`stp-gyak`, új feladattípus:
+  **STP – összefoglaló gyakorlás**, haladó). A weboldal STP-leckéinek (elmélet 1–3, Cisco 1–3, MikroTik 1) anyagát
+  kéri számon egyetlen hálózaton, **gyártóváltóval**: Cisco (2960 jellegű) vagy MikroTik (CRS326 jellegű) switchekkel.
+  A leckék szövegét nem használja.
+- **Topológia:** két elosztó (DSW1, DSW2, gerinckábellel összekötve) és két hozzáférési switch (ASW1, ASW2), mindkettő
+  mindkét elosztóba bekötve, két PC. 5 kábel, 4 switch → a számlálási szabály szerint 5 − 4 + 1 = 2 blokkolt port.
+  A MAC-címek rögzítettek: gyárilag **egy hozzáférési switch (ASW2) a gyökér, és a gerinc blokkol** – ezt kell
+  megjósolni, majd kijavítani.
+- **Hét teendő:** jóslás és ellenőrzés (gyökérhíd, gyökérport, blokkolt portok száma) → gyors mód (Cisco: PVST+ →
+  Rapid PVST+; MikroTik: protocol-mode=stp → rstp) → gyökérhíd és tartalék gyökér (root primary / secondary, ill.
+  priority=0x1000 / 0x2000) → költséggel terelt forgalom (ASW2 DSW2 felé megy, `spanning-tree cost`, ill. `path-cost`)
+  → PortFast / edge + BPDU Guard a PC-k portjain → kiesés-próba (port le, ping, vissza) → a blokkolt portok újraszámolása.
+  Bemutató: 18 lépés és 18 cél gyártónként (ellenpróbával). Véletlen adatok: VLAN-szám,
+  költség (30/50/100/200), PC-címek. Magyarázat: a négy döntés ezen a hálózaton, klasszikus és gyors fa, Cisco–MikroTik
+  összevetés, ellenőrző kérdések, a szimulátor egyszerűsítései; a Cisco-változat a PVST+ VLAN-onkénti fáját is megmutatja
+  (a VLAN 1-nek külön gyökere marad).
+- A motor és a parancsok nem változtak (a v0.14 STP-motorja elég volt). Tesztek: **272** (új: a stp-gyak bemutatója
+  Cisco- és MikroTik-változatban, 4 adatváltozattal; a feladatfájl formai ellenőrzése mindkét változatra).
+
 ## v0.14 – 2026-11-28 – Feszítőfa (STP): PVST+, Rapid PVST+, MST, védelmek – Cisco és MikroTik
 
 - **Új motor: feszítőfa-protokoll** (**src/mag/stp.js**): a switchek BPDU-kat cserélnek a szimulált órán, gyökérhidat
