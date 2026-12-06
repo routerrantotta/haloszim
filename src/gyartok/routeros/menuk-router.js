@@ -70,7 +70,7 @@ function cimIr(c, hossz) {
 
 const routerIpAddress = {
   ...ipAddressLista,
-  tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether'] } : t)),
+  tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether', 'bond'] } : t)),
   zaszlok: [
     { betu: 'X', nev: 'DISABLED', fn: (e) => e.letiltva, csakHaVan: true },
     { betu: 'D', nev: 'DYNAMIC', fn: () => false },

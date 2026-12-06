@@ -2,6 +2,32 @@
 
 A legújabb van felül.
 
+## v0.17 – 2026-12-06 – EtherChannel és bonding: három új feladat (Cisco és MikroTik)
+
+- **Három új feladat, új feladattípus: „EtherChannel”** – a link-aggregáció (több kábel egy logikai linkként) laborja. A weboldal leckéinek szövegét nem használják.
+  - **„EtherChannel: LACP és statikus köteg”** (`etherchannel-1`, haladó, **Cisco és MikroTik**): három switch egymás után kötve; SW1–SW2 között LACP-köteg
+    (active / passive), SW2–SW3 között statikus (`on` / `balance-xor`); trunk a Port-channelen, terheléselosztás (`port-channel load-balance` /
+    `transmit-hash-policy`), kiesés-próba. Véletlen adatok: VLAN, hostok, hash-mód. 15 / 13 lépéses bemutató.
+  - **„EtherChannel hibakeresés: PAgP és hibás párosítások”** (`etherchannel-2`, haladó, **Cisco**): négy switch, három elrontott köteg – PAgP auto–auto
+    (senki nem kezdeményez), statikus `on` és LACP `active` (a feszítőfa védelme err-disabled állapotba teszi), eltérő portmód a kötegben (`s`). Javítás
+    `show etherchannel summary` alapján. 9 lépéses bemutató, 7 cél. A PAgP csak Cisco-saját: a magyarázat kimondja, hogy MikroTikben nincs.
+  - **„EtherChannel összefoglaló: routolt köteg”** (`etherchannel-gyak`, haladó, **Cisco és MikroTik**): két L3 eszköz között routolt Port-channel / bond
+    (`no switchport` + IP a Port-channelen; MikroTiken IP a bondon, nem bridge-port), statikus útvonalak, terheléselosztás, kiesés-próba. 17 / 15 lépéses bemutató.
+- **Új motor: link-aggregáció** (src/mag/etherchannel.js) – logikai port (Cisco Port-channel, MikroTik bond) a switch portlistájában; a tagok
+  tárgyalása (LACP active / passive, PAgP desirable / auto, statikus), állapotjelzők (`P`, `I`, `s`, `D`, `H`), legfeljebb 8 tag, azonos beállítású tagok
+  (sebesség, portmód, VLAN, routolt), a tárgyalás néhány másodperces késleltetése, a kiesett tag átterelése, és a hash alapú tagválasztás (egy folyam = egy tag).
+  A feszítőfa, a MAC-tanulás, a VLAN-szűrés és a bridge a logikai portot egyetlen portként látja. Hibás statikus köteg (az egyik oldal `on`, a másik egyeztet) feszítőfa mellett
+  err-disabled állapotba kerül (`%SPANTREE-2-CHNL_MISCFG`, `%PM-4-ERR_DISABLE`); a `shutdown` / `no shutdown` oldja fel.
+- **Új IOS-parancsok:** `channel-group N mode on|active|passive|desirable|auto` (és `no channel-group`), `interface port-channel N` (és `no interface`),
+  `port-channel load-balance`, `port-channel min-links`, `show etherchannel [summary|port-channel|protocol|load-balance|detail]`, `show lacp [neighbor|internal|sys-id]`,
+  `show pagp [neighbor|internal]`, `test etherchannel load-balance`. A Port-channel beállításai (switchport) a tagokra is érvényesek.
+  A 3560-as L3 switchen a Port-channel routolt port is lehet (`no switchport` + `ip address`).
+- **Új RouterOS-menü:** `/interface bonding` (`add`, `set`, `remove`, `print`, `monitor`, `export`): `mode=802.3ad|balance-xor|active-backup|…`, `slaves`, `lacp-mode`,
+  `lacp-rate`, `transmit-hash-policy`, `min-links`, `primary`. A bond bridge-port is lehet, IP-címe is lehet (ha nem bridge-port); a bridge-portot nem lehet taggá tenni.
+- **Új ellenőrző céltípusok:** `ec-csatorna`, `ec-hiba`, `ec-hash`, `ec-trunk`, `ec-l3` (src/feladat/ellenorzo-csatorna.js).
+- A letiltott (err-disabled) csatorna a `shutdown` / `no shutdown` paranccsal a tagon vagy a Port-channelen is feloldható.
+- Tesztek: új tesztek/etherchannel.test.js (10 teszt), a bemutatók 5 új esettel; összesen 320 teszt.
+
 ## v0.16 – 2026-11-29 – ACL és tűzfal: két új gyakorló feladat (Cisco és MikroTik)
 
 - **Két új feladat, új feladattípus: „ACL és tűzfal”** – a weboldal ACL- és tűzfal-leckéinek (acl-1 … acl-4, MikroTik – tűzfal,

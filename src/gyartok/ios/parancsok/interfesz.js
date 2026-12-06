@@ -6,6 +6,13 @@ import { SZO } from './alap.js';
 import { portKeres } from '../../../modell/switch.js';
 import { portValtozott } from '../../../mag/halozat.js';
 import { poVaros } from './etherchannel.js';
+import { csatornaValtozott, poKeres } from '../../../mag/etherchannel.js';
+
+/** A köteg hibás állapota (err-disabled) a port vagy a Port-channel „shutdown / no shutdown” parancsával oldódik fel. */
+function csatornaHibaTorol(sw, p) {
+  const po = p.logikai ? p : p.csatorna && poKeres(sw, p.csatorna.po);
+  if (po) po.errdisabled = null;
+}
 
 const INTERFACE_SZO = { szo: 'interface', sugo: 'Interfész (port) kiválasztása a beállításhoz' };
 const IF_MODOK = ['konfig-if', 'konfig-if-tartomany', 'konfig-if-l3', 'konfig-if-svi'];
@@ -40,6 +47,7 @@ export const interfeszKozos = [
       for (const nev of ctx.kontextus.portok) {
         const p = portKeres(ctx.eszkoz, nev);
         p.errdisabled = null;
+        csatornaHibaTorol(ctx.eszkoz, p);
         if (!p.leallitva) {
           p.leallitva = true;
           ctx.naplo(`%LINK-5-CHANGED: Interface ${p.nev}, changed state to administratively down`);
@@ -58,7 +66,11 @@ export const interfeszKozos = [
       for (const nev of ctx.kontextus.portok) {
         const p = portKeres(ctx.eszkoz, nev);
         p.errdisabled = null;
-        if (!p.leallitva) continue;
+        csatornaHibaTorol(ctx.eszkoz, p);
+        if (!p.leallitva) {
+          csatornaValtozott(ctx.eszkoz, { azonnal: true });
+          continue;
+        }
         p.leallitva = false;
         portValtozott(ctx.eszkoz, p);
         // Az SVI-nek nincs kábele: ha a VLAN-ban van működő port, azonnal feljön.

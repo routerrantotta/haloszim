@@ -4,7 +4,7 @@ Böngészőben futó, feladat-alapú hálózati szimulátor a [routerrantotta.hu
 
 **Kipróbálás:** https://routerrantotta.github.io/haloszim/ (fejlesztői kipróbáló oldal)
 
-Jelenleg (v0.16) tizennyolc feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
+Jelenleg (v0.17) huszonegy feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
 (2 switch, 4 PC – Cisco vagy MikroTik eszközökkel, a „Gyártó” választóval), **VTP: server, transparent, client**
 (3 switch, 4 PC), **Menedzsment-VLAN és Safe Mode (MikroTik)** (a switch hálózaton át, SSH-val kezelve – ki is
 lehet zárni magad), és a **Dinamikus routing** csoportban
@@ -13,7 +13,7 @@ lehet zárni magad), és a **Dinamikus routing** csoportban
 **EIGRP (IPv4 és IPv6)** (3 router soros vonalakkal – egy gyors és egy lassú úttal –, successor és feasible successor,
 DUAL, auto-summary és hibatűrés), és **BGP alapok (eBGP, három AS)** (3 router, 3 AS – Cisco vagy MikroTik
 routerekkel –, AS_PATH, legjobb út, beépített hiba és hibatűrés), valamint a többrétegű (L3) switchekkel: **VLAN-ok közötti routing SVI-vel**
-(3 VLAN, egy L3 switch – Cisco vagy MikroTik) és **routolt port két L3 switch között, statikus útvonalakkal** (Statikus routing), valamint a feszítőfával (STP): **STP – Cisco IOS** (PVST+ és a gyökérhíd; Rapid PVST+ és MST; PortFast, BPDU Guard és a többi védelem – három switch, háromszögben) és **MikroTik – STP** (RSTP a RouterOS 7-en; MSTP és együttműködés Cisco-val közös MST-régióban), és egy **összefoglaló STP-gyakorlás** (négy switch – Cisco vagy MikroTik –: jóslás, gyors mód, gyökérhíd, költség, élport-védelem, kiesés-próba), valamint az **ACL és tűzfal** csoportban **ACL a gyakorlatban** (standard, kiterjesztett, VTY-védelem; MikroTiken címlisták és saját láncok) és **Tűzfal a peremrouteren** (Cisco Zone-Based Firewall; MikroTiken zónák interfészlistákkal és connection-state) – egy router, négy hálózat, web- és DNS-szerverrel. Minden feladat három módban
+(3 VLAN, egy L3 switch – Cisco vagy MikroTik) és **routolt port két L3 switch között, statikus útvonalakkal** (Statikus routing), valamint a feszítőfával (STP): **STP – Cisco IOS** (PVST+ és a gyökérhíd; Rapid PVST+ és MST; PortFast, BPDU Guard és a többi védelem – három switch, háromszögben) és **MikroTik – STP** (RSTP a RouterOS 7-en; MSTP és együttműködés Cisco-val közös MST-régióban), és egy **összefoglaló STP-gyakorlás** (négy switch – Cisco vagy MikroTik –: jóslás, gyors mód, gyökérhíd, költség, élport-védelem, kiesés-próba), valamint az **ACL és tűzfal** csoportban **ACL a gyakorlatban** (standard, kiterjesztett, VTY-védelem; MikroTiken címlisták és saját láncok) és **Tűzfal a peremrouteren** (Cisco Zone-Based Firewall; MikroTiken zónák interfészlistákkal és connection-state) – egy router, négy hálózat, web- és DNS-szerverrel, valamint az **EtherChannel** csoportban **LACP és statikus köteg** (Cisco és MikroTik), **hibakeresés: PAgP és hibás párosítások** (Cisco) és **routolt köteg** (összefoglaló, Cisco és MikroTik). Minden feladat három módban
 játszható: **Oktató** (parancsokkal és lépésről lépésre vezető buborékokkal), **Gyakorló** (csak a cél, tippekkel), **Vizsga** (önellenőrzés, időméréssel,
 Beadás gombbal); gyakorló és vizsga módban minden indításkor más adatokkal, megosztható változatlinkkel.
 Minden feladat végén magyarázat van. A Cisco switchek (2960 jellegű) és a routerek (ISR 4331 jellegű)

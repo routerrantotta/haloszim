@@ -31,6 +31,7 @@ import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes } from '../mag/bgp.j
 import { portKeres } from '../modell/switch.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { STP_CELOK } from './ellenorzo-stp.js';
+import { CSATORNA_CELOK } from './ellenorzo-csatorna.js';
 import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
 import { esRag, nevelo } from '../magyar.js';
 
@@ -58,6 +59,8 @@ function kovSzoveg(k) {
 const ALLAPOT_CELOK = {
   /** Feszítőfa (STP) célok – lásd ellenorzo-stp.js. */
   ...STP_CELOK,
+  /** EtherChannel / bonding célok – lásd ellenorzo-csatorna.js. */
+  ...CSATORNA_CELOK,
   /** Csomagszűrés (ACL, ZBF, MikroTik tűzfal) – lásd ellenorzo-tuzfal.js. */
   ...TUZFAL_ALLAPOT_CELOK,
   /** A MikroTik-switch kezelő IP-címe egy VLAN-interfészen (lásd ellenorzo-mikrotik.js). */

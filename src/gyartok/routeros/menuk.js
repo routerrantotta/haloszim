@@ -491,7 +491,7 @@ const vlanLista = {
   tulajdonsagok: [
     { nev: 'name', tipus: 'nev', mezo: 'nev', sugo: 'A VLAN-interfész neve' },
     { nev: 'vlan-id', tipus: 'szam', min: 1, max: 4094, mezo: 'vlanId', kotelezo: true, sugo: 'A VLAN azonosítója (ezt a címkét kapják a keretei)' },
-    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'bridge', 'vlan'], mezo: 'interfesz', kotelezo: true, sugo: 'Melyik interfészen (pl. a bridge-en) legyen ez a VLAN' },
+    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'bond', 'bridge', 'vlan'], mezo: 'interfesz', kotelezo: true, sugo: 'Melyik interfészen (pl. a bridge-en) legyen ez a VLAN' },
     KOMMENT,
     LETILTVA,
   ],
@@ -542,7 +542,7 @@ export const ipAddressLista = {
       ir: (e, v) => { e.cim = v.cim; e.hossz = v.hossz; },
     },
     { nev: 'network', tipus: 'nev', olvas: (e) => halozatSz(e), csakOlvas: true, sugo: 'A hálózat címe (a címből számolja ki)' },
-    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'bridge', 'vlan'], mezo: 'interfesz', kotelezo: true, sugo: 'Melyik interfészen legyen a cím' },
+    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'bond', 'bridge', 'vlan'], mezo: 'interfesz', kotelezo: true, sugo: 'Melyik interfészen legyen a cím' },
     KOMMENT,
     LETILTVA,
   ],

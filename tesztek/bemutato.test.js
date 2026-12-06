@@ -107,6 +107,12 @@ for (const azon of ['stp-1', 'stp-2', 'stp-3', 'mt-stp-1', 'mt-stp-2', 'stp-gyak
   });
 }
 
+for (const [azon, gy] of [['etherchannel-1', 'cisco'], ['etherchannel-1', 'mikrotik'], ['etherchannel-2', 'cisco'], ['etherchannel-gyak', 'cisco'], ['etherchannel-gyak', 'mikrotik']]) {
+  test(`${azon} (${gy}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gy) >= 8);
+  });
+}
+
 test('stp-gyak (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('stp-gyak', mag, 'mikrotik') >= 8);
 });

@@ -389,6 +389,30 @@ emlékezetből (E) dolgoztunk; gyártói dokumentáció szövegét nem másoltuk
 | `telnet <cím> <port>` (PC) | `Connecting To X...`, sikertelen: `Could not open connection to the host, on port P: Connect failed` | E | ellenőrizendő; a sikeres kapcsolatnál a valódi kliens képernyője helyett szimulátor-megjegyzés |
 | `nslookup <név> <szerver>` (PC) | `Server:  UnKnown`, `Address:  …`, `Name: …`, `Address: …`; időtúllépésnél `DNS request timed out.` / `    timeout was 2 seconds.` / `*** Request to UnKnown timed-out`; ismeretlen névnél `*** UnKnown can't find X: Non-existent domain` | E | ellenőrizendő (a fordított névfeloldás kérése kimarad) |
 
+### EtherChannel és bonding – v0.17
+
+Utánzott működés: Cisco IOS 15 jellegű EtherChannel (`channel-group`, Port-channel, LACP, PAgP, statikus), valamint RouterOS 7 jellegű
+`/interface bonding` (802.3ad, balance-xor, active-backup). A parancsok és kimenetek általános ismeretből és emlékezetből (E) készültek,
+a weboldal saját leckéinek mintakimeneteit követik; gyártói dokumentáció szövegét nem másoltuk. **Minden sor „ellenőrizendő”**.
+
+| Parancs / üzenet | A szimulátor kimenete | Forrás | Állapot |
+|------------------|-----------------------|--------|---------|
+| `show etherchannel summary` | a jelzések magyarázata (`D - down`, `P - bundled in port-channel`, `I - stand-alone`, `s - suspended`, `H - Hot-standby`, `R - Layer3`, `S - Layer2`, `U - in use` …), `Number of channel-groups in use`, `Number of aggregators`, soronként `1      Po1(SU)         LACP      Gi0/1(P)    Gi0/2(P)` | E | ellenőrizendő (az oszlopok szélessége) |
+| `show etherchannel port-channel`, `protocol`, `load-balance`, `detail` | rövidített alakok: a Port-channel adatai, a protokoll neve, `EtherChannel Load-Balancing Configuration:` + `src-mac`, a tagok részletei | E | ellenőrizendő (a részletes kimenet rövidített) |
+| `show lacp neighbor`, `show lacp internal`, `show pagp neighbor`, `show pagp internal` | rövidített: a saját és a partner azonosítója, a portállapotok (`SA`, `SP`…), PAgP: `Learn Method`, `Partner Name` | E | **ellenőrizendő** (a mezők köre és a jelzők) |
+| `channel-group` hibaüzenetek | `Command rejected (Channel protocol mismatch for interface Fa0/21 in group 2): the interface can not be added to the channel group`; `% Interface is not a physical port; it can not be added to a channel-group.` | E | **ellenőrizendő** (a pontos szöveg) |
+| EtherChannel-naplóüzenetek | `%EC-5-BUNDLE: Interface Gi0/1 joined port-channel Po1`, `%EC-5-UNBUNDLE: …`, `%LINK-3-UPDOWN: Interface Port-channel1, changed state to up`, `%SPANTREE-2-CHNL_MISCFG: Detected loop due to etherchannel misconfiguration of Po2 Fa0/21 Fa0/22`, `%PM-4-ERR_DISABLE: channel-misconfig (STP) error detected on Po2, putting Po2 in err-disable state` | E | ellenőrizendő |
+| `/interface bonding print`, `monitor` | `Flags: R - RUNNING`, soronként `name=… mtu=1500 mac-address=… slaves=… mode=… transmit-hash-policy=…` (+ `lacp-rate`, `lacp-mode` 802.3ad módban); a monitor: `mode`, `active-ports`, `inactive-ports`, `lacp-system-id`, `partner-system-id` | E | ellenőrizendő (a monitor mezői rövidítettek) |
+
+### Szándékos egyszerűsítések (v0.17-től, EtherChannel)
+
+- A tárgyalás néhány másodperc alatt „zajlik le” (a kötegbe lépés 3 s, a kiesés és a statikus kötegelés azonnali); a LACPDU-k és PAgP-csomagok nem látszanak a hálózaton.
+- A kötegben a keret útját egyszerűsített hash adja (Cisco: `src-mac` gyári, `dst-mac`, `src-dst-mac`, `src-ip`, `dst-ip`, `src-dst-ip`; MikroTik: `layer-2`, `layer-2-and-3`, `layer-3-and-4`);
+  a viselkedés (egy folyam = egy tag, a kiesett tag forgalma átterelődik) a valóshoz hasonló, a pontos tagválasztás nem.
+- A feszítőfa-védelem (hibás statikus köteg → err-disabled) csak aktív feszítőfa mellett működik, mint a valós switchen; a tagokat a `shutdown` / `no shutdown` állítja vissza.
+- Egy kötegnek legfeljebb 8 tagja van; a Port-channel sebessége a működő tagok összege; a speed és a duplex parancs még nincs meg (az eltérést a portmód és a VLAN-beállítás jelzi).
+- A PAgP csak Cisco–Cisco között működik; Cisco és MikroTik között csak LACP vagy statikus köteg áll össze. MikroTiken a `balance-rr` és a `broadcast` is statikusnak számít, az `active-backup`, `balance-tlb`, `balance-alb` nem kér partnerbeállítást.
+
 ### Szándékos egyszerűsítések (v0.16-tól, csomagszűrés)
 
 - A szállítási réteg modellje: TCP-nél csak a kapcsolódás és a bontás (SYN, SYN-ACK, ACK, FIN, RST), adat nincs; UDP-nél a
