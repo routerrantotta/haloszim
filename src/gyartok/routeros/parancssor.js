@@ -18,7 +18,7 @@
 import { gyoker } from './fa.js';
 import { vlanListaElemez, interfeszKeres, hidKeres } from '../../modell/mikrotik.js';
 import { ipSzam, ipSzoveg } from '../../mag/ip.js';
-import { tablaKiir, reszletesKiir, exportKiir, identityKiir, routerPingFolyamat } from './kimenetek.js';
+import { tablaKiir, reszletesKiir, exportKiir, identityKiir, routerPingFolyamat, sorszamok } from './kimenetek.js';
 import { l3Portok } from '../../mag/l3.js';
 
 // ---------------------------------------------------------------------------
@@ -81,6 +81,8 @@ const PARANCS_SUGO = {
   monitor: 'Az elem működés közbeni állapota (STP: gyökérhíd, port szerepe)',
   export: 'A beállítások kiírása parancsként (ebből a menüből és az almenükből)',
   ping: 'Ping egy IP-címre (az eszköz saját címéről)',
+  move: 'Elem áthelyezése a listában (move <melyiket> <ez elé>)',
+  'reset-counters': 'A számlálók nullázása',
 };
 
 /** Egy menüben elérhető parancsok. */
@@ -92,12 +94,14 @@ export function parancsok(menu) {
   if (a.csakOlvas) return ['print'];
   const ki = a.nincsAdd ? ['disable', 'enable', 'export', 'print', 'set'] : ['add', 'disable', 'enable', 'export', 'print', 'remove', 'set'];
   if (a.monitor) ki.splice(ki.indexOf('print') + 1, 0, 'monitor');
+  if (a.mozgathato) ki.splice(ki.indexOf('print'), 0, 'move');
+  if (a.szamlalokNullaz) ki.splice(ki.indexOf('set'), 0, 'reset-counters');
   return ki;
 }
 
 /** A parancs elfogad-e elem-megnevezést (numbers) első paraméterként. */
 function elemesParancs(parancs, menu) {
-  return menu.adat && menu.adat.lista && ['set', 'remove', 'enable', 'disable', 'monitor'].includes(parancs);
+  return menu.adat && menu.adat.lista && ['set', 'remove', 'enable', 'disable', 'monitor', 'move'].includes(parancs);
 }
 
 /** A parancs név=érték paraméterei. */
@@ -113,8 +117,8 @@ function nevesParameterek(parancs, menu) {
 }
 
 /** Pozícionális (név nélküli) szavak, amelyeket a parancs elfogad. */
-function pozicios(parancs) {
-  if (parancs === 'print') return ['detail'];
+function pozicios(parancs, menu) {
+  if (parancs === 'print') return ['detail', ...(menu && menu.adat && menu.adat.statisztika ? ['stats'] : []), 'where'];
   if (parancs === 'monitor') return ['once'];
   return [];
 }
@@ -189,6 +193,8 @@ export function utvonal(tokenek, kezdoMenu) {
 export function ertekElemez(t, nyers, sw) {
   const v = idezetNelkul(nyers);
   const nincs = { ok: false, hiba: `input does not match any value of ${t.nev}` };
+  // Saját értelmező a tulajdonság leírásában (pl. a tűzfalszabályok tagadható feltételei: !tcp, !192.168.0.0/16).
+  if (t.elemez) return t.elemez(v, sw, t);
   switch (t.tipus) {
     case 'nev':
       return v === '' ? { ok: false, hiba: `invalid value for argument ${t.nev}` } : { ok: true, ertek: v };
@@ -370,12 +376,26 @@ export function vegrehajt(sor, k) {
 function parancsFuttat(menu, parancs, tokenek, k) {
   const { sw } = k;
   const defs = nevesParameterek(parancs, menu);
-  const poz = pozicios(parancs);
+  const poz = pozicios(parancs, menu);
   const ertekek = {};
   const kulcsszavak = [];
   let numbers = null;
   let cim = null;
+  let cel = null;
+  let feltetelek = null;
   for (const t of tokenek) {
+    if (feltetelek) {
+      feltetelek.push(t);
+      continue;
+    }
+    if (parancs === 'print' && t.szoveg.length >= 2 && 'where'.startsWith(t.szoveg)) {
+      feltetelek = [];
+      continue;
+    }
+    if (parancs === 'move' && numbers !== null && cel === null && !t.szoveg.includes('=')) {
+      cel = t.szoveg;
+      continue;
+    }
     if (t.szoveg.includes('=') && !t.szoveg.startsWith('[')) {
       const { nev, ertek } = nevErtek(t.szoveg);
       const d = paramIllesztes(defs, nev);
@@ -402,11 +422,33 @@ function parancsFuttat(menu, parancs, tokenek, k) {
   }
 
   switch (parancs) {
-    case 'print':
+    case 'print': {
+      if (menu.adat.sajatPrint) return { kimenet: menu.adat.sajatPrint(sw, { feltetelek: feltetelek && whereSzuro(feltetelek, menu, sw) }) };
       if (!menu.adat.lista) return { kimenet: identityKiir(sw) };
+      if (feltetelek) {
+        const szuro = whereSzuro(feltetelek, menu, sw);
+        if (typeof szuro === 'string') return { kimenet: [szuro] };
+        const mind = menu.adat.elemek(sw);
+        const szamok = sorszamok(menu.adat, mind);
+        const marad = mind.filter(szuro);
+        const adat = { ...menu.adat, elemek: () => marad, eredetiSorszam: (e) => szamok[mind.indexOf(e)] };
+        if (kulcsszavak.includes('stats')) return { kimenet: menu.adat.statisztika(sw, adat) };
+        if (kulcsszavak.includes('detail') && adat.reszletek) return { kimenet: reszletesKiir(adat, sw, { detail: true }) };
+        if (kulcsszavak.includes('detail') || adat.reszletesKiiras) return { kimenet: reszletesKiir(adat, sw) };
+        return { kimenet: tablaKiir(adat, sw) };
+      }
+      if (kulcsszavak.includes('stats')) return { kimenet: menu.adat.statisztika(sw, menu.adat) };
       if (kulcsszavak.includes('detail') && menu.adat.reszletek) return { kimenet: reszletesKiir(menu.adat, sw, { detail: true }) };
       if (kulcsszavak.includes('detail') || menu.adat.reszletesKiiras) return { kimenet: reszletesKiir(menu.adat, sw) };
       return { kimenet: tablaKiir(menu.adat, sw) };
+    }
+    case 'move': {
+      if (numbers === null) return kerdez('numbers: ', (v) => (v.trim() === '' ? { kimenet: [] } : mozgat(menu, v, null, k)));
+      return mozgat(menu, numbers, cel, k);
+    }
+    case 'reset-counters':
+      menu.adat.szamlalokNullaz(sw);
+      return { kimenet: [] };
     case 'export':
       return { kimenet: exportKiir(sw, menu, k.ora) };
     case 'monitor': {
@@ -437,6 +479,64 @@ function parancsFuttat(menu, parancs, tokenek, k) {
     default:
       return { kimenet: [] };
   }
+}
+
+/**
+ * A print … where feltételei: név=érték (pontos egyezés), név~"minta" (reguláris kifejezés), and / or kapcsolat
+ * (balról jobbra). Az eredmény egy szűrőfüggvény, vagy hibaüzenet.
+ */
+function whereSzuro(tokenek, menu, sw) {
+  const a = menu.adat;
+  let fn = null;
+  let kapocs = 'and';
+  for (const t of tokenek) {
+    const sz = t.szoveg;
+    if (sz === 'and' || sz === 'or') {
+      kapocs = sz;
+      continue;
+    }
+    const m = /^([a-z0-9.-]+)(=|~)(.*)$/.exec(sz);
+    if (!m) return `syntax error (line 1 column ${t.kezdet + 1})`;
+    const [, nev, op, nyers] = m;
+    const tul = (a.tulajdonsagok || []).find((x) => x.nev === nev) || (a.szuroMezok || []).find((x) => x.nev === nev);
+    if (!tul) return `expected end of command (line 1 column ${t.kezdet + 1})`;
+    const ertek = idezetNelkul(nyers);
+    const olvaso = (e) => (tul.olvas || tul.mezo ? olvas(tul, e, sw) : '');
+    let egy;
+    if (op === '=') egy = (e) => olvaso(e) === ertek;
+    else {
+      let re;
+      try {
+        re = new RegExp(ertek);
+      } catch (e) {
+        return 'invalid regular expression';
+      }
+      egy = (e) => re.test(olvaso(e));
+    }
+    if (!fn) fn = egy;
+    else {
+      const elozo = fn;
+      fn = kapocs === 'or' ? (e) => elozo(e) || egy(e) : (e) => elozo(e) && egy(e);
+    }
+    kapocs = 'and';
+  }
+  return fn || (() => true);
+}
+
+/** move <elem> [<ez elé>]: az elem a megadott sorszámú elem elé kerül (cél nélkül a lista végére). */
+function mozgat(menu, numbers, cel, k) {
+  const a = menu.adat;
+  const ker = elemekKeres(numbers, menu, k.sw);
+  if (!ker.ok) return { kimenet: [ker.hiba] };
+  let celElem = null;
+  if (cel !== null) {
+    const c = elemekKeres(cel, menu, k.sw);
+    if (!c.ok) return { kimenet: [c.hiba] };
+    celElem = c.elemek[0];
+  }
+  a.mozgat(k.sw, ker.elemek, celElem);
+  if (a.utana) a.utana(k.sw);
+  return { kimenet: [], valtozott: true };
 }
 
 /** A switch kérdez (a következő beírt sor a válasz). */
@@ -516,6 +616,7 @@ function menuSugoElemek(menu) {
 
 /** A lehetséges értékek egy tulajdonsághoz (súgó, Tab). */
 function ertekLehetosegek(t, sw) {
+  if (t.lehetosegek) return t.lehetosegek(sw);
   switch (t.tipus) {
     case 'bool': return [{ nev: 'yes', sugo: 'igen' }, { nev: 'no', sugo: 'nem' }];
     case 'enum': return t.ertekek.map((v) => ({ nev: v, sugo: (t.ertekSugo && t.ertekSugo[v]) || '' }));
@@ -532,6 +633,7 @@ function ertekLehetosegek(t, sw) {
 
 /** Egy paraméter helyének leírása a súgóban (érték-formátum). */
 function ertekForma(t) {
+  if (t.forma) return t.forma;
   switch (t.tipus) {
     case 'szam': return `szám: ${t.min}..${t.max}`;
     case 'hex': return `hexa vagy tízes szám: 0x${t.min.toString(16)}..0x${t.max.toString(16)}, ${t.lepes ? `0x${t.lepes.toString(16)} többszöröse` : ''}`;
@@ -591,7 +693,8 @@ export function sugo(sor, k) {
   if (elemesParancs(u.parancs, u.menu) && !vanPozicios) {
     elemek.unshift({ nev: '<numbers>', sugo: 'melyik elem(ek): sorszám a print szerint (0, 1 …), név, vagy [find …]' });
   }
-  for (const p of pozicios(u.parancs)) if (p.startsWith(resz)) elemek.push({ nev: p, sugo: 'részletes lista, minden beállítással' });
+  const POZ_SUGO = { detail: 'részletes lista, minden beállítással', stats: 'a szabályok számlálói (bájt, csomag)', where: 'csak a feltételnek megfelelő elemek (pl. where chain=forward)', once: 'egyszeri kiírás' };
+  for (const p of pozicios(u.parancs, u.menu)) if (p.startsWith(resz)) elemek.push({ nev: p, sugo: POZ_SUGO[p] || '' });
   if (u.parancs === 'ping' && !vanPozicios) elemek.unshift({ nev: '<address>', sugo: 'a pingelendő IP-cím' });
   return sugoSorok(PARANCS_SUGO[u.parancs], elemek);
 }
@@ -648,7 +751,7 @@ export function kiegeszit(sor, k) {
     lista[lista.length - 1] = uj;
     return `${eleje}${d.nev}=${lista.join(',')}${nevek.length === 1 && d.tipus !== 'interfeszLista' ? ' ' : ''}`;
   }
-  const nevek = [...defs.map((d) => `${d.nev}=`), ...pozicios(u.parancs)].filter((n) => n.startsWith(s));
+  const nevek = [...defs.map((d) => `${d.nev}=`), ...pozicios(u.parancs, u.menu)].filter((n) => n.startsWith(s));
   if (!nevek.length) return null;
   const uj = nevek.length === 1 ? nevek[0] : kozosElotag(nevek);
   if (uj.length <= s.length) return null;

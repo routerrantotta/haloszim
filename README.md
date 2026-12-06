@@ -4,7 +4,7 @@ Böngészőben futó, feladat-alapú hálózati szimulátor a [routerrantotta.hu
 
 **Kipróbálás:** https://routerrantotta.github.io/haloszim/ (fejlesztői kipróbáló oldal)
 
-Jelenleg (v0.15) tizenhat feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
+Jelenleg (v0.16) tizennyolc feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
 (2 switch, 4 PC – Cisco vagy MikroTik eszközökkel, a „Gyártó” választóval), **VTP: server, transparent, client**
 (3 switch, 4 PC), **Menedzsment-VLAN és Safe Mode (MikroTik)** (a switch hálózaton át, SSH-val kezelve – ki is
 lehet zárni magad), és a **Dinamikus routing** csoportban
@@ -13,14 +13,14 @@ lehet zárni magad), és a **Dinamikus routing** csoportban
 **EIGRP (IPv4 és IPv6)** (3 router soros vonalakkal – egy gyors és egy lassú úttal –, successor és feasible successor,
 DUAL, auto-summary és hibatűrés), és **BGP alapok (eBGP, három AS)** (3 router, 3 AS – Cisco vagy MikroTik
 routerekkel –, AS_PATH, legjobb út, beépített hiba és hibatűrés), valamint a többrétegű (L3) switchekkel: **VLAN-ok közötti routing SVI-vel**
-(3 VLAN, egy L3 switch – Cisco vagy MikroTik) és **routolt port két L3 switch között, statikus útvonalakkal** (Statikus routing), valamint a feszítőfával (STP): **STP – Cisco IOS** (PVST+ és a gyökérhíd; Rapid PVST+ és MST; PortFast, BPDU Guard és a többi védelem – három switch, háromszögben) és **MikroTik – STP** (RSTP a RouterOS 7-en; MSTP és együttműködés Cisco-val közös MST-régióban), és egy **összefoglaló STP-gyakorlás** (négy switch – Cisco vagy MikroTik –: jóslás, gyors mód, gyökérhíd, költség, élport-védelem, kiesés-próba). Minden feladat három módban
+(3 VLAN, egy L3 switch – Cisco vagy MikroTik) és **routolt port két L3 switch között, statikus útvonalakkal** (Statikus routing), valamint a feszítőfával (STP): **STP – Cisco IOS** (PVST+ és a gyökérhíd; Rapid PVST+ és MST; PortFast, BPDU Guard és a többi védelem – három switch, háromszögben) és **MikroTik – STP** (RSTP a RouterOS 7-en; MSTP és együttműködés Cisco-val közös MST-régióban), és egy **összefoglaló STP-gyakorlás** (négy switch – Cisco vagy MikroTik –: jóslás, gyors mód, gyökérhíd, költség, élport-védelem, kiesés-próba), valamint az **ACL és tűzfal** csoportban **ACL a gyakorlatban** (standard, kiterjesztett, VTY-védelem; MikroTiken címlisták és saját láncok) és **Tűzfal a peremrouteren** (Cisco Zone-Based Firewall; MikroTiken zónák interfészlistákkal és connection-state) – egy router, négy hálózat, web- és DNS-szerverrel. Minden feladat három módban
 játszható: **Oktató** (parancsokkal és lépésről lépésre vezető buborékokkal), **Gyakorló** (csak a cél, tippekkel), **Vizsga** (önellenőrzés, időméréssel,
 Beadás gombbal); gyakorló és vizsga módban minden indításkor más adatokkal, megosztható változatlinkkel.
 Minden feladat végén magyarázat van. A Cisco switchek (2960 jellegű) és a routerek (ISR 4331 jellegű)
 IOS-szerű parancssorral kezelhetők (módok, rövidítés, `?` súgó, Tab, előzmények, valódi hibaüzenetek), a MikroTik
 switchek (CRS326 jellegű) és routerek (RB5009 jellegű) RouterOS-szerű parancssorral (menük, `add`/`set`/`print`/`export`, `[find …]`, rövidítés,
 `?`/F1 súgó, Tab, Safe Mode Ctrl+X-szel), a PC-k egy
-ablakban (IPv4- és IPv6-beállítás, `ping`, `tracert`, `ipconfig`, `arp -a`). A csomagok mozgása látszik a rajzon, az Ellenőrzés gomb
+ablakban (IPv4- és IPv6-beállítás, `ping`, `tracert`, `telnet <cím> <port>`, `nslookup`, `ipconfig`, `arp -a`). A csomagok mozgása látszik a rajzon, az Ellenőrzés gomb
 pedig eredményalapon – valódi ping- és szórásos próbákkal, ellenpróbával – nézi meg a megoldást.
 A változások listája: [VALTOZASOK.md](VALTOZASOK.md).
 
@@ -56,7 +56,8 @@ src/mag/          gyártófüggetlen motor: szimulált óra, hálózat és kábe
                   router (router.js: továbbítás, ICMP; utvonal.js: routing tábla; rip.js: RIPv2 és RIPng;
                   ospf.js: OSPFv2 és OSPFv3 – Hello, szomszédság, DR/BDR, LSDB, SPF;
                   eigrp.js: EIGRP IPv4-re és IPv6-ra – Hello, szomszédság, metrika, topológiatábla, DUAL, auto-summary;
-                  hid.js: MikroTik-bridge – VLAN-szűrés, PVID, VLAN-tábla, a switch saját címei)
+                  hid.js: MikroTik-bridge – VLAN-szűrés, PVID, VLAN-tábla, a switch saját címei;
+                  tuzfal.js: ACL, Zone-Based Firewall, MikroTik-tűzfal, kapcsolatkövetés)
 src/modell/       az eszközök állapota adatként (switch.js, mikrotik.js, router.js, pc.js)
 src/cli/          parancssor-értelmező, interfésznevek, switch- és PC-munkamenet
 src/gyartok/ios/  az IOS-szerű parancssor: módok, parancsok (adatként), hibaüzenetek, kimenetek

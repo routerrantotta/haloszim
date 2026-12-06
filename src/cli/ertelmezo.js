@@ -188,6 +188,17 @@ const PARAM_TIPUSOK = {
   },
 };
 
+/**
+ * Saját paramétertípus felvétele (pl. az ACL-sor nyelvtana a gyártói rétegből). A típus a fenti mezőket adja;
+ * maradékot kezelő típusnál a súgóhoz és a Tab-hoz még:
+ *   maradekSugo(e, tokenek, reszleges, kornyezet) → ugyanolyan eredmény, mint a sugo() (lista / szavak / hiba)
+ *   maradekKiegeszit(e, tokenek, reszleges, kornyezet) → a kiegészített szó vagy null
+ * (a tokenek a paraméter helyétől a már befejezett szavak).
+ */
+export function paramTipusHozzaad(nev, tipus) {
+  PARAM_TIPUSOK[nev] = tipus;
+}
+
 /** Egy hibás IPv4-címben hol kezdődik a hiba (a ^ jelhez): az első nem odaillő karakter. */
 function ipv4HibaHely(szoveg) {
   const reszek = szoveg.split('.');
@@ -499,6 +510,11 @@ function tartomanySugo(b, tokenek, reszleges, sor, kornyezet) {
   const p = b.maradekParam;
   const tipus = PARAM_TIPUSOK[p.elem.param];
   const eddigiTokenek = tokenek.slice(b.maradekIndex);
+  if (tipus.maradekSugo) {
+    const r = tipus.maradekSugo(p.elem, eddigiTokenek, reszleges, kornyezet);
+    if (!r.ok) return { ...r, tokenIndex: r.tokenIndex === undefined ? tokenek.length : b.maradekIndex + r.tokenIndex, gyokerKezdet: b.gyokerKezdet, tokenek };
+    return r;
+  }
   if (eddigiTokenek.length === 0) {
     if (reszleges === '') return { ok: true, fajta: 'lista', elemek: tipus.sugoElemek(p.elem, kornyezet), cr: false, gyoker: false };
     const szavak = tipus.reszleges(p.elem, reszleges, kornyezet);
@@ -545,7 +561,10 @@ export function kiegeszit(fak, mod, sor, kornyezet = {}) {
   if (!b.ok) return null;
   const eleje = sor.slice(0, utolso.kezdet);
   if (b.maradekParam) {
-    const t = PARAM_TIPUSOK[b.maradekParam.elem.param].kiegeszit(b.maradekParam.elem, utolso.szoveg, kornyezet);
+    const tipus = PARAM_TIPUSOK[b.maradekParam.elem.param];
+    const t = tipus.maradekKiegeszit
+      ? tipus.maradekKiegeszit(b.maradekParam.elem, tokenek.slice(b.maradekIndex), utolso.szoveg, kornyezet)
+      : tipus.kiegeszit(b.maradekParam.elem, utolso.szoveg, kornyezet);
     return t ? eleje + t : null;
   }
   let cs = b.cs;

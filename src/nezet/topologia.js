@@ -143,6 +143,8 @@ export class Topologia {
       + (this.vanRouter ? '<span data-fajta="ospf" hidden><i class="hsz-potty hsz-potty--ospf"></i>OSPF</span>' : '')
       + (this.vanRouter ? '<span data-fajta="eigrp" hidden><i class="hsz-potty hsz-potty--eigrp"></i>EIGRP</span>' : '')
       + (this.vanRouter ? '<span data-fajta="bgp" hidden><i class="hsz-potty hsz-potty--bgp"></i>BGP</span>' : '')
+      + (this.vanRouter ? '<span data-fajta="tcp" hidden><i class="hsz-potty hsz-potty--tcp"></i>TCP (telnet, web)</span>' : '')
+      + (this.vanRouter ? '<span data-fajta="udp" hidden><i class="hsz-potty hsz-potty--udp"></i>UDP (DNS)</span>' : '')
       + (this.vanVtp ? '<span><i class="hsz-potty hsz-potty--vtp"></i>VTP-hirdetés</span>' : '')
       + (this.vanStp ? '<span data-fajta="stp" hidden><i class="hsz-potty hsz-potty--stp"></i>STP-BPDU</span>' : '')
       + (this.vanStp ? '<span><i class="hsz-potty hsz-potty--stp-blk"></i>blokkoló port (STP)</span>' : '')
@@ -215,14 +217,26 @@ export class Topologia {
 
   /** @private – egy PC kirajzolása */
   pcRajz({ eszkoz, x, y }) {
-    const g = svg('g', { class: 'hsz-eszkoz hsz-eszkoz--pc', transform: `translate(${x} ${y})` });
-    this.kattinthato(g, eszkoz, `PC: ${eszkoz.hostname} – kattints a beállításaihoz és a parancssorához`);
-    g.append(svg('rect', { x: 0, y: 0, width: PC.szel, height: 52, rx: 6, class: 'hsz-eszkoz__haz' }));
-    g.append(svg('rect', { x: 6, y: 6, width: PC.szel - 12, height: 38, rx: 2, class: 'hsz-pc__kepernyo' }));
-    g.append(svg('text', { x: 11, y: 20, class: 'hsz-pc__prompt' }, 'C:\\>_'));
-    g.append(svg('rect', { x: PC.szel / 2 - 6, y: 52, width: 12, height: 8, class: 'hsz-eszkoz__haz' }));
-    g.append(svg('rect', { x: PC.szel / 2 - 20, y: 59, width: 40, height: 7, rx: 3, class: 'hsz-eszkoz__haz' }));
-    const led = svg('circle', { cx: PC.szel - 9, cy: 48, r: 2.5, class: 'hsz-led' });
+    const szerver = eszkoz.modell === 'szerver';
+    const g = svg('g', { class: `hsz-eszkoz hsz-eszkoz--pc${szerver ? ' hsz-eszkoz--szerver' : ''}`, transform: `translate(${x} ${y})` });
+    this.kattinthato(g, eszkoz, `${szerver ? 'Szerver' : 'PC'}: ${eszkoz.hostname} – kattints a beállításaihoz és a parancssorához`);
+    let led;
+    if (szerver) {
+      // Saját rajz: torony-szerver, három fiókkal (a szolgáltatások: web, DNS …).
+      g.append(svg('rect', { x: PC.szel / 2 - 22, y: 0, width: 44, height: 66, rx: 4, class: 'hsz-eszkoz__haz' }));
+      for (let i = 0; i < 3; i++) {
+        g.append(svg('rect', { x: PC.szel / 2 - 16, y: 7 + i * 13, width: 32, height: 9, rx: 1.5, class: 'hsz-pc__kepernyo' }));
+      }
+      g.append(svg('text', { x: PC.szel / 2, y: 62, class: 'hsz-pc__prompt hsz-kozep' }, ((eszkoz.szolgaltatasok || [])[0] || { nev: '' }).nev));
+      led = svg('circle', { cx: PC.szel / 2 + 15, cy: 50, r: 2.5, class: 'hsz-led' });
+    } else {
+      g.append(svg('rect', { x: 0, y: 0, width: PC.szel, height: 52, rx: 6, class: 'hsz-eszkoz__haz' }));
+      g.append(svg('rect', { x: 6, y: 6, width: PC.szel - 12, height: 38, rx: 2, class: 'hsz-pc__kepernyo' }));
+      g.append(svg('text', { x: 11, y: 20, class: 'hsz-pc__prompt' }, 'C:\\>_'));
+      g.append(svg('rect', { x: PC.szel / 2 - 6, y: 52, width: 12, height: 8, class: 'hsz-eszkoz__haz' }));
+      g.append(svg('rect', { x: PC.szel / 2 - 20, y: 59, width: 40, height: 7, rx: 3, class: 'hsz-eszkoz__haz' }));
+      led = svg('circle', { cx: PC.szel - 9, cy: 48, r: 2.5, class: 'hsz-led' });
+    }
     const cim = svg('title');
     g.append(led, cim);
     const felirat = svg('text', { x: PC.szel / 2, y: PC.mag + 18, class: 'hsz-eszkoz__nev hsz-kozep' });
@@ -424,7 +438,7 @@ export class Topologia {
     const elore = kr.k.a.eszkoz === e.honnan.eszkoz && kr.k.a.port === e.honnan.port;
     const fajta = csomagFajta(e.keret);
     // A protokoll jelmagyarázata az első csomagjánál jelenik meg (RIP-es feladatban nem kell az OSPF, és fordítva).
-    if (fajta === 'rip' || fajta === 'ospf' || fajta === 'eigrp' || fajta === 'bgp' || fajta === 'stp') {
+    if (['rip', 'ospf', 'eigrp', 'bgp', 'stp', 'tcp', 'udp'].includes(fajta)) {
       const jel = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta}"]`);
       if (jel && jel.hidden) jel.hidden = false;
     }
@@ -493,7 +507,8 @@ export class Topologia {
 function csomagFajta(k) {
   if (k.tipus === 'arp' || k.tipus === 'vtp' || k.tipus === 'stp') return k.tipus;
   const a = k.adat || {};
-  if (a.protokoll === 'udp') return 'rip';
+  if (a.protokoll === 'udp') return a.udp && (a.udp.port === 520 || a.udp.port === 521) ? 'rip' : 'udp';
+  if (a.protokoll === 'tcp') return 'tcp';
   if (a.protokoll === 'ospf') return 'ospf';
   if (a.protokoll === 'eigrp') return 'eigrp';
   if (a.protokoll === 'bgp') return 'bgp';
@@ -505,7 +520,7 @@ const ICMP_NEV = {
   'echo-keres': 'ping-kérés (echo request)',
   'echo-valasz': 'ping-válasz (echo reply)',
   'ido-lejart': 'ICMP „Time exceeded” – lejárt a TTL',
-  elerhetetlen: 'ICMP „Destination unreachable” – nincs útvonal',
+  elerhetetlen: 'ICMP „Destination unreachable” – nincs útvonal, vagy tiltja egy szűrő',
 };
 
 const OSPF_NEV = {
@@ -568,6 +583,18 @@ function csomagLeiras(k) {
   if (a.protokoll === 'ospf') return ospfLeiras(a);
   if (a.protokoll === 'eigrp') return eigrpLeiras(a);
   if (a.protokoll === 'bgp') return bgpLeiras(a);
+  if (k.tipus === 'ipv4' && a.protokoll === 'tcp') {
+    const j = a.tcp.jelzok || '';
+    const nev = { S: 'SYN (kapcsolódás kérése)', SA: 'SYN-ACK (rendben, kapcsolódhatsz)', A: 'ACK', RA: 'RST (elutasítva / bontás)', R: 'RST (bontás)',
+      FA: 'FIN-ACK (bontás)' }[j] || j;
+    return `TCP ${nev}: ${a.forrasIp}:${a.tcp.forrasPort} → ${a.celIp}:${a.tcp.celPort}`;
+  }
+  if (k.tipus === 'ipv4' && a.protokoll === 'udp' && a.udp.dns) {
+    const d = a.udp.dns;
+    if (d.kerdes) return `DNS-kérdés (UDP 53): ${a.forrasIp} → ${a.celIp}, mi a(z) ${d.kerdes} címe?`;
+    return `DNS-válasz: ${a.forrasIp} → ${a.celIp}, ${d.nev} = ${d.cim || '(nincs ilyen név)'}`;
+  }
+  if (k.tipus === 'ipv4' && a.protokoll === 'udp' && !a.udp.adat) return `UDP ${a.forrasIp}:${a.udp.forrasPort} → ${a.celIp}:${a.udp.port}`;
   if (k.tipus === 'ipv4' && a.protokoll === 'udp') {
     const r = a.udp.adat;
     if (r.parancs === 'keres') return `RIP-kérés: ${a.forrasIp} → ${a.celIp} (küldjétek el a táblátokat!)`;

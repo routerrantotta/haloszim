@@ -95,6 +95,11 @@ export function ujRouterPort(hostname, tipus, szam, nev, rovid) {
     mtu: null,
     mtu6: null,
     leiras: '',
+    /** ip access-group … in / out: a bejövő és a kimenő ACL neve (számozottnál a szám szövegként; '' = nincs) */
+    aclBe: '',
+    aclKi: '',
+    /** zone-member security …: melyik ZBF-zónában van ('' = egyikben sem) */
+    zona: '',
   };
 }
 
@@ -221,6 +226,15 @@ export function ujRouter4331(b = {}) {
     eigrp6: null,
     /** @type {BgpBeallitas|null} router bgp AS */
     bgp: null,
+    /**
+     * Hozzáférési listák (access-list N …, ip access-list standard|extended NÉV): név → { tipus: 'standard'|'extended',
+     * szamozott, sorok: [ACE] } – az ACE leírása: mag/tuzfal.js
+     */
+    acl: {},
+    /** Zone-Based Firewall: { zonak, osztalyok (class-map type inspect), szabalyzatok (policy-map type inspect), parok (zone-pair) } – null = nincs */
+    zbf: null,
+    /** line vty 0 4: access-class (a bejelentkezők szűrése) és transport input ('all' | 'none' | 'telnet' | 'ssh' | 'telnet ssh') */
+    vty: { accessClass: '', transport: 'all' },
     /** debug ip rip, debug ipv6 rip, debug ip|ipv6 ospf hello/adj, debug eigrp packets/neighbors, debug ip eigrp */
     debug: {
       rip: false, ripng: false, ospfHello: false, ospfAdj: false, ospf6Hello: false, ospf6Adj: false,

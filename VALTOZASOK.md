@@ -2,6 +2,44 @@
 
 A legújabb van felül.
 
+## v0.16 – 2026-11-29 – ACL és tűzfal: két új gyakorló feladat (Cisco és MikroTik)
+
+- **Két új feladat, új feladattípus: „ACL és tűzfal”** – a weboldal ACL- és tűzfal-leckéinek (acl-1 … acl-4, MikroTik – tűzfal,
+  ACL MikroTik-módra, haladó tűzfal) laborja, **gyártóváltóval**. A leckék szövegét nem használják.
+  - **„ACL a gyakorlatban: standard, kiterjesztett, VTY-védelem”** (`acl-gyak`, közepes): standard ACL a célnál → csere nevesített
+    kiterjesztett ACL-re a forrásnál (VENDEG-BE) → a szerverek védelme kimenő ACL-lel (SZERVER-BE: web, DNS, admin, `established`,
+    `deny ip any any log`) → a router kezelése `access-class`-szal. MikroTik-változat: címlisták, saját láncok (`jump` / `return`,
+    reject vagy drop), `/ip service … address=`, `print stats`, `/log print`. 18 / 15 lépéses bemutató, 15 / 16 cél ellenpróbákkal.
+  - **„Tűzfal a peremrouteren: zónák és állapotkövetés (ZBF)”** (`zbf-gyak`, haladó): Cisco Zone-Based Policy Firewall – négy zóna,
+    class-map / policy-map type inspect, hat zone-pair, zone-member utolsóként, állapottábla (`show policy-map type inspect zone-pair
+    sessions`). MikroTik-változat: zónák interfészlistákkal, `connection-state` alapszabályok, „zónapár” szabályok, záró naplózott drop,
+    `/ip firewall connection print`. 14 / 11 lépéses bemutató, 18 / 17 cél.
+  - A lab: R1 négy hálózattal (IRODA: ADMIN-PC + irodai gép, VENDEG, SZERVER/DMZ: web- és DNS-szerver, ISP + internetes szerver).
+    Véletlen adatok: az irodai és a vendéggép címe.
+- **Új motor: csomagszűrés** (src/mag/tuzfal.js) – Cisco ACL (első egyezés, rejtett tiltás, wildcard, portok, ICMP-típusok,
+  `established`, számlálók, napló; tiltásnál ICMP 3/13), ZBF (zónák, self zóna, zónapárok, osztályok, inspect / pass / drop [log]),
+  MikroTik `/ip firewall filter` (input / forward / output és saját láncok, connection-state, címlisták, interfészlisták, reject-with
+  ICMP-kódok és tcp-reset) és közös **kapcsolatkövetés** (állapottábla). A csomag útja a routeren: bejövő ACL → útkeresés → ZBF / forward
+  lánc → kimenő ACL; a routernek szóló és a router saját forgalma külön (self zóna, input / output lánc).
+- **TCP és UDP a végpontokon:** új **szerver** végpont (saját rajz, szolgáltatások: web, DNS), a gépeken új parancsok:
+  **`telnet <cím> <port>`** (TCP-kapcsolódás: SYN, SYN-ACK, ACK; RST zárt portnál; a kapcsolat egy percig él) és
+  **`nslookup <név> <szerver>`** (DNS, UDP 53). A router is TCP-végpont: Cisco VTY (telnet 23, ssh 22: `transport input`,
+  `access-class`), MikroTik `/ip service`. A rajzon új csomagszínek: TCP (türkiz), UDP (zöldessárga).
+- **Új IOS-parancsok:** `access-list`, `ip access-list standard|extended` (új módok: config-std-nacl, config-ext-nacl; sorszámos
+  szerkesztés, `no <sorszám>`, `remark`, `resequence`), `ip access-group … in|out`, `line vty` (config-line: `access-class`, `transport input`,
+  `login`, `password`), `show access-lists`, `show ip access-lists`, `show ip interface [X]`, `clear access-list counters`;
+  ZBF: `zone security`, `class-map type inspect`, `policy-map type inspect` (config-pmap, config-pmap-c), `zone-pair security`,
+  `zone-member security`, `show zone security`, `show zone-pair security`, `show class-map|policy-map type inspect`,
+  `show policy-map type inspect zone-pair [sessions]`, `clear zone-pair inspect sessions`. Az ACL-sor saját nyelvtannal
+  (src/gyartok/ios/acl-nyelvtan.js): a `?` súgó és a Tab a sor közepén is működik.
+- **Új RouterOS-menük:** `/interface list`, `/interface list member`, `/ip firewall filter` (`place-before`, `move`, `print stats`,
+  `reset-counters`), `/ip firewall connection`, `/ip service`, `/log`; a `print … where név=érték [or …]` szűrés.
+- Új céltípusok (src/feladat/ellenorzo-tuzfal.js): `tcp`, `dns` (próbák), `szures` („száraz” szűrőpróba – a bemutató is ezt használja),
+  `acl-interfesz`, `acl-nincs`, `zona`, `zona-letezik`, `zbf-osztaly`, `zbf-szabalyzat`, `zbf-par`, `mt-cimlista`, `mt-lanc`, `mt-szabaly`, `mt-zaro`.
+  A feladatfájlban új: `kiindulo.<eszköz>.parancsok` (a kezdő konfiguráció a gyártó saját parancsaival), MikroTik-routeren `mtUtak`.
+- Tesztek: **295** (új: tuzfal.test.js 11 teszttel; az acl-gyak és a zbf-gyak bemutatója Cisco- és MikroTik-változatban, 4 adatváltozattal;
+  formai ellenőrzés). A docs/forrasok.md új szakasza (F54, „ACL, Zone-Based Firewall és MikroTik tűzfal – v0.16”): minden sor ellenőrizendő.
+
 ## v0.15 – 2026-11-29 – Összefoglaló STP-gyakorlás (Cisco és MikroTik)
 
 - **Új feladat: „Feszítőfa a gyakorlatban: jóslás, gyökérhíd, költség, védelem”** (`stp-gyak`, új feladattípus:

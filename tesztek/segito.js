@@ -56,6 +56,8 @@ import '../feladatok/stp-3.js';
 import '../feladatok/mt-stp-1.js';
 import '../feladatok/mt-stp-2.js';
 import '../feladatok/stp-gyak.js';
+import '../feladatok/acl-gyak.js';
+import '../feladatok/zbf-gyak.js';
 import { feladatKeres, feladatBetolt, gyartoValtozat } from '../src/feladat/betolto.js';
 import { munkamenetKeszit } from '../src/gyartok/index.js';
 import { feladatValtozat } from '../src/feladat/veletlen.js';

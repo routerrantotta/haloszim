@@ -26,6 +26,7 @@ import { mtCimSzinkron } from '../../modell/mikrotik-router.js';
 import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKonfig } from '../../mag/bgp.js';
 import { tabla4 } from '../../mag/utvonal.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
+import { filterLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
 
 /** A konfiguráció változott: a portok címe, a BGP igazodik, a rajz frissül. */
 function routerValtozott(r) {
@@ -499,7 +500,19 @@ export const ROUTER_MENUFA = {
   nev: '',
   sugo: 'A főmenü',
   almenuk: [
-    { nev: 'interface', sugo: 'Interfészek: a router portjai', adat: routerInterface, almenuk: [] },
+    {
+      nev: 'interface',
+      sugo: 'Interfészek: a router portjai',
+      adat: routerInterface,
+      almenuk: [
+        {
+          nev: 'list',
+          sugo: 'Interfészlisták (pl. WAN, LAN – a tűzfal szabályai hivatkozhatnak rájuk)',
+          adat: ifListaMenu,
+          almenuk: [{ nev: 'member', sugo: 'A listák tagjai: melyik interfész melyik listában', adat: ifListaTagMenu, almenuk: [] }],
+        },
+      ],
+    },
     {
       nev: 'ip',
       sugo: 'IP-beállítások',
@@ -507,12 +520,18 @@ export const ROUTER_MENUFA = {
         { nev: 'address', sugo: 'A router IP-címei (interfészenként)', adat: routerIpAddress, almenuk: [] },
         {
           nev: 'firewall',
-          sugo: 'Tűzfal (itt csak a címlisták)',
-          almenuk: [{ nev: 'address-list', sugo: 'Címlisták: elnevezett cím- és hálózatlisták (pl. a BGP-ben hirdetendő hálózatok)', adat: addressList, almenuk: [] }],
+          sugo: 'Tűzfal: szűrőszabályok, címlisták, kapcsolatkövetés',
+          almenuk: [
+            { nev: 'address-list', sugo: 'Címlisták: elnevezett cím- és hálózatlisták (szabályokhoz, BGP-hirdetéshez)', adat: addressList, almenuk: [] },
+            { nev: 'connection', sugo: 'A kapcsolatkövetés táblája: a router által ismert kapcsolatok (csak olvasható)', adat: connectionLista, almenuk: [] },
+            { nev: 'filter', sugo: 'Szűrőszabályok: input, forward, output és saját láncok', adat: filterLista, almenuk: [] },
+          ],
         },
         { nev: 'route', sugo: 'A routing tábla: melyik hálózat merre érhető el', adat: ipRouteLista, almenuk: [] },
+        { nev: 'service', sugo: 'A router saját szolgáltatásai (telnet, ssh, winbox …): tiltás, címkorlátozás', adat: serviceLista, almenuk: [] },
       ],
     },
+    { nev: 'log', sugo: 'A napló (pl. a tűzfal log=yes szabályainak bejegyzései)', adat: logMenu, almenuk: [] },
     {
       nev: 'routing',
       sugo: 'Forgalomirányító protokollok',
@@ -543,10 +562,14 @@ szulokBeallit(ROUTER_MENUFA);
 /** Az export szekcióinak sorrendje a routeren. */
 export const ROUTER_EXPORT_SORREND = [
   ['interface', 'ethernet'],
+  ['interface', 'list'],
   ['routing', 'bgp', 'instance'],
+  ['interface', 'list', 'member'],
   ['ip', 'address'],
   ['ip', 'firewall', 'address-list'],
+  ['ip', 'firewall', 'filter'],
   ['ip', 'route'],
+  ['ip', 'service'],
   ['routing', 'bgp', 'connection'],
   ['system', 'identity'],
 ];

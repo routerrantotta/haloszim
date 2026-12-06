@@ -19,6 +19,9 @@ import { macNevbol } from '../mag/ethernet.js';
  * @property {string} ipv6Atjaro – IPv6 alapértelmezett átjáró (általában a router link-local címe)
  * @property {Object<string, {mac: string, ido: number}>} ndTabla – IPv6-szomszédok: cím → MAC
  * @property {import('./switch.js').Port[]} portok – egyetlen port: FastEthernet0
+ * @property {string} dns        – a DNS-szerver címe (az nslookup alapértelmezése; '' = nincs)
+ * @property {{proto: 'tcp'|'udp', port: number, nev: string, rekordok?: Object<string, string>}[]} szolgaltatasok
+ *           – amiken a gép (szerver) figyel; a DNS-szolgáltatás rekordjai: név → IPv4-cím
  */
 
 /**
@@ -26,10 +29,10 @@ import { macNevbol } from '../mag/ethernet.js';
  * @param {{nev: string}} p
  * @returns {PcAllapot}
  */
-export function ujPc({ nev }) {
+export function ujPc({ nev, modell = 'pc' }) {
   return {
     tipus: 'pc',
-    modell: 'pc',
+    modell,
     hostname: nev,
     mac: macNevbol('pc:' + nev),
     ip: '',
@@ -40,6 +43,8 @@ export function ujPc({ nev }) {
     ipv6Hossz: 64,
     ipv6Atjaro: '',
     ndTabla: {},
+    dns: '',
+    szolgaltatasok: [],
     portok: [{ nev: 'FastEthernet0', rovid: 'Fa0', tipus: 'FastEthernet', szam: '0', leallitva: false, fent: false }],
   };
 }

@@ -1,13 +1,14 @@
 /**
  * A PC egyszerű parancssora (asztali gépek parancssorához hasonló forma):
- *   ping [-n db] <IPv4- vagy IPv6-cím>, tracert <cím>, ipconfig [/all], arp -a, arp -d, hostname, cls, help
+ *   ping [-n db] <IPv4- vagy IPv6-cím>, tracert <cím>, ipconfig [/all], arp -a, arp -d, hostname, cls, help,
+ *   telnet <cím> [port] (TCP-kapcsolódás próbája), nslookup <név> [szerver] (DNS-kérdés, UDP 53)
  *
  * Ugyanazt a felületet adja, mint a switch munkamenete (prompt, bevitel, tortenet …), így
  * ugyanaz a terminál-komponens jeleníti meg. A ping kimenete fokozatosan jön (ahogy a
  * válaszok megérkeznek): ezt egy { folyamat } elem jelzi a kimenetben.
  */
 
-import { egyPing, vanIp, vanIpv6, kovetkezoUgras, pcLinkLocal } from '../mag/vegpont.js';
+import { egyPing, vanIp, vanIpv6, kovetkezoUgras, pcLinkLocal, tcpKapcsolodik, dnsKerdez, TCP_NYITVA } from '../mag/vegpont.js';
 import { ervenyesIp } from '../mag/ip.js';
 import { ipv6Normal } from '../mag/ipv6.js';
 import { macKotojeles } from '../mag/ethernet.js';
@@ -73,13 +74,15 @@ export class PcMunkamenet {
     else if (parancs === 'tracert') kimenet.push(...this.tracert(arg));
     else if (parancs === 'ipconfig') kimenet.push(...this.ipconfig(arg));
     else if (parancs === 'arp') kimenet.push(...this.arp(arg));
+    else if (parancs === 'telnet') kimenet.push(...this.telnet(arg));
+    else if (parancs === 'nslookup') kimenet.push(...this.nslookup(arg));
     else if (parancs === 'hostname') kimenet.push(this.eszkoz.hostname, '');
     else if (parancs === 'cls') kimenet.push({ torles: true });
     else if (parancs === 'help' || parancs === '?' || parancs === '/?') kimenet.push(...sugoSzoveg());
     else {
       kimenet.push(`'${szavak[0]}' is not recognized as an internal or external command,`,
         'operable program or batch file.', '',
-        '[Szimulátor] A gépen használható parancsok: ping, tracert, ipconfig, arp -a, hostname, cls, help', '');
+        '[Szimulátor] A gépen használható parancsok: ping, tracert, telnet, nslookup, ipconfig, arp -a, hostname, cls, help', '');
     }
     for (const fn of this.figyelok) fn();
     return { kimenet, lapozhato: false };
@@ -141,7 +144,8 @@ export class PcMunkamenet {
           fogadva++;
           szunet = 0;
         } else if (e.fajta === 'halozat-elerhetetlen') {
-          kiir(`Reply from ${v6 ? e.kitol.toLowerCase() : e.kitol}: Destination net unreachable.`);
+          // A 13-as kódot (administratively prohibited) a Windows is „net unreachable”-ként írja ki.
+          kiir(`Reply from ${v6 ? e.kitol.toLowerCase() : e.kitol}: Destination ${e.kod === 1 || e.kod === 10 ? 'host' : 'net'} unreachable.`);
           fogadva++;
         } else if (e.fajta === 'ttl-lejart') {
           kiir(`Reply from ${v6 ? e.kitol.toLowerCase() : e.kitol}: TTL expired in transit.`);
@@ -191,7 +195,12 @@ export class PcMunkamenet {
         : '[Szimulátor] A „Destination host unreachable” a saját gépedtől jön: senki nem válaszolt az ARP-kérdésre,'
           + ' hogy kié ez a cím. A gép ezt is „Received”-nek számolja.');
     }
-    const nincsUt = eredmenyek.find((e) => e.fajta === 'halozat-elerhetetlen');
+    const tiltva = eredmenyek.find((e) => e.fajta === 'halozat-elerhetetlen' && e.kod);
+    if (tiltva) {
+      m.push(`[Szimulátor] A válasz a(z) ${tiltva.kitol} routertől jött, ICMP ${3}/${tiltva.kod} kóddal (${tiltva.kod === 13 ? 'administratively prohibited' : 'tiltás'}):`
+        + ' egy ACL vagy tűzfalszabály tiltja ezt a forgalmat – nem útvonalhiba.');
+    }
+    const nincsUt = eredmenyek.find((e) => e.fajta === 'halozat-elerhetetlen' && !e.kod);
     if (nincsUt) {
       // A tipp a router gyártójának parancsát mondja (RouterOS: /ip route print).
       const h = this.halozat;
@@ -202,6 +211,9 @@ export class PcMunkamenet {
     }
     const elso = eredmenyek.findIndex((e) => e.fajta !== 'idotullepes');
     const elsoElveszett = elso > 0 && eredmenyek.slice(elso).every((e) => e.fajta === 'valasz');
+    if (fajtak.has('idotullepes') && !fajtak.has('valasz') && this.halozat && this.halozat.eszkozok.some((x) => x.tipus === 'router' && tuzfalasE(x))) {
+      m.push('[Szimulátor] Nem jött válasz: ha útközben tűzfal van (ZBF, MikroTik drop), az a tiltott csomagot csendben eldobja – a rajzon látszik, hol akadt el.');
+    }
     if (elsoElveszett) {
       m.push(`[Szimulátor] ${elso === 1 ? 'Az első csomag elveszett' : 'Az első csomagok elvesztek'}, a többi átment: útközben egy router még nem ismerte a következő ugrás`
         + ` MAC-címét. Ilyenkor ${v6 ? 'szomszédkérdést (ND)' : 'ARP-kérdést'} küld, az éppen továbbítandó csomagot pedig eldobja.`);
@@ -286,6 +298,131 @@ export class PcMunkamenet {
     ugras();
   }
 
+  /** @private – telnet <cím> [port]: TCP-kapcsolódás (a valódi gépen a telnet kliens is ezt csinálja) */
+  telnet(arg) {
+    const cel = arg[0];
+    if (!cel) return ['', '[Szimulátor] Használat: telnet <IP-cím> [port] – pl. telnet 192.168.30.10 80 (alapból a 23-as port)', ''];
+    if (!ervenyesIp(cel)) return [`Connecting To ${cel}...Could not open connection to the host, on port ${arg[1] || 23}: Connect failed`, ''];
+    const port = arg[1] === undefined ? 23 : Number(arg[1]);
+    if (!Number.isInteger(port) || port < 1 || port > 65535) return ['', `[Szimulátor] Érvénytelen port: ${arg[1]} (1–65535 lehet).`, ''];
+    return [{ folyamat: (kiir, kesz) => this.telnetFolyamat(cel, port, kiir, kesz) }];
+  }
+
+  /** @private */
+  telnetFolyamat(cel, port, kiir, kesz) {
+    kiir(`Connecting To ${cel}...`);
+    tcpKapcsolodik(this.halozat, this.eszkoz, cel, port, (e) => {
+      if (e.fajta === 'kapcsolodott') {
+        kiir(`[Szimulátor] A kapcsolat létrejött: a(z) ${cel} a ${port}-es TCP-porton válaszolt (SYN → SYN-ACK → ACK).`);
+        kiir(`[Szimulátor] A valódi gépen most a szolgáltatás felülete jönne; itt a kapcsolat ${Math.round(TCP_NYITVA / 1000)} másodpercig`
+          + ' nyitva marad (közben látszik a tűzfalak állapottáblájában), aztán a gép bontja (FIN).');
+        kiir('');
+        return kesz();
+      }
+      kiir(`Could not open connection to the host, on port ${port}: Connect failed`);
+      kiir('');
+      const m = this.kapcsolatMagyarazat(e, cel, `${port}-es TCP-porton`);
+      if (m) {
+        kiir(m);
+        kiir('');
+      }
+      kesz();
+    });
+  }
+
+  /** @private – a sikertelen TCP/DNS-próba oka (a szimulátor saját megjegyzése) */
+  kapcsolatMagyarazat(e, cel, mit) {
+    const tuzfal = (ip) => {
+      const h = this.halozat;
+      const r = h && h.eszkozok.find((x) => x.tipus === 'router' && x.portok.some((p) => p.ip === ip));
+      return r ? r.hostname : ip;
+    };
+    if (e.fajta === 'elutasitva') {
+      const rt = this.halozat && this.halozat.eszkozok.find((x) => x.tipus === 'router' && x.portok.some((p) => p.ip === cel));
+      if (rt && e.kitol === cel) {
+        return `[Szimulátor] RST jött vissza: a(z) ${rt.hostname} router nem enged be erre a ${mit} – a távoli elérése korlátozva van `
+          + `(${rt.gyarto === 'mikrotik' ? '/ip service … address=, vagy a szolgáltatás le van tiltva' : 'line vty: access-class vagy transport input'}), vagy nem figyel ezen a porton.`;
+      }
+      return e.kitol === cel
+        ? `[Szimulátor] RST jött vissza: a(z) ${cel} gépen a ${mit} nem fut szolgáltatás (a port zárva), vagy a gép elutasította a kapcsolatot.`
+        : `[Szimulátor] RST jött vissza ${tuzfal(e.kitol)} felől: egy tűzfalszabály „tcp-reset”-tel tiltja ezt a kapcsolatot.`;
+    }
+    if (e.fajta === 'elerhetetlen') {
+      if (e.kod === 13 || e.kod === 9 || e.kod === 10) {
+        return `[Szimulátor] ICMP „administratively prohibited” (3/${e.kod}) jött ${tuzfal(e.kitol)} felől: egy ACL vagy tűzfalszabály tiltja ezt a forgalmat.`;
+      }
+      if (e.kod === 3) return `[Szimulátor] ICMP „port unreachable” jött ${e.kitol === cel ? 'a céltól' : tuzfal(e.kitol) + ' felől'}: a ${mit} senki nem figyel.`;
+      return `[Szimulátor] ICMP „destination unreachable” (3/${e.kod || 0}) jött ${tuzfal(e.kitol)} felől: nincs útvonal a cél felé – vagy egy tűzfal reject-szabálya válaszol így.`;
+    }
+    if (e.fajta === 'idotullepes') {
+      return '[Szimulátor] Nem jött válasz: útközben valami csendben eldobta a csomagot (egy tűzfal „drop” szabálya, a ZBF), vagy a válasz nem talál vissza.';
+    }
+    if (e.fajta === 'arp') return '[Szimulátor] Nem jött ARP-válasz: a cél (vagy az átjáró) nem érhető el ebben a szórási tartományban.';
+    return '[Szimulátor] A próba el sem indult: nincs IP-cím, nincs link, vagy a cél másik hálózatban van, és nincs alapértelmezett átjáró.';
+  }
+
+  /** @private – nslookup <név> [szerver]: DNS-kérdés (A rekord) */
+  nslookup(arg) {
+    const pc = this.eszkoz;
+    const nev = arg[0];
+    if (!nev || nev.startsWith('-')) {
+      return ['', '[Szimulátor] Használat: nslookup <név> [DNS-szerver címe] – pl. nslookup web.ceg.lan 192.168.30.11', ''];
+    }
+    const szerver = arg[1] || pc.dns;
+    if (!szerver) return ['*** Default servers are not available', '', '[Szimulátor] Add meg a DNS-szerver címét is: nslookup <név> <szerver>', ''];
+    if (!ervenyesIp(szerver)) return [`*** Can't find address for server ${szerver}: Non-existent domain`, ''];
+    return [{ folyamat: (kiir, kesz) => this.nslookupFolyamat(nev, szerver, kiir, kesz) }];
+  }
+
+  /** @private – két próbálkozás, mint a valódi nslookup (2-2 másodperc várakozással) */
+  nslookupFolyamat(nev, szerver, kiir, kesz) {
+    const h = this.halozat;
+    const fej = () => {
+      kiir('Server:  UnKnown');
+      kiir(`Address:  ${szerver}`);
+      kiir('');
+    };
+    let proba = 0;
+    let fejKiirva = false;
+    const egy = () => {
+      dnsKerdez(h, this.eszkoz, szerver, nev, (e) => {
+        if (e.fajta === 'valasz' || e.fajta === 'nincs') {
+          if (!fejKiirva) fej();
+          if (e.fajta === 'valasz') {
+            kiir(`Name:    ${nev}`);
+            kiir(`Address:  ${e.cim}`);
+          } else {
+            kiir(`*** UnKnown can't find ${nev}: Non-existent domain`);
+          }
+          kiir('');
+          return kesz();
+        }
+        if (e.fajta === 'idotullepes') {
+          kiir('DNS request timed out.');
+          kiir('    timeout was 2 seconds.');
+          if (!fejKiirva) {
+            fej();
+            fejKiirva = true;
+          }
+          proba++;
+          if (proba < 2) return h.ora.utemez(1, egy);
+          kiir('*** Request to UnKnown timed-out');
+          kiir('');
+          kiir(this.kapcsolatMagyarazat(e, szerver, '53-as UDP-porton'));
+          kiir('');
+          return kesz();
+        }
+        if (!fejKiirva) fej();
+        kiir('*** UnKnown can\'t find ' + nev + ': No response from server');
+        kiir('');
+        kiir(this.kapcsolatMagyarazat(e, szerver, '53-as UDP-porton'));
+        kiir('');
+        return kesz();
+      });
+    };
+    egy();
+  }
+
   /** @private */
   ipconfig(arg) {
     const pc = this.eszkoz;
@@ -334,6 +471,12 @@ export class PcMunkamenet {
   }
 }
 
+/** Van-e a routeren csomagszűrés (ACL egy interfészen, ZBF-zóna, MikroTik tűzfalszabály). */
+function tuzfalasE(r) {
+  if (r.gyarto === 'mikrotik') return (r.mtSzurok || []).some((s) => !s.letiltva);
+  return r.portok.some((p) => p.aclBe || p.aclKi || p.zona);
+}
+
 function pingHasznalat() {
   return ['', 'Usage: ping [-n count] target_name', '',
     '[Szimulátor] Példa: ping 192.168.10.13 (a -n után megadható, hány csomagot küldjön; alapból 4)', ''];
@@ -346,6 +489,8 @@ function sugoSzoveg() {
     '[Szimulátor]   ping <IP-cím>      – elér-e egy másik gépet (ping -n 2 … = csak 2 csomag; IPv6-címmel is)',
     '[Szimulátor]   tracert <IP-cím>   – merre, mely routereken át jut el a csomag a célig',
     '[Szimulátor]   ipconfig           – a gép IP-beállításai (ipconfig /all: MAC-címmel együtt)',
+    '[Szimulátor]   telnet <cím> <port> – TCP-kapcsolódás egy szolgáltatáshoz (pl. telnet 192.168.30.10 80 = webszerver)',
+    '[Szimulátor]   nslookup <név> <szerver> – névfeloldás egy DNS-szervertől (UDP 53)',
     '[Szimulátor]   arp -a             – az ARP-gyorstár: melyik IP-címhez melyik MAC tartozik',
     '[Szimulátor]   arp -d             – az ARP-gyorstár törlése',
     '[Szimulátor]   hostname           – a gép neve',

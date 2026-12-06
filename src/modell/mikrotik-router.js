@@ -16,6 +16,7 @@
 import { ujRouter4331, ujRouterPort } from './router.js';
 import { maszkSzoveg } from '../mag/ip.js';
 import { mtUtSzinkron } from './mikrotik.js';
+import { MT_SZOLGALTATASOK } from '../mag/router.js';
 
 /** A modell neve (a rajzon és az export fejlécében). */
 export const MT_ROUTER_MODELL = 'RB5009UG+S+';
@@ -66,6 +67,16 @@ export function ujMtRouter(b = {}) {
     bgpPeldanyok: [],
     /** /routing bgp connection: { nev, peldany, as, remoteCim, remoteAs, szerep, halozatLista, komment, letiltva } */
     bgpKapcsolatok: [],
+    /** /ip firewall filter: a tűzfalszabályok sorrendben (leírás: mag/tuzfal.js, menük: gyartok/routeros/menuk-tuzfal.js) */
+    mtSzurok: [],
+    /** /interface list: { nev, komment, letiltva } (a beépített all, none … nincs benne) */
+    ifListak: [],
+    /** /interface list member: { lista, interfesz, komment, letiltva } */
+    ifListaTagok: [],
+    /** /log: { ido, temak, uzenet } */
+    mtNaplo: [],
+    /** /ip service: { nev, port, letiltva, cimek } – a router saját szolgáltatásai (gyárilag mind engedélyezett) */
+    mtSzolgaltatasok: Object.entries(MT_SZOLGALTATASOK).map(([nev, port]) => ({ nev, port, letiltva: false, cimek: '' })),
   });
   return r;
 }

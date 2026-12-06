@@ -9,6 +9,11 @@
  *     alapértelmezett átjárónak. Ha nincs átjáró, a csomag el sem indul.
  *   - ping: ICMP echo request → echo reply. Útközben a routerek hibaüzenetet küldhetnek vissza:
  *     „Time exceeded” (lejárt a TTL – a tracert ebből dolgozik), „Destination net unreachable”.
+ *   - TCP-kapcsolódás (telnet <cím> <port>): háromutas kézfogás (SYN → SYN-ACK → ACK); ha a túloldalon
+ *     senki nem figyel a porton, RST jön vissza. A kapcsolat egy ideig nyitva marad, aztán a gép bontja (FIN).
+ *   - DNS-kérdés (nslookup): UDP 53; a szerver (pc.szolgaltatasok: { proto: 'udp', port: 53, rekordok }) válaszol.
+ *   - Szolgáltatások (szerver): pc.szolgaltatasok = [{ proto: 'tcp'|'udp', port, nev, rekordok? }] – ezeken a portokon
+ *     a gép válaszol; a zárt TCP-portra RST, a zárt UDP-portra ICMP „port unreachable” megy vissza.
  *
  * A várakozó kérések (függő ARP/ND, ping) egy belső táblában vannak, nem a modellben.
  */
@@ -25,12 +30,25 @@ export const ARP_VARAKOZAS = 3000;
 export const PING_VARAKOZAS = 4000;
 /** A PC által küldött csomagok TTL-je (és IPv6-ban a hop limit). */
 export const ALAP_TTL = 128;
+/** Ennyi ideig vár a gép a TCP-kapcsolódás válaszára (ms; a valódi gép több SYN-t küld, kb. 21 s-ig próbálkozik). */
+export const TCP_VARAKOZAS = 10000;
+/** Ennyi ideig marad nyitva egy létrejött telnet-kapcsolat, mielőtt a gép bontja (ms). */
+export const TCP_NYITVA = 60000;
+/** Ennyi ideig vár egy DNS-válaszra (ms; az nslookup alapértéke 2 s). */
+export const DNS_VARAKOZAS = 2000;
+/** Az ideiglenes (kliens oldali) portok kezdete. */
+export const ELSO_KLIENS_PORT = 49152;
 
 /** @type {WeakMap<Object, {arpVarok: Map, ndVarok: Map, pingVarok: Map, kovetkezoSorszam: number}>} */
 const belso = new WeakMap();
 function allapot(pc) {
   let a = belso.get(pc);
-  if (!a) belso.set(pc, (a = { arpVarok: new Map(), ndVarok: new Map(), pingVarok: new Map(), kovetkezoSorszam: 1 }));
+  if (!a) {
+    belso.set(pc, (a = {
+      arpVarok: new Map(), ndVarok: new Map(), pingVarok: new Map(), kovetkezoSorszam: 1,
+      tcpVarok: new Map(), udpVarok: new Map(), kovetkezoPort: ELSO_KLIENS_PORT, dnsAzon: 1,
+    }));
+  }
   return a;
 }
 
@@ -279,7 +297,162 @@ function pingnek(pc, icmp, kitol, ttl, keses) {
   const v = icmp.eredeti && a.pingVarok.get(icmp.eredeti.sorszam);
   if (!v) return;
   if (icmp.tipus === 'ido-lejart') v({ fajta: 'ttl-lejart', kitol, keses });
-  else if (icmp.tipus === 'elerhetetlen') v({ fajta: 'halozat-elerhetetlen', kitol, keses });
+  else if (icmp.tipus === 'elerhetetlen') v({ fajta: 'halozat-elerhetetlen', kitol, keses, kod: icmp.kod || 0 });
+}
+
+// ---------------------------------------------------------------------------
+// TCP és UDP (telnet, nslookup; a szerver szolgáltatásai)
+// ---------------------------------------------------------------------------
+
+/** Figyel-e a gép ezen a porton (a szolgáltatás leírása vagy undefined). */
+export function szolgaltatas(pc, proto, port) {
+  return (pc.szolgaltatasok || []).find((s) => s.proto === proto && s.port === port);
+}
+
+function tcpKuld(h, pc, celIp, forrasPort, celPort, jelzok, keses = 0) {
+  ipKuld(h, pc, celIp, { protokoll: 'tcp', tcp: { forrasPort, celPort, jelzok }, keses });
+}
+
+/** Egy beérkező TCP-szegmens: a kliens kapcsolatai (válasz a SYN-re) vagy a szerver szolgáltatásai. */
+function tcpFogad(h, pc, ip) {
+  const t = ip.tcp;
+  const j = t.jelzok || '';
+  const a = allapot(pc);
+  const v = a.tcpVarok.get(t.celPort);
+  if (v) {
+    v({ fajta: 'tcp', jelzok: j, kitol: ip.forrasIp, port: t.forrasPort, keses: ip.keses || 0 });
+    return;
+  }
+  if (j.includes('R')) return;
+  if (j === 'S') {
+    tcpKuld(h, pc, ip.forrasIp, t.celPort, t.forrasPort, szolgaltatas(pc, 'tcp', t.celPort) ? 'SA' : 'RA', ip.keses || 0);
+    return;
+  }
+  if (j.includes('F')) tcpKuld(h, pc, ip.forrasIp, t.celPort, t.forrasPort, szolgaltatas(pc, 'tcp', t.celPort) ? 'FA' : 'R');
+}
+
+/** Egy beérkező UDP-datagram: válasz a kliens kérdésére, vagy a szerver DNS-szolgáltatása. */
+function udpFogad(h, pc, ip) {
+  const u = ip.udp;
+  const a = allapot(pc);
+  const v = a.udpVarok.get(u.port);
+  if (v) {
+    v({ fajta: 'udp', adat: u, kitol: ip.forrasIp, keses: ip.keses || 0 });
+    return;
+  }
+  const sz = szolgaltatas(pc, 'udp', u.port);
+  if (!sz) {
+    // Zárt UDP-port: ICMP „port unreachable” a feladónak.
+    const eredeti = { forrasIp: ip.forrasIp, celIp: ip.celIp, protokoll: 'udp', forrasPort: u.forrasPort, celPort: u.port };
+    ipKuld(h, pc, ip.forrasIp, { protokoll: 'icmp', icmp: { tipus: 'elerhetetlen', kod: 3, eredeti } });
+    return;
+  }
+  if (u.dns && u.dns.kerdes) {
+    const nev = u.dns.kerdes.toLowerCase().replace(/\.$/, '');
+    const rek = sz.rekordok || {};
+    const cim = Object.prototype.hasOwnProperty.call(rek, nev) ? rek[nev] : null;
+    ipKuld(h, pc, ip.forrasIp, {
+      protokoll: 'udp', udp: { port: u.forrasPort, forrasPort: u.port, dns: { azon: u.dns.azon, nev: u.dns.kerdes, cim } }, keses: ip.keses || 0,
+    });
+  }
+}
+
+/** Egy szabad kliensport. */
+function kliensPort(pc) {
+  const a = allapot(pc);
+  const p = a.kovetkezoPort;
+  a.kovetkezoPort = p >= 65000 ? ELSO_KLIENS_PORT : p + 1;
+  return p;
+}
+
+/**
+ * TCP-kapcsolódás (telnet <cím> <port>). Az eredmény:
+ *   { fajta: 'kapcsolodott', keses }              – megjött a SYN-ACK (a gép visszaküldte az ACK-t; a kapcsolat él)
+ *   { fajta: 'elutasitva', kitol }                – RST jött: a porton senki nem figyel (vagy egy tűzfal így tiltja)
+ *   { fajta: 'elerhetetlen', kitol, kod, tipus }  – ICMP-hibaüzenet jött (pl. egy router ACL-je tiltja: kód 13)
+ *   { fajta: 'idotullepes' }                      – nem jött semmi (pl. egy tűzfal csendben eldobta)
+ *   { fajta: 'hiba' } | { fajta: 'arp' }          – el sem indult (nincs IP, nincs átjáró) / nem jött ARP-válasz
+ * A létrejött kapcsolatot a gép nyitvaTart ms múlva bontja (FIN), hogy a tűzfalak állapottáblájában látni lehessen.
+ */
+export function tcpKapcsolodik(h, pc, celIp, port, cb, { varakozas = TCP_VARAKOZAS, nyitvaTart = TCP_NYITVA } = {}) {
+  if (!nic(pc).fent || !vanIp(pc)) return cb({ fajta: 'hiba' });
+  if (!kovetkezoUgras(pc, celIp)) return cb({ fajta: 'hiba' });
+  const a = allapot(pc);
+  const sajat = kliensPort(pc);
+  let kesz = false;
+  let idozito = null;
+  const vege = (e) => {
+    if (kesz) return;
+    kesz = true;
+    h.ora.lemond(idozito);
+    if (e.fajta !== 'kapcsolodott') a.tcpVarok.delete(sajat);
+    cb(e);
+  };
+  a.tcpVarok.set(sajat, (v) => {
+    if (kesz) {
+      // A nyitott kapcsolat bontása közben: a szerver FIN-jére ACK, és a kapcsolat törlése.
+      if (v.fajta === 'tcp' && v.jelzok.includes('F')) {
+        tcpKuld(h, pc, celIp, sajat, port, 'A');
+        a.tcpVarok.delete(sajat);
+      } else if (v.fajta === 'tcp' && v.jelzok.includes('R')) a.tcpVarok.delete(sajat);
+      return;
+    }
+    if (v.fajta === 'icmp') return vege({ fajta: 'elerhetetlen', kitol: v.kitol, kod: v.kod, tipus: v.tipus });
+    if (v.jelzok.includes('R')) return vege({ fajta: 'elutasitva', kitol: v.kitol });
+    if (v.jelzok.includes('S') && v.jelzok.includes('A')) {
+      tcpKuld(h, pc, celIp, sajat, port, 'A');
+      vege({ fajta: 'kapcsolodott', keses: v.keses });
+      h.ora.utemez(nyitvaTart, () => {
+        if (a.tcpVarok.has(sajat)) tcpKuld(h, pc, celIp, sajat, port, 'FA');
+        // ha a szerver nem válaszol, egy idő után a gép elfelejti a kapcsolatot
+        h.ora.utemez(5000, () => a.tcpVarok.delete(sajat));
+      });
+    }
+  });
+  arpFelold(h, pc, kovetkezoUgras(pc, celIp), (mac) => {
+    if (!mac) return vege({ fajta: 'arp' });
+    idozito = h.ora.utemez(varakozas, () => vege({ fajta: 'idotullepes' }));
+    tcpKuld(h, pc, celIp, sajat, port, 'S');
+    // SYN-ismétlés (mint a valódi gépen: 3 s, majd újabb 3 s múlva), ha addig nem jött válasz – pl. az első
+    // SYN elveszett, mert egy router még ARP-ozott.
+    for (const t of [3000, 6000]) {
+      if (t < varakozas) h.ora.utemez(t, () => { if (!kesz) tcpKuld(h, pc, celIp, sajat, port, 'S'); });
+    }
+  });
+}
+
+/**
+ * DNS-kérdés (A rekord) egy szervertől, UDP 53-on. Az eredmény:
+ *   { fajta: 'valasz', cim }          – a név címe
+ *   { fajta: 'nincs', nev }           – a szerver válaszolt, de nem ismeri a nevet (Non-existent domain)
+ *   { fajta: 'elerhetetlen', kitol, kod } – ICMP-hibaüzenet jött (zárt port, tiltás)
+ *   { fajta: 'idotullepes' } | { fajta: 'hiba' } | { fajta: 'arp' }
+ */
+export function dnsKerdez(h, pc, szerver, nev, cb, { varakozas = DNS_VARAKOZAS } = {}) {
+  if (!nic(pc).fent || !vanIp(pc) || !kovetkezoUgras(pc, szerver)) return cb({ fajta: 'hiba' });
+  const a = allapot(pc);
+  const sajat = kliensPort(pc);
+  const azon = a.dnsAzon++;
+  let kesz = false;
+  let idozito = null;
+  const vege = (e) => {
+    if (kesz) return;
+    kesz = true;
+    h.ora.lemond(idozito);
+    a.udpVarok.delete(sajat);
+    cb(e);
+  };
+  a.udpVarok.set(sajat, (v) => {
+    if (v.fajta === 'icmp') return vege({ fajta: 'elerhetetlen', kitol: v.kitol, kod: v.kod });
+    const d = v.adat && v.adat.dns;
+    if (!d || d.azon !== azon) return;
+    vege(d.cim ? { fajta: 'valasz', cim: d.cim, kitol: v.kitol } : { fajta: 'nincs', nev, kitol: v.kitol });
+  });
+  arpFelold(h, pc, kovetkezoUgras(pc, szerver), (mac) => {
+    if (!mac) return vege({ fajta: 'arp' });
+    idozito = h.ora.utemez(varakozas, () => vege({ fajta: 'idotullepes' }));
+    ipKuld(h, pc, szerver, { protokoll: 'udp', udp: { port: 53, forrasPort: sajat, dns: { azon, kerdes: nev } } });
+  });
 }
 
 /** Egy keret megérkezett a PC hálózati kártyájára. */
@@ -312,8 +485,17 @@ export function vegpontFogad(h, pc, port, keret) {
     if (!vanIp(pc) || ip.celIp !== pc.ip) return;
     if (ip.protokoll === 'icmp' && ip.icmp.tipus === 'echo-keres') {
       ipKuld(h, pc, ip.forrasIp, { protokoll: 'icmp', icmp: { tipus: 'echo-valasz', sorszam: ip.icmp.sorszam }, keses: ip.keses || 0 });
+    } else if (ip.protokoll === 'icmp' && ip.icmp.eredeti && (ip.icmp.eredeti.protokoll === 'tcp' || ip.icmp.eredeti.protokoll === 'udp')) {
+      const a = allapot(pc);
+      const varok = ip.icmp.eredeti.protokoll === 'tcp' ? a.tcpVarok : a.udpVarok;
+      const v = varok.get(ip.icmp.eredeti.forrasPort);
+      if (v) v({ fajta: 'icmp', tipus: ip.icmp.tipus, kod: ip.icmp.kod || 0, kitol: ip.forrasIp });
     } else if (ip.protokoll === 'icmp') {
       pingnek(pc, ip.icmp, ip.forrasIp, ip.ttl, ip.keses || 0);
+    } else if (ip.protokoll === 'tcp') {
+      tcpFogad(h, pc, ip);
+    } else if (ip.protokoll === 'udp') {
+      udpFogad(h, pc, ip);
     }
   }
 }
@@ -349,8 +531,9 @@ function ipv6Fogad(h, pc, port, keret) {
  * A PC IP-beállításának módosítása (közben az ARP- és ND-gyorstár ürül).
  * IPv6: ipv6 (cím), ipv6Hossz (előtaghossz, alapból 64), ipv6Atjaro (általában a router link-local címe).
  */
-export function ipBeallit(pc, { ip, maszk, atjaro, ipv6, ipv6Hossz, ipv6Atjaro }) {
+export function ipBeallit(pc, { ip, maszk, atjaro, ipv6, ipv6Hossz, ipv6Atjaro, dns }) {
   if (ip !== undefined) pc.ip = ip;
+  if (dns !== undefined) pc.dns = dns;
   if (maszk !== undefined) pc.maszk = maszk;
   if (atjaro !== undefined) pc.atjaro = atjaro;
   if (ipv6 !== undefined) pc.ipv6 = ipv6 ? ipv6Normal(ipv6) || '' : '';

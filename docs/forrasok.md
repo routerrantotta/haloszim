@@ -194,6 +194,7 @@ Utánzott eszköz: **RB5009UG+S+ jellegű router** (ether1–ether8, sfp-sfpplus
 | F51 | [MikroTik – BGP (output.network)](https://help.mikrotik.com/docs/x/4QDYBg), [oneuptime – MikroTik BGP v7](https://oneuptime.com/blog/post/2026-03-20-mikrotik-bgp-ipv4/view) | a hálózat csak akkor megy ki, ha egyező útvonal van a routing táblában; `/ip firewall address-list add list=… address=…` + `output.network=…` |
 | F52 | [MikroTik 7.24 – routing decision](https://manual.mikrotik.com/docs/7.24/user-guides/routing-and-networking-protocols/routing-decision), [IP Routing](https://help.mikrotik.com/docs/spaces/ROS/pages/328084/IP+Routing) | `/ip route print`: `Flags: D - DYNAMIC; A - ACTIVE; c - CONNECT, …` (csoportonként `;`, azon belül `,`), `Columns: DST-ADDRESS, GATEWAY, ROUTING-TABLE, DISTANCE`, a sorok `DAc`, `As` jelzői; `/routing route print detail` mezői (`afi=`, `contribution=`, `immediate-gw=…%ether1`, `bgp.… .as-path="…" .origin=igp`) |
 | F53 | MikroTik fórum: [advertisements print](https://forum.mikrotik.com/t/routeros-7-8-how-to-see-how-many-routes-are-received-by-a-bgp-peer/166218), [inaktív BGP-utak a táblában](https://forum.mikrotik.com/t/advert-represenation-possible-bug/110959) | `/routing bgp advertisements print`: `0 peer=… dst=… afi=ip` / `nexthop=… origin=0 as-path=sequence …`; a nem aktív BGP-utak is látszanak (`Db`) |
+| F54 | A Routerrántotta saját tananyaga: „ACL és tűzfal” 1–4. lecke és a MikroTik-tűzfal leckéi (weboldal, teszt/v0.41/tananyag/acl-1-alapok … acl-4-tuzfal, mikrotik-4-tuzfal, mikrotik-tuzfal-1-acl, mikrotik-tuzfal-2-halado) – mintakimenetek | show access-lists, show ip interface (access list sorai), %SEC-6-IPACCESSLOG…, show policy-map type inspect zone-pair sessions, /ip firewall filter print stats, /ip firewall address-list print, /log print |
 
 | Mit | Forma a szimulátorban | Források | Állapot |
 |-----|------------------------|----------|---------|
@@ -359,6 +360,49 @@ forrástáblába – ezért **minden sor „ellenőrizendő”**, érdemes való
   csak a PortFast portokra hat.
 - A **szórási vihar** elleni védelem: ha ugyanaz a keret háromnál többször halad át egy switchen, a szimulátor eldobja,
   és „Hurok” üzenetet ír (STP nélküli hurokban a szimulátor így nem fagy le).
+
+### ACL, Zone-Based Firewall és MikroTik tűzfal – v0.16
+
+Utánzott működés: Cisco IOS XE 16 jellegű ACL-ek (standard / kiterjesztett, számozott / nevesített, `ip access-group`,
+`access-class`), Zone-Based Policy Firewall (zone, class-map / policy-map type inspect, zone-pair, self zóna, állapottábla) és
+RouterOS 7 jellegű tűzfal (`/ip firewall filter` láncok, jump / return, connection-state, címlisták, interfészlisták,
+`/ip firewall connection`, `/ip service`, `/log`). A gépeken új próba: `telnet <cím> <port>` (Windows-kliens jellegű kimenet)
+és `nslookup <név> <szerver>`. Ennél a szakasznál is a parancsok és kimenetek általános ismeretéből, a weboldal saját
+ACL- és tűzfal-leckéinek (teszt/v0.41: acl-1 … acl-4, mikrotik-4-tuzfal, mikrotik-tuzfal-1/2) mintakimeneteiből és
+emlékezetből (E) dolgoztunk; gyártói dokumentáció szövegét nem másoltuk. **Minden sor „ellenőrizendő”**.
+
+| Parancs / üzenet | A szimulátor kimenete | Forrás | Állapot |
+|------------------|-----------------------|--------|---------|
+| `show access-lists [NÉV]`, `show ip access-lists` | `Standard IP access list N` / `Extended IP access list NÉV`, sorok: `    10 deny   192.168.20.0, wildcard bits 0.0.0.255 (4 matches)`; a standard listában a host-sorok elöl, a kulcsszavas portok (`www`, `domain`) | F54, E | ellenőrizendő (a „match” / „matches” alak, a host-sorok sorrendje) |
+| `show running-config` – ACL | `ip access-list standard\|extended NÉV` + ` permit …` sorok sorszám nélkül, `access-list N …` sorok; interfészen ` ip access-group X in\|out`; `line vty 0 4` alatt ` access-class X in` | E | ellenőrizendő (az IOS XE 16 újabb kiadásai a nevesített lista sorszámait is kiírhatják) |
+| ACL-hibaüzenetek | `% Duplicate sequence number`, `% Access rule can't be configured at higher sequence num as it is part of the existing rule at sequence num N`, `% A named standard IP access list with this name already exists`, `% Invalid access list name.` | E | ellenőrizendő |
+| ACL-napló | `%SEC-6-IPACCESSLOGP: list X denied tcp A(p) -> B(p), 1 packet`, ICMP-nél `%SEC-6-IPACCESSLOGDP … (8/0), 1 packet`, egyébként `IPACCESSLOGNP` | F54, E | ellenőrizendő |
+| ACL-tiltás a hálózaton | a router ICMP 3/13 (administratively prohibited) üzenetet küld (500 ms-onként legfeljebb egyet); a Windows-ping `Reply from X: Destination net unreachable.` | E | **ellenőrizendő** (a Windows a 13-as kódot hogyan írja ki) |
+| `show ip interface [X]` | rövidített: `Internet address is …`, `Outgoing access list is …`, `Inbound  access list is …` és néhány további sor | F54, E | ellenőrizendő (a sorok köre rövidített) |
+| `show zone security`, `show zone-pair security` | `zone self` + `Description: System defined zone`, `zone X` + `Member Interfaces:`; `Zone-pair name X` / `Source-Zone A  Destination-Zone B` / `service-policy PM` | E | ellenőrizendő |
+| `show policy-map type inspect zone-pair [NÉV] [sessions]` | `policy exists on zp X`, `Zone-pair: X`, `Service-policy inspect : PM`, `Class-map: CM (match-any)`, `Match: protocol tcp`, `Inspect`, `Established Sessions`, `Session … (A:p)=>(B:p) tcp SIS_OPEN`, `Created …, Last heard …`, `Bytes sent (initiator:responder) [x:y]`, `Class-map: class-default (match-any)`, `Drop`, `N packets, M bytes` | F54, E | ellenőrizendő (a számlálók osztályonként, nem feltételenként) |
+| ZBF-hibaüzenetek, napló | `% Zone X not found`, `% inspect class-map X not configured`, `% Policy-map X not configured`, `% inspect action is not supported for class-default`; `%FW-6-DROP_PKT: Dropping tcp session A:p B:p on zone-pair ZP class CD with ip ident 0` | E | **ellenőrizendő** (a pontos szövegek) |
+| `/ip firewall filter print` (RouterOS) | `Flags: X - disabled, I - invalid; D - dynamic`, soronként `;;; megjegyzés` és `chain=… action=… …` | F49–F53 (MikroTik), lecke, E | ellenőrizendő (a tulajdonságok sorrendje) |
+| `/ip firewall filter print stats [where …]` | `#  CHAIN  ACTION  BYTES  PACKETS`, ezres tagolású számokkal | lecke, E | ellenőrizendő (a bájtszám becsült) |
+| `/ip firewall connection print` | `Flags: S - SEEN-REPLY; A - ASSURED; C - CONFIRMED`, `Columns: PROTOCOL, SRC-ADDRESS, DST-ADDRESS, TCP-STATE, TIMEOUT, ORIG-PACKETS, REPL-PACKETS` | E | ellenőrizendő (a valódi eszköz több oszlopot és jelzőt mutat) |
+| `/ip service print`, `/log print` | `NAME, PORT, ADDRESS, VRF`; a napló: `hh:mm:ss firewall,info ELŐTAG lánc: in:… out:…, connection-state:new proto ICMP (type 8, code 0), A->B, len 60` | lecke, E | ellenőrizendő |
+| `telnet <cím> <port>` (PC) | `Connecting To X...`, sikertelen: `Could not open connection to the host, on port P: Connect failed` | E | ellenőrizendő; a sikeres kapcsolatnál a valódi kliens képernyője helyett szimulátor-megjegyzés |
+| `nslookup <név> <szerver>` (PC) | `Server:  UnKnown`, `Address:  …`, `Name: …`, `Address: …`; időtúllépésnél `DNS request timed out.` / `    timeout was 2 seconds.` / `*** Request to UnKnown timed-out`; ismeretlen névnél `*** UnKnown can't find X: Non-existent domain` | E | ellenőrizendő (a fordított névfeloldás kérése kimarad) |
+
+### Szándékos egyszerűsítések (v0.16-tól, csomagszűrés)
+
+- A szállítási réteg modellje: TCP-nél csak a kapcsolódás és a bontás (SYN, SYN-ACK, ACK, FIN, RST), adat nincs; UDP-nél a
+  DNS-kérdés és -válasz. A gépek telnetje 3 és 6 másodpercnél megismétli a SYN-t, 10 másodperc után feladja; a létrejött kapcsolatot
+  60 másodperc múlva bontja (hogy az állapottáblában látni lehessen). A szerverek szolgáltatásait a feladat adja meg.
+- ACL: csak IPv4; nincs objektumcsoport, időalapú ACL, `log-input` külön formája (a `log`-gal azonos), `dynamic` / `reflexive`
+  lista; a protokollszámok és a port-kulcsszavak a gyakoriakra korlátozottak. A számlálók csomagonként nőnek.
+- ZBF: a `match protocol` a jól ismert célportot nézi, nem az alkalmazás tartalmát; nincs parameter-map, időkorlát-hangolás,
+  alkalmazásszintű vizsgálat (FTP-adatcsatorna, SIP), `match protocol` alá-osztályok, IPv6. Az állapottábla időkorlátai: TCP 1 óra
+  (nyitás 30 s), UDP és ICMP 30 / 10 s.
+- MikroTik: nincs NAT (srcnat / dstnat, masquerade – a `connection-nat-state` feltétel elfogadott, de mindig „nincs NAT”), raw tábla,
+  mangle, FastTrack, IPv6-tűzfal, layer7, időzített címlista-bejegyzés, `address-list` akció, psd. A kapcsolatkövetés RouterOS-szerű
+  időkorlátokkal fut (TCP established 1 nap, UDP 10 s / 3 perc, ICMP 10 s); az „untracked” állapot nem fordul elő.
+- A kapcsolatkövetés közös motor (src/mag/tuzfal.js); a Cisco csak a ZBF `inspect` által engedett kapcsolatokat jegyzi fel.
 
 ## Szándékos egyszerűsítések (v0.12-től, BGP)
 

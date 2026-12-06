@@ -21,6 +21,8 @@ import { ipProtocolsBgp, bgpKonfigSorok } from './bgp.js';
 import { savszelesseg } from '../../../mag/ospf.js';
 import { keseses } from '../../../mag/eigrp.js';
 import { l3Portok } from '../../../mag/l3.js';
+import { aclKonfigSorok, vtyKonfigSorok } from '../parancsok/acl.js';
+import { zbfKonfigSorok } from '../parancsok/zbf.js';
 
 /** Eltelt idő hh:mm:ss alakban (a routing táblában a RIP-útvonal kora). */
 export function kor(ms) {
@@ -410,13 +412,17 @@ export function routerKonfiguracio(r) {
     `hostname ${r.hostname}`, '!', 'boot-start-marker', 'boot-end-marker', '!', '!', 'no aaa new-model', '!'];
   if (r.ipv6Routing) s.push('ipv6 unicast-routing');
   s.push('!', '!', '!', '!');
+  s.push(...zbfKonfigSorok(r));
   for (const p of r.portok) {
     s.push(`interface ${p.nev}`);
     if (p.leiras) s.push(` description ${p.leiras}`);
     if (p.savszel) s.push(` bandwidth ${p.savszel}`);
     if (p.keses) s.push(` delay ${Math.round(p.keses / 10)}`);
     s.push(p.ip ? ` ip address ${p.ip} ${p.maszk}` : ' no ip address');
+    if (p.aclBe) s.push(` ip access-group ${p.aclBe} in`);
+    if (p.aclKi) s.push(` ip access-group ${p.aclKi} out`);
     if (p.mtu) s.push(` ip mtu ${p.mtu}`);
+    if (p.zona) s.push(` zone-member security ${p.zona}`);
     s.push(...ospfInterfeszSorok(p.ospf, 'ip'));
     if (p.leallitva) s.push(' shutdown');
     if (p.tipus === 'GigabitEthernet') s.push(' negotiation auto');
@@ -455,6 +461,7 @@ export function routerKonfiguracio(r) {
     s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);
   }
   s.push('!');
+  s.push(...aclKonfigSorok(r));
   for (const st of r.statikus6) {
     s.push(`ipv6 route ${st.prefix}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);
   }
@@ -462,7 +469,7 @@ export function routerKonfiguracio(r) {
   if (r.eigrp6) s.push(...eigrpKonfigSorok(r.eigrp6, 'ipv6 router eigrp', 6));
   if (r.ospf6) s.push(...ospfFolyamatSorok(r.ospf6, 'ipv6 router ospf'));
   s.push('!', '!', '!', 'control-plane', '!', '!', 'line con 0', ' transport input none', ' stopbits 1',
-    'line aux 0', ' stopbits 1', 'line vty 0 4', ' login', '!', '!', 'end');
+    'line aux 0', ' stopbits 1', ...vtyKonfigSorok(r), '!', '!', 'end');
   return s;
 }
 

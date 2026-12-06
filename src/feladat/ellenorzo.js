@@ -31,6 +31,7 @@ import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes } from '../mag/bgp.j
 import { portKeres } from '../modell/switch.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { STP_CELOK } from './ellenorzo-stp.js';
+import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
 import { esRag, nevelo } from '../magyar.js';
 
 /** „a 10-es” / „az 5-ös” */
@@ -57,6 +58,8 @@ function kovSzoveg(k) {
 const ALLAPOT_CELOK = {
   /** Feszítőfa (STP) célok – lásd ellenorzo-stp.js. */
   ...STP_CELOK,
+  /** Csomagszűrés (ACL, ZBF, MikroTik tűzfal) – lásd ellenorzo-tuzfal.js. */
+  ...TUZFAL_ALLAPOT_CELOK,
   /** A MikroTik-switch kezelő IP-címe egy VLAN-interfészen (lásd ellenorzo-mikrotik.js). */
   'kezelo-ip': (f, c) => MT_CELOK['kezelo-ip'](f, c),
   'hid-port': (f, c) => MT_CELOK['hid-port'](f, c),
@@ -509,7 +512,7 @@ const PING_SZOVEG = {
   idotullepes: 'Nem jött válasz (Request timed out).',
   elerhetetlen: 'Nem jött ARP-válasz: a cél nem érhető el ebben a szórási tartományban (Destination host unreachable).',
   hiba: 'A ping el sem indult: nincs IP-cím, vagy a cél másik hálózatban van, és nincs alapértelmezett átjáró.',
-  'halozat-elerhetetlen': 'Egy router visszaszólt: nincs útvonala a célhálózat felé (Destination net unreachable).',
+  'halozat-elerhetetlen': 'Egy router visszaszólt: nincs útvonala a célhálózat felé, vagy egy ACL / tűzfalszabály tiltja (Destination net unreachable).',
   'ttl-lejart': 'Lejárt a TTL útközben (hurok?).',
   'ido-lejart': 'Lejárt a TTL útközben (hurok?).',
 };
@@ -526,6 +529,8 @@ function egyProbaPing(f, honnan, ip, cb) {
 
 /** A próbát igénylő célok: (f, c, kesz(eredmeny)) */
 const PROBA_CELOK = {
+  /** TCP-kapcsolódás és névfeloldás (ellenorzo-tuzfal.js). */
+  ...TUZFAL_PROBA_CELOK,
   /**
    * ping { honnan, cel (a címterv szerinti gép) vagy ip, vart: true|false, db: hány pingnek kell sikerülnie }
    * Ha routerek is vannak, előtte „bemelegítő” pingek mennek (nem számítanak): az első csomagok

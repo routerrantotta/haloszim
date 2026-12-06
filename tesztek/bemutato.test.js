@@ -123,6 +123,14 @@ test('routed-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletl
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('routed-1', mag, 'mikrotik') > 10);
 });
 
+for (const azon of ['acl-gyak', 'zbf-gyak']) {
+  for (const gyarto of ['cisco', 'mikrotik']) {
+    test(`${azon} (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+      for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gyarto) >= 10);
+    });
+  }
+}
+
 test('bgp-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('bgp-1', mag, 'mikrotik') > 10);
 });

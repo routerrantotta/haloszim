@@ -107,7 +107,7 @@ export function reszletesKiir(adat, sw, { detail = false } = {}) {
   const j = jelzok(adat, elemek, sw);
   const iw = Math.max(2, String(Math.max(0, elemek.length - 1)).length + 1);
   const ki = [];
-  if (detail && adat.reszletesFejlec) ki.push(adat.reszletesFejlec);
+  if ((detail || adat.mindigFejlec) && adat.reszletesFejlec) ki.push(adat.reszletesFejlec);
   else if (j.fejlec) ki.push(j.fejlec);
   const szamok = sorszamok(adat, elemek);
   elemek.forEach((e, n) => {
@@ -155,6 +155,7 @@ function datum(ora) {
  * (ahogy a RouterOS a /ip route-ban).
  */
 export function sorszamok(adat, elemek) {
+  if (adat.eredetiSorszam) return elemek.map((e) => adat.eredetiSorszam(e));
   let n = 0;
   return elemek.map((e) => (adat.dinamikusSzamNelkul && e._dinamikus ? null : n++));
 }
@@ -200,6 +201,10 @@ function szekcio(ut, sw) {
   }
   const menu = menuUtbol(ut, sw);
   const adat = menu.adat;
+  if (adat.exportSorok) {
+    const sorok = adat.exportSorok(sw);
+    return sorok.length ? [`/${ut.join(' ')}`, ...sorok] : [];
+  }
   if (!adat.lista) {
     const parok = adat.tulajdonsagok.map((t) => [t.nev, olvas(t, sw, sw), t.alap]).filter(([, v, a]) => v !== a);
     return parok.length ? [`/${ut.join(' ')}`, `set ${parok.map(([n, v]) => `${n}=${ertekIr(v)}`).join(' ')}`] : [];

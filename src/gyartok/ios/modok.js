@@ -17,12 +17,21 @@
  *   konfig-eigrp       Router(config-router)#   (router eigrp AS – az EIGRP-folyamat beállításai)
  *   konfig-eigrp6      Router(config-rtr)#      (ipv6 router eigrp AS – az EIGRP IPv6-folyamata)
  *   konfig-bgp         Router(config-router)#   (router bgp AS – a BGP-folyamat beállításai)
+ *   konfig-std-nacl    Router(config-std-nacl)# (ip access-list standard NÉV – egy standard ACL sorai)
+ *   konfig-ext-nacl    Router(config-ext-nacl)# (ip access-list extended NÉV – egy kiterjesztett ACL sorai)
+ *   konfig-line        Router(config-line)#     (line vty 0 4 – a távoli elérés vonalai)
+ *   konfig-sec-zone    Router(config-sec-zone)# (zone security NÉV – egy ZBF-zóna)
+ *   konfig-sec-zone-pair Router(config-sec-zone-pair)# (zone-pair security … – egy irány a zónák között)
+ *   konfig-cmap        Router(config-cmap)#     (class-map type inspect … – mit válogat ki)
+ *   konfig-pmap        Router(config-pmap)#     (policy-map type inspect NÉV – a szabályzat)
+ *   konfig-pmap-c      Router(config-pmap-c)#   (a szabályzaton belül egy osztály: inspect / pass / drop)
  *
  * Mezők:
  *   prompt(hostname)  – a prompt szövege
  *   exec              – exec mód-e (itt az ismeretlen szót gépnévnek veszi az eszköz)
  *   konfig            – konfigurációs mód-e (end, Ctrl+Z, do működik)
  *   visszaesik        – ha a parancs itt ismeretlen, ebben a módban is megpróbálja
+ *   sajatExit         – az „exit” nem a konfigurációs módba visz vissza (a mód maga írja le, hová)
  *   tortenet          – melyik előzménylistát használja (az IOS az exec és a konfig módokét külön tárolja)
  *   sugoFejlec        – a csak „?” beírásakor kiírt első sor
  */
@@ -129,6 +138,63 @@ export const MODOK = {
     tortenet: 'konfig',
     sugoFejlec: 'MST configuration commands:',
   },
+  'konfig-std-nacl': {
+    prompt: (h) => `${h}(config-std-nacl)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Standard Access List configuration commands:',
+  },
+  'konfig-ext-nacl': {
+    prompt: (h) => `${h}(config-ext-nacl)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Ext Access List configuration commands:',
+  },
+  'konfig-line': {
+    prompt: (h) => `${h}(config-line)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Line configuration commands:',
+  },
+  'konfig-sec-zone': {
+    prompt: (h) => `${h}(config-sec-zone)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Security zone configuration commands:',
+  },
+  'konfig-sec-zone-pair': {
+    prompt: (h) => `${h}(config-sec-zone-pair)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Security zone-pair configuration commands:',
+  },
+  'konfig-cmap': {
+    prompt: (h) => `${h}(config-cmap)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Inspect class-map configuration commands:',
+  },
+  'konfig-pmap': {
+    prompt: (h) => `${h}(config-pmap)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Policy-map configuration commands:',
+  },
+  'konfig-pmap-c': {
+    prompt: (h) => `${h}(config-pmap-c)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    sajatExit: true,
+    tortenet: 'konfig',
+    sugoFejlec: 'Policy-map class configuration commands:',
+  },
   'konfig-vlan': {
     prompt: (h) => `${h}(config-vlan)#`,
     konfig: true,
@@ -142,4 +208,4 @@ export const MODOK = {
 export const KONFIG_MODOK = Object.keys(MODOK).filter((m) => MODOK[m].konfig);
 
 /** A konfigurációs almódok (ezekből az exit a konfig módba visz vissza). */
-export const ALMODOK = KONFIG_MODOK.filter((m) => m !== 'konfig');
+export const ALMODOK = KONFIG_MODOK.filter((m) => m !== 'konfig' && !MODOK[m].sajatExit);

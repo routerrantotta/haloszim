@@ -22,6 +22,7 @@ import { eigrpIndit, eigrpValtozott } from '../mag/eigrp.js';
 import { bgpIndit, bgpValtozott } from '../mag/bgp.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6PrefixElemez, ipv6Normal } from '../mag/ipv6.js';
+import { munkamenetKeszit } from '../gyartok/index.js';
 
 /** A betöltött feladatok listája (a feladatfájlok töltik fel). */
 export function feladatLista() {
@@ -81,7 +82,7 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     if (e.tipus === 'switch' && gyarto === 'mikrotik') eszkoz = ujCrs326({ hostname: e.nev });
     else if (e.tipus === 'switch' && e.modell === '3560') eszkoz = ujSwitch3560({ hostname: e.nev });
     else if (e.tipus === 'switch') eszkoz = ujSwitch2960({ hostname: e.nev });
-    else if (e.tipus === 'pc') eszkoz = ujPc({ nev: e.nev });
+    else if (e.tipus === 'pc') eszkoz = ujPc({ nev: e.nev, modell: e.modell === 'szerver' ? 'szerver' : 'pc' });
     else if (e.tipus === 'router' && gyarto === 'mikrotik') eszkoz = ujMtRouter({ hostname: e.nev });
     else if (e.tipus === 'router') eszkoz = ujRouter4331({ hostname: e.nev });
     else throw new Error(`Ismeretlen eszköztípus: ${e.tipus}`);
@@ -97,6 +98,8 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     const eszkoz = nevek.get(nev);
     if (eszkoz.tipus === 'pc') {
       ipBeallit(eszkoz, beall);
+      // Szerver: a szolgáltatásai (pl. [{ proto: 'tcp', port: 80, nev: 'HTTP' }, { proto: 'udp', port: 53, nev: 'DNS', rekordok }])
+      if (beall.szolgaltatasok) eszkoz.szolgaltatasok = beall.szolgaltatasok.map((sz) => ({ ...sz, rekordok: sz.rekordok ? { ...sz.rekordok } : undefined }));
       continue;
     }
     if (eszkoz.tipus === 'router' && eszkoz.gyarto === 'mikrotik') {
@@ -131,6 +134,9 @@ export function feladatBetolt(feladat, beallitasok = {}) {
   // Kábelek: [eszköz, port, eszköz, port] vagy a végén { soros: true } (lassú soros vonal).
   for (const [a, pa, b, pb, opciok] of feladat.topologia.kabelek || []) {
     halozat.kabel(nevek.get(a), pa, nevek.get(b), pb, opciok || {});
+  }
+  for (const [nev, beall] of Object.entries(feladat.kiindulo || {})) {
+    if (beall.parancsok) parancsokFuttat(nevek.get(nev), beall.parancsok, halozat.ora);
   }
   vtpIdozitoIndit(halozat);
   // Feszítőfa (STP): csak a feladat kéri (stp: true) – a régi feladatokban a portok nem blokkolnak.
@@ -351,5 +357,24 @@ function mtRouterBeallit(r, b) {
     const p = routerPort(r, n);
     if (p) p.leallitva = true;
   }
+  for (const u of b.mtUtak || []) r.mtUtak.push({ dst: u.dst, gateway: u.gateway, komment: u.komment || '', letiltva: false });
+  mtUtSzinkron(r);
   mtCimSzinkron(r);
+}
+
+/**
+ * Kiinduló parancsok (kiindulo[eszköz].parancsok): a feladat „előre beírt” konfigurációja, a gyártó saját
+ * parancssorával végrehajtva – így a kezdő állapot pontosan az, amit a tanuló is beírhatna.
+ *   Cisco: konfigurációs módban futnak (pl. 'ip access-list extended X', ' permit …');
+ *   MikroTik: teljes útvonallal (pl. '/ip firewall filter add chain=input …').
+ * Hibás parancsnál a betöltés hibát dob (a feladatfájl hibája).
+ */
+function parancsokFuttat(eszkoz, sorok, ora) {
+  const mm = munkamenetKeszit(eszkoz, ora);
+  const elotte = eszkoz.gyarto === 'mikrotik' ? [] : ['enable', 'configure terminal'];
+  for (const sor of [...elotte, ...sorok]) {
+    const r = mm.bevitel(sor);
+    const hiba = r.kimenet.find((k) => typeof k === 'string' && /^(%|bad command|expected|syntax error|invalid value|input does not|failure)/.test(k.trim()));
+    if (hiba) throw new Error(`Hibás kiinduló parancs (${eszkoz.hostname}): „${sor}” → ${hiba}`);
+  }
 }
