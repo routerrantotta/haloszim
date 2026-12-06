@@ -478,7 +478,7 @@ const ALLAPOT_CELOK = {
     return { ok: true, megjegyzes: `${c.eszkoz} – ${c.cim} (AS ${n.tanultAs || n.remoteAs}): ${n.allapot}, ${n.elotag} hálózatot kapott.` };
   },
 
-  /** A legjobb BGP-út egy hálózathoz: { eszkoz, halozat: 'X/n', asPath: '65002' | '65003 65002', kovetkezo? } */
+  /** A legjobb BGP-út egy hálózathoz: { eszkoz, halozat: 'X/n', asPath: '65002' | '65003 65002', kovetkezo?, localPref? } */
   'bgp-ut'(f, c) {
     const r = f.eszkoz(c.eszkoz);
     const b = bgpBejegyzes(r, c.halozat);
@@ -489,6 +489,8 @@ const ALLAPOT_CELOK = {
       return { ok: false, megjegyzes: `${c.halozat}: a legjobb út AS_PATH-ja most „${ut || 'saját'}” („${c.asPath}” kellene).` };
     }
     if (c.kovetkezo && legjobb.kovetkezo !== c.kovetkezo) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út most ${legjobb.kovetkezo} felé megy (${c.kovetkezo} kellene).` };
+    const lp = legjobb.localPref === undefined ? 100 : legjobb.localPref;
+    if (c.localPref !== undefined && lp !== c.localPref) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út LOCAL_PREF-je most ${lp} (${c.localPref} kellene).` };
     return { ok: true, megjegyzes: `${c.halozat}: legjobb út ${legjobb.kovetkezo}, AS_PATH ${ut || '(saját)'}; összesen ${b.utak.length} út ismert.` };
   },
 

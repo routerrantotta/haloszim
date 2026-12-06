@@ -23,7 +23,7 @@ import {
 import { mtUtSzinkron } from '../../modell/mikrotik.js';
 import { l3Portok } from '../../mag/l3.js';
 import { mtCimSzinkron } from '../../modell/mikrotik-router.js';
-import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKonfig } from '../../mag/bgp.js';
+import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKonfig, mtSzabalyElemez } from '../../mag/bgp.js';
 import { tabla4 } from '../../mag/utvonal.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
 import { filterLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
@@ -258,6 +258,7 @@ const routingRouteLista = {
       sor.push(['belongs-to', `"bgp-IP-${u.cim}"`], ['\n'],
         ['bgp.peer-cache-id', `*${(ipSzam(u.cim) % 0xffff).toString(16).toUpperCase()}`], ['.as-path', `"${u.asPath.join(',')}"`],
         ['.origin', u.origin === 'i' ? 'igp' : u.origin === 'e' ? 'egp' : 'incomplete']);
+      if (u.localPref !== undefined) sor.push(['.local-pref', String(u.localPref)]);
       if (u.med !== undefined) sor.push(['.med', String(u.med)]);
     }
     return sor;
@@ -381,6 +382,10 @@ const bgpConnection = {
         'ibgp-rr': 'belső BGP, mi vagyunk az útvonal-tükröző (route reflector)',
         'ibgp-rr-client': 'belső BGP, a szomszéd útvonal-tükröző, mi az ügyfele',
       } },
+    { nev: 'local.address', tipus: 'ipv4', mezo: 'helyiCim', alap: '', sugo: 'A kapcsolat saját címe (iBGP-nél jellemzően a loopback címe)' },
+    { nev: 'nexthop-choice', tipus: 'enum', ertekek: ['default', 'force-self', 'propagate'], mezo: 'nexthopChoice', alap: 'default', sugo: 'Melyik NEXT_HOP-ot hirdesse a szomszédnak',
+      ertekSugo: { default: 'a szokásos viselkedés', 'force-self': 'mindig a saját címünket (next-hop-self)', propagate: 'a kapott NEXT_HOP marad' } },
+    { nev: 'input.filter', tipus: 'nev', mezo: 'beSzuro', alap: '', sugo: 'Bejövő szűrő: a /routing filter rule egyik lánca' },
     { nev: 'output.network', tipus: 'nev', mezo: 'halozatLista', alap: '', sugo: 'Melyik címlista (/ip firewall address-list) hálózatait hirdesse' },
     KOMMENT,
     LETILTVA,
@@ -392,7 +397,7 @@ const bgpConnection = {
   ],
   hozzaad(r, ertekek) {
     if (r.bgpKapcsolatok.some((x) => x.nev === ertekek.name)) return 'failure: entry already exists';
-    const k = { nev: ertekek.name, peldany: '', as: null, remoteCim: '', remoteAs: null, szerep: 'ebgp', halozatLista: '', komment: '', letiltva: false };
+    const k = { nev: ertekek.name, peldany: '', as: null, remoteCim: '', remoteAs: null, szerep: 'ebgp', halozatLista: '', helyiCim: '', nexthopChoice: 'default', beSzuro: '', komment: '', letiltva: false };
     r.bgpKapcsolatok.push(k);
     return { elem: k };
   },
@@ -412,10 +417,48 @@ const bgpConnection = {
       if (e.remoteAs) sor.push([e.remoteCim ? '.as' : 'remote.as', String(e.remoteAs)]);
     }
     sor.push(['\n'], ['local.role', e.szerep]);
+    if (e.helyiCim) sor.push(['.address', e.helyiCim]);
+    if (e.nexthopChoice && e.nexthopChoice !== 'default') sor.push(['\n'], ['nexthop-choice', e.nexthopChoice]);
+    if (e.beSzuro) sor.push(['\n'], ['input.filter', e.beSzuro]);
     if (e.halozatLista) sor.push(['\n'], ['output.network', e.halozatLista]);
     if (e.as) sor.push(['\n'], ['as', String(e.as)]);
     return sor;
   },
+};
+
+// ---------------------------------------------------------------------------
+// /routing filter rule – útvonalszűrők (a BGP input.filter-e hivatkozik a láncra)
+// ---------------------------------------------------------------------------
+
+const SZABALY_HIBA = 'failure: [Szimulátor] a szabály most csak ezekből állhat: set bgp-local-pref <szám>; accept; reject';
+
+const routingFilter = {
+  lista: true,
+  nevMezo: null,
+  szekcio: '/routing filter rule',
+  reszletesKiiras: true,
+  elemek: (r) => r.mtRoutingSzurok,
+  tulajdonsagok: [
+    { nev: 'chain', tipus: 'nev', mezo: 'lanc', kotelezo: true, sugo: 'A lánc neve (a BGP-kapcsolat input.filter-e erre hivatkozik)' },
+    { nev: 'rule', tipus: 'szoveg', mezo: 'szabaly', kotelezo: true, sugo: 'A szabály, idézőjelben, pl. "set bgp-local-pref 200; accept"' },
+    KOMMENT,
+    LETILTVA,
+  ],
+  zaszlok: [{ betu: 'X', nev: 'DISABLED', fn: (e) => e.letiltva, csakHaVan: true }],
+  hozzaad(r, ertekek) {
+    if (!mtSzabalyElemez(ertekek.rule)) return SZABALY_HIBA;
+    const s = { lanc: ertekek.chain, szabaly: '', komment: '', letiltva: false };
+    r.mtRoutingSzurok.push(s);
+    return { elem: s };
+  },
+  modosit(r, e, ertekek) {
+    return ertekek.rule !== undefined && !mtSzabalyElemez(ertekek.rule) ? SZABALY_HIBA : null;
+  },
+  torol(r, e) {
+    r.mtRoutingSzurok = r.mtRoutingSzurok.filter((x) => x !== e);
+  },
+  utana: routerValtozott,
+  reszletek: (r, e) => [['chain', e.lanc], ['rule', `"${e.szabaly}"`]],
 };
 
 // ---------------------------------------------------------------------------
@@ -546,6 +589,11 @@ export const ROUTER_MENUFA = {
             { nev: 'session', sugo: 'Az élő BGP-kapcsolatok állapota (csak olvasható)', adat: bgpSession, almenuk: [] },
           ],
         },
+        {
+          nev: 'filter',
+          sugo: 'Útvonalszűrők',
+          almenuk: [{ nev: 'rule', sugo: 'Szűrőszabályok láncokban (pl. a LOCAL_PREF beállítása)', adat: routingFilter, almenuk: [] }],
+        },
         { nev: 'route', sugo: 'Minden útvonal a protokollok adataival (pl. a BGP AS-PATH-ja)', adat: routingRouteLista, almenuk: [] },
       ],
     },
@@ -571,6 +619,7 @@ export const ROUTER_EXPORT_SORREND = [
   ['ip', 'route'],
   ['ip', 'service'],
   ['routing', 'bgp', 'connection'],
+  ['routing', 'filter', 'rule'],
   ['system', 'identity'],
 ];
 

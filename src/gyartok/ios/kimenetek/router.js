@@ -17,7 +17,7 @@ import {
 } from '../../../mag/rip.js';
 import { ipProtocolsOspf, ipv6ProtocolsOspf } from './ospf.js';
 import { ipProtocolsEigrp, ipv6ProtocolsEigrp, eigrpKonfigSorok } from './eigrp.js';
-import { ipProtocolsBgp, bgpKonfigSorok } from './bgp.js';
+import { ipProtocolsBgp, bgpKonfigSorok, routeMapKonfigSorok } from './bgp.js';
 import { savszelesseg } from '../../../mag/ospf.js';
 import { keseses } from '../../../mag/eigrp.js';
 import { l3Portok } from '../../../mag/l3.js';
@@ -460,6 +460,7 @@ export function routerKonfiguracio(r) {
   for (const st of r.statikus) {
     s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);
   }
+  s.push(...routeMapKonfigSorok(r));
   s.push('!');
   s.push(...aclKonfigSorok(r));
   for (const st of r.statikus6) {

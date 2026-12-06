@@ -6,7 +6,10 @@
  * A folyamat almódjában:
  *   bgp router-id <A.B.C.D>, bgp log-neighbor-changes,
  *   neighbor <cím> remote-as <AS> | shutdown | description <szöveg>, no neighbor <cím>,
+ *   neighbor <cím> update-source <interfész> | next-hop-self | route-map <név> in,
  *   network <cím> [mask <maszk>]
+ * Route-map (csak a LOCAL_PREF-hez):
+ *   route-map <név> [permit|deny] [sorszám] → (config-route-map)#, set local-preference <n>, show route-map
  * Exec:
  *   show ip bgp [<hálózat> [<maszk>]], show ip bgp summary, show ip bgp neighbors [<cím>
  *   [advertised-routes | routes | received-routes]], show ip route bgp (a router-exec.js-ben),
@@ -20,7 +23,7 @@ import { ujBgp } from '../../../modell/router.js';
 import { bgpValtozott, bgpTorol } from '../../../mag/bgp.js';
 import { ipSzam, ipSzoveg, prefixHossz, osztalyos, ervenyesMaszk, halozatSzam } from '../../../mag/ip.js';
 import {
-  showIpBgp, showIpBgpHalozat, showIpBgpSummary, showIpBgpNeighbors, showIpBgpNeighborUtak,
+  showIpBgp, showIpBgpHalozat, showIpBgpSummary, showIpBgpNeighbors, showIpBgpNeighborUtak, showRouteMap,
 } from '../kimenetek/bgp.js';
 
 const EXEC = ['felhasznalo', 'priv'];
@@ -48,6 +51,91 @@ function szomszed(ctx, cim) {
 function nincsMeg(ctx) {
   ctx.kiir('% Specify remote-as or peer-group commands first');
 }
+
+const UPDATE_SOURCE = { szo: 'update-source', sugo: 'A BGP-kapcsolat forrásinterfésze (iBGP-nél jellemzően a loopback)' };
+const NHS = { szo: 'next-hop-self', sugo: 'NEXT_HOP-ként a saját címünket hirdetjük ennek a szomszédnak' };
+const ROUTE_MAP = { szo: 'route-map', sugo: 'Szűrő / módosító szabályrendszer' };
+const RM_NEV = { param: 'szo', kulcs: 'nev', nev: 'WORD', sugo: 'A route-map neve' };
+
+/** Egy meglévő szomszéd beállítása. */
+function beallit(ctx, cim, fn) {
+  const n = szomszed(ctx, cim);
+  if (!n) return nincsMeg(ctx);
+  fn(n);
+  valtozott(ctx);
+  return undefined;
+}
+
+// ---------------------------------------------------------------------------
+// Route-map (a LOCAL_PREF beállításához)
+// ---------------------------------------------------------------------------
+
+/** A route-map bejegyzés létrehozása / megnyitása. */
+function routeMapNyit(ctx, nev, muvelet = 'permit', sorszam = 10) {
+  const r = ctx.eszkoz;
+  if (!r.routeMaps) r.routeMaps = {};
+  const lista = r.routeMaps[nev] || (r.routeMaps[nev] = []);
+  let b = lista.find((x) => x.sorszam === sorszam);
+  if (!b) {
+    lista.push((b = { sorszam, muvelet, localPref: null }));
+    lista.sort((x, y) => x.sorszam - y.sorszam);
+  }
+  b.muvelet = muvelet;
+  ctx.modValt('konfig-routemap', { routeMap: nev, sorszam });
+  valtozott(ctx);
+}
+
+const SORSZAM = { param: 'szam', kulcs: 'sorszam', min: 0, max: 65535, nev: '<0-65535>', sugo: 'A bejegyzés sorszáma' };
+const PERMIT = { szo: 'permit', sugo: 'Az illeszkedő utakat elfogadja (és módosítja)' };
+const DENY = { szo: 'deny', sugo: 'Az illeszkedő utakat eldobja' };
+const SET = { szo: 'set', sugo: 'Az út tulajdonságának módosítása' };
+const LOCPREF = { szo: 'local-preference', sugo: 'LOCAL_PREF: a nagyobb nyer (alapból 100)' };
+
+/** Az éppen szerkesztett bejegyzés. */
+function aktualis(ctx) {
+  const { routeMap, sorszam } = ctx.kontextus;
+  return ((ctx.eszkoz.routeMaps || {})[routeMap] || []).find((x) => x.sorszam === sorszam);
+}
+
+const routeMapParancsok = [
+  { modok: ['konfig'], szavak: [ROUTE_MAP, RM_NEV], vegrehajt: (ctx, e) => routeMapNyit(ctx, e.nev) },
+  { modok: ['konfig'], szavak: [ROUTE_MAP, RM_NEV, PERMIT], vegrehajt: (ctx, e) => routeMapNyit(ctx, e.nev, 'permit') },
+  { modok: ['konfig'], szavak: [ROUTE_MAP, RM_NEV, DENY], vegrehajt: (ctx, e) => routeMapNyit(ctx, e.nev, 'deny') },
+  { modok: ['konfig'], szavak: [ROUTE_MAP, RM_NEV, PERMIT, SORSZAM], vegrehajt: (ctx, e) => routeMapNyit(ctx, e.nev, 'permit', e.sorszam) },
+  { modok: ['konfig'], szavak: [ROUTE_MAP, RM_NEV, DENY, SORSZAM], vegrehajt: (ctx, e) => routeMapNyit(ctx, e.nev, 'deny', e.sorszam) },
+  {
+    modok: ['konfig'],
+    szavak: [SZO.no, ROUTE_MAP, RM_NEV],
+    vegrehajt(ctx, { nev }) {
+      if (ctx.eszkoz.routeMaps) delete ctx.eszkoz.routeMaps[nev];
+      valtozott(ctx);
+    },
+  },
+  {
+    modok: ['konfig-routemap'],
+    szavak: [SET, LOCPREF, { param: 'szam', kulcs: 'ertek', min: 0, max: 4294967295, nev: '<0-4294967295>', sugo: 'A LOCAL_PREF értéke' }],
+    vegrehajt(ctx, { ertek }) {
+      const b = aktualis(ctx);
+      if (b) b.localPref = ertek;
+      valtozott(ctx);
+    },
+  },
+  {
+    modok: ['konfig-routemap'],
+    szavak: [SZO.no, SET, LOCPREF],
+    vegrehajt(ctx) {
+      const b = aktualis(ctx);
+      if (b) b.localPref = null;
+      valtozott(ctx);
+    },
+  },
+  {
+    modok: EXEC,
+    szavak: [{ szo: 'show', sugo: 'Információk megjelenítése az eszközről' }, { ...ROUTE_MAP, sugo: 'A route-mapek' }],
+    lapozhato: true,
+    vegrehajt: (ctx) => ctx.kiir(...showRouteMap(ctx.eszkoz)),
+  },
+];
 
 // ---------------------------------------------------------------------------
 // A folyamat indítása és törlése
@@ -186,6 +274,36 @@ const almodParancsok = [
   },
   {
     modok: BGP_MOD,
+    szavak: [NEIGHBOR, CIM, UPDATE_SOURCE, { param: 'interfesz', kulcs: 'interfesz', sugo: 'Melyik interfész címéről beszéljen (pl. loopback0)' }],
+    vegrehajt: (ctx, { cim, interfesz }) => beallit(ctx, cim, (n) => { n.updateSource = interfesz; }),
+  },
+  {
+    modok: BGP_MOD,
+    szavak: [SZO.no, NEIGHBOR, CIM, UPDATE_SOURCE],
+    vegrehajt: (ctx, { cim }) => beallit(ctx, cim, (n) => { n.updateSource = ''; }),
+  },
+  {
+    modok: BGP_MOD,
+    szavak: [NEIGHBOR, CIM, NHS],
+    vegrehajt: (ctx, { cim }) => beallit(ctx, cim, (n) => { n.nextHopSelf = true; }),
+  },
+  {
+    modok: BGP_MOD,
+    szavak: [SZO.no, NEIGHBOR, CIM, NHS],
+    vegrehajt: (ctx, { cim }) => beallit(ctx, cim, (n) => { n.nextHopSelf = false; }),
+  },
+  {
+    modok: BGP_MOD,
+    szavak: [NEIGHBOR, CIM, ROUTE_MAP, RM_NEV, { szo: 'in', sugo: 'A szomszédtól bejövő utakra' }],
+    vegrehajt: (ctx, { cim, nev }) => beallit(ctx, cim, (n) => { n.routeMapBe = nev; }),
+  },
+  {
+    modok: BGP_MOD,
+    szavak: [SZO.no, NEIGHBOR, CIM, ROUTE_MAP, RM_NEV, { szo: 'in', sugo: 'A bejövő irány' }],
+    vegrehajt: (ctx, { cim }) => beallit(ctx, cim, (n) => { n.routeMapBe = ''; }),
+  },
+  {
+    modok: BGP_MOD,
     szavak: [SZO.no, NEIGHBOR, { ...CIM, sugo: 'A törlendő szomszéd címe (minden beállításával együtt)' }],
     vegrehajt(ctx, { cim }) {
       const b = ctx.eszkoz.bgp;
@@ -289,6 +407,14 @@ const clearParancsok = [
     vegrehajt: (ctx, { cim }) => bgpTorol(ctx.eszkoz, cim) },
   { modok: ['priv'], szavak: [CLEAR, { szo: 'ip', sugo: 'IPv4' }, CLEAR_BGP, { param: 'ipv4', kulcs: 'cim', sugo: 'Egy szomszéd kapcsolata' }, { szo: 'soft', sugo: 'Csak újrahirdetés' }],
     vegrehajt: (ctx, { cim }) => bgpTorol(ctx.eszkoz, cim, { soft: true }) },
+  ...['in', 'out'].flatMap((irany) => {
+    const veg = [{ szo: 'soft', sugo: 'A szomszédság nem bomlik' }, { szo: irany, sugo: irany === 'in' ? 'A bejövő utak újraértékelése' : 'Újrahirdetés' }];
+    const elo = [CLEAR, { szo: 'ip', sugo: 'IPv4' }, CLEAR_BGP];
+    return [
+      { modok: ['priv'], szavak: [...elo, { szo: '*', sugo: 'Minden BGP-kapcsolat' }, ...veg], vegrehajt: (ctx) => bgpTorol(ctx.eszkoz, null, { soft: true }) },
+      { modok: ['priv'], szavak: [...elo, { param: 'ipv4', kulcs: 'cim', sugo: 'Egy szomszéd kapcsolata' }, ...veg], vegrehajt: (ctx, { cim }) => bgpTorol(ctx.eszkoz, cim, { soft: true }) },
+    ];
+  }),
 ];
 
 function debugParancsok() {
@@ -310,4 +436,4 @@ function debugParancsok() {
   return l;
 }
 
-export const bgpParancsok = [...folyamatParancsok, ...almodParancsok, ...showParancsok, ...clearParancsok, ...debugParancsok()];
+export const bgpParancsok = [...folyamatParancsok, ...routeMapParancsok, ...almodParancsok, ...showParancsok, ...clearParancsok, ...debugParancsok()];

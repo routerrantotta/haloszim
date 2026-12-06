@@ -62,6 +62,7 @@ export function fut(sw, nev) {
 
 /** Az interfész típusa a listában. */
 function ifTipus(i) {
+  if (i.elem && i.elem.tipus === 'Loopback') return 'loopback';
   return i.fajta === 'ether' ? 'ether' : i.fajta;
 }
 

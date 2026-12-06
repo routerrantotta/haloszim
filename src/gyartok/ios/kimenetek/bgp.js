@@ -38,7 +38,7 @@ function utSor(u, elsoSor, halozatSzoveg) {
   const st = ` ${u.ribHiba ? 'r' : u.ervenyes ? '*' : ' '}${u.legjobb ? '>' : ' '}${u.fajta === 'ibgp' ? 'i' : ' '} `;
   const halo = elsoSor ? halozatSzoveg : '';
   const metrika = u.med === undefined ? '' : String(u.med);
-  const lp = u.fajta === 'ibgp' ? '100' : '';
+  const lp = u.localPref !== undefined ? String(u.localPref) : u.fajta === 'ibgp' ? '100' : '';
   const suly = u.honnan === null ? SAJAT_SULY : 0;
   const ut = [...u.asPath, u.origin].join(' ');
   // Hosszú hálózatnév esetén a valódi eszköz új sorba tördel; itt a 17 karakterbe a /30-as is belefér.
@@ -101,7 +101,7 @@ export function showIpBgpHalozat(r, cim, maszk) {
       s.push(`  ${u.asPath.join(' ')}`, `    ${u.kovetkezo} from ${u.cim} (${u.rid})`);
       const reszek = [`Origin ${u.origin === 'i' ? 'IGP' : u.origin === 'e' ? 'EGP' : 'incomplete'}`];
       if (u.med !== undefined) reszek.push(`metric ${u.med}`);
-      reszek.push('localpref 100', u.ervenyes ? 'valid' : 'inaccessible', u.fajta === 'ibgp' ? 'internal' : 'external');
+      reszek.push(`localpref ${u.localPref === undefined ? 100 : u.localPref}`, u.ervenyes ? 'valid' : 'inaccessible', u.fajta === 'ibgp' ? 'internal' : 'external');
       if (u.legjobb) reszek.push('best');
       s.push(`      ${reszek.join(', ')}`);
     }
@@ -251,6 +251,32 @@ export function ipProtocolsBgp(r) {
   return s;
 }
 
+/** show route-map */
+export function showRouteMap(r) {
+  const s = [];
+  for (const [nev, lista] of Object.entries(r.routeMaps || {})) {
+    for (const b of lista) {
+      s.push(`route-map ${nev}, ${b.muvelet}, sequence ${b.sorszam}`, '  Match clauses:', '  Set clauses:');
+      if (b.localPref !== null) s.push(`    local-preference ${b.localPref}`);
+      s.push('  Policy routing matches: 0 packets, 0 bytes');
+    }
+  }
+  return s;
+}
+
+/** A running-config route-map blokkjai. */
+export function routeMapKonfigSorok(r) {
+  const s = [];
+  for (const [nev, lista] of Object.entries(r.routeMaps || {})) {
+    for (const b of lista) {
+      s.push(`route-map ${nev} ${b.muvelet} ${b.sorszam}`);
+      if (b.localPref !== null) s.push(` set local-preference ${b.localPref}`);
+      s.push('!');
+    }
+  }
+  return s;
+}
+
 /** A running-config router bgp blokkja. */
 export function bgpKonfigSorok(r) {
   const b = r.bgp;
@@ -265,6 +291,9 @@ export function bgpKonfigSorok(r) {
   for (const n of b.szomszedok) {
     s.push(` neighbor ${n.cim} remote-as ${n.remoteAs}`);
     if (n.leiras) s.push(` neighbor ${n.cim} description ${n.leiras}`);
+    if (n.updateSource) s.push(` neighbor ${n.cim} update-source ${n.updateSource}`);
+    if (n.nextHopSelf) s.push(` neighbor ${n.cim} next-hop-self`);
+    if (n.routeMapBe) s.push(` neighbor ${n.cim} route-map ${n.routeMapBe} in`);
     if (n.leallitva) s.push(` neighbor ${n.cim} shutdown`);
   }
   s.push('!');

@@ -519,3 +519,9 @@ a weboldal saját leckéinek mintakimeneteit követik; gyártói dokumentáció 
 - A kiterjesztett VLAN-hibát rögtön a `vlan` parancsnál írja ki.
 - `no shutdown` kábel nélkül nem ír üzenetet.
 - A valódi running-configban (15.0) a `ip http secure-server` miatt tanúsítványsorok is lehetnek – ezeket kihagytuk.
+
+## v0.18-tól, iBGP és LOCAL_PREF (E: emlékezet – minden sor ellenőrizendő)
+
+- IOS: `show route-map` formája, a LocPrf oszlop eBGP-útnál, a `neighbor … update-source / next-hop-self / route-map` helye a running-configban.
+- RouterOS: `local.address`, `nexthop-choice`, `input.filter`, `/routing filter rule` és a `.local-pref` kiírása; a `lo` interfész sora a `/interface print`-ben.
+- Egyszerűsítés: a route-map / szűrőlánc csak LOCAL_PREF-et állít, nincs match és kimenő irány, a változás soft clear nélkül is azonnal hat.

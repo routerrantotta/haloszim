@@ -2,6 +2,18 @@
 
 A legújabb van felül.
 
+## v0.18 – 2026-12-06 – BGP folytatás: iBGP és eBGP + iBGP összefoglaló (Cisco és MikroTik)
+
+- **Két új feladat** a „Dinamikus routing” témakörben, mindkettő lépésenkénti megoldással (bemutató), tippekkel és magyarázattal:
+  - **„iBGP alapok: loopback, full mesh, next-hop-self”** (`ibgp-1`).
+  - **„BGP összefoglaló: eBGP + iBGP, két szolgáltató, LOCAL_PREF”** (`bgp-gyak`): fő és tartalék kijárat, kiesés-próba.
+- **BGP-motor:** forráscím (update-source / local.address), next-hop-self, LOCAL_PREF (a legjobb út választásában és iBGP-n továbbadva), bejövő szűrő.
+- **Új IOS-parancsok:** `neighbor X update-source | next-hop-self | route-map NÉV in`, `route-map`, `set local-preference`, `show route-map`,
+  `clear ip bgp … soft in|out`.
+- **Új RouterOS:** beépített `lo` loopback interfész, `/routing bgp connection` `local.address`, `nexthop-choice`, `input.filter`; `/routing filter rule`.
+- Egyszerűsítések: a route-map / szűrőszabály csak LOCAL_PREF-et állít és enged / eldob (nincs feltétel), a változás azonnal hat; kimenő szűrő nincs.
+- Tesztek: új tesztek/ibgp.test.js, a bemutatók 4 új esettel.
+
 ## v0.17 – 2026-12-06 – EtherChannel és bonding: három új feladat (Cisco és MikroTik)
 
 - **Három új feladat, új feladattípus: „EtherChannel”** – a link-aggregáció (több kábel egy logikai linkként) laborja. A weboldal leckéinek szövegét nem használják.

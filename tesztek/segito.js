@@ -47,6 +47,8 @@ import '../feladatok/ospf-1.js';
 import '../feladatok/ospf-2.js';
 import '../feladatok/eigrp-1.js';
 import '../feladatok/bgp-1.js';
+import '../feladatok/ibgp-1.js';
+import '../feladatok/bgp-gyak.js';
 import '../feladatok/mgmt-1.js';
 import '../feladatok/svi-1.js';
 import '../feladatok/routed-1.js';

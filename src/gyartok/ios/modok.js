@@ -131,6 +131,13 @@ export const MODOK = {
     tortenet: 'konfig',
     sugoFejlec: 'Router configuration commands:',
   },
+  'konfig-routemap': {
+    prompt: (h) => `${h}(config-route-map)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Route Map configuration commands:',
+  },
   'konfig-mst': {
     prompt: (h) => `${h}(config-mst)#`,
     konfig: true,

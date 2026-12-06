@@ -40,6 +40,10 @@ export function ujMtRouter(b = {}) {
   const portok = [];
   for (let i = 1; i <= 8; i++) portok.push(ujRouterPort(`mt:${hostname}`, 'ether', String(i), `ether${i}`, `ether${i}`));
   portok.push(ujRouterPort(`mt:${hostname}`, 'sfp-sfpplus', '1', 'sfp-sfpplus1', 'sfp-sfpplus1'));
+  // A beépített loopback interfész (RouterOS 7: „lo”) – mindig működik, kábel nem köthető rá.
+  const lo = ujRouterPort(`mt:${hostname}`, 'Loopback', '0', 'lo', 'lo');
+  lo.fent = true;
+  portok.push(lo);
   for (const p of portok) {
     // A RouterOS-ben a portok gyárilag engedélyezve vannak (a Cisco-routeren shutdown).
     p.leallitva = false;
@@ -67,6 +71,8 @@ export function ujMtRouter(b = {}) {
     bgpPeldanyok: [],
     /** /routing bgp connection: { nev, peldany, as, remoteCim, remoteAs, szerep, halozatLista, komment, letiltva } */
     bgpKapcsolatok: [],
+    /** /routing filter rule: { lanc, szabaly, komment, letiltva } */
+    mtRoutingSzurok: [],
     /** /ip firewall filter: a tűzfalszabályok sorrendben (leírás: mag/tuzfal.js, menük: gyartok/routeros/menuk-tuzfal.js) */
     mtSzurok: [],
     /** /interface list: { nev, komment, letiltva } (a beépített all, none … nincs benne) */
@@ -105,7 +111,7 @@ export function mtCimSzinkron(r) {
 /** A router konfigurációjának mély másolata (Safe Mode). */
 export function mtRouterMentes(r) {
   const m = JSON.parse(JSON.stringify({
-    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok,
+    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok,
   }));
   m.portok = r.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
   return m;
@@ -120,6 +126,7 @@ export function mtRouterVisszaallit(r, m) {
   r.cimListak = m.cimListak;
   r.bgpPeldanyok = m.bgpPeldanyok;
   r.bgpKapcsolatok = m.bgpKapcsolatok;
+  r.mtRoutingSzurok = m.mtRoutingSzurok || [];
   const valtozott = [];
   for (const mp of m.portok) {
     const p = r.portok.find((x) => x.nev === mp.nev);
