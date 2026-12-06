@@ -256,21 +256,52 @@ export function showRouteMap(r) {
   const s = [];
   for (const [nev, lista] of Object.entries(r.routeMaps || {})) {
     for (const b of lista) {
-      s.push(`route-map ${nev}, ${b.muvelet}, sequence ${b.sorszam}`, '  Match clauses:', '  Set clauses:');
+      s.push(`route-map ${nev}, ${b.muvelet}, sequence ${b.sorszam}`, '  Match clauses:');
+      if (b.prefixListak?.length) s.push(`    ip address prefix-lists: ${b.prefixListak.join(' ')} `);
+      if (b.asPathok?.length) s.push(`    as-path (as-path filter): ${b.asPathok.join(' ')} `);
+      s.push('  Set clauses:');
+      if (b.prepend?.length) s.push(`    as-path prepend ${b.prepend.join(' ')}`);
       if (b.localPref !== null) s.push(`    local-preference ${b.localPref}`);
+      if (b.med !== null && b.med !== undefined) s.push(`    metric ${b.med}`);
       s.push('  Policy routing matches: 0 packets, 0 bytes');
     }
   }
   return s;
 }
 
-/** A running-config route-map blokkjai. */
+const prefixSor = (e) => `seq ${e.sorszam} ${e.muvelet} ${ipSzoveg(e.halozat)}/${e.hossz}${e.ge !== null ? ` ge ${e.ge}` : ''}${e.le !== null ? ` le ${e.le}` : ''}`;
+
+/** show ip prefix-list */
+export function showPrefixList(r) {
+  return Object.entries(r.prefixListak || {}).flatMap(([nev, lista]) => [
+    `ip prefix-list ${nev}: ${lista.length} entries`, ...lista.map((e) => `   ${prefixSor(e)}`),
+  ]);
+}
+
+/** show ip as-path-access-list */
+export function showAsPathListak(r) {
+  return Object.entries(r.asPathListak || {}).flatMap(([szam, lista]) => [
+    `AS path access list ${szam}`, ...lista.map((e) => `    ${e.muvelet} ${e.minta}`),
+  ]);
+}
+
+/** A running-config szűrői: as-path listák, prefix-listák, route-mapek. */
 export function routeMapKonfigSorok(r) {
   const s = [];
+  for (const [szam, lista] of Object.entries(r.asPathListak || {})) {
+    for (const e of lista) s.push(`ip as-path access-list ${szam} ${e.muvelet} ${e.minta}`);
+  }
+  if (s.length) s.push('!');
+  const pl = Object.entries(r.prefixListak || {}).flatMap(([nev, lista]) => lista.map((e) => `ip prefix-list ${nev} ${prefixSor(e)}`));
+  if (pl.length) s.push(...pl, '!');
   for (const [nev, lista] of Object.entries(r.routeMaps || {})) {
     for (const b of lista) {
       s.push(`route-map ${nev} ${b.muvelet} ${b.sorszam}`);
+      if (b.prefixListak?.length) s.push(` match ip address prefix-list ${b.prefixListak.join(' ')}`);
+      if (b.asPathok?.length) s.push(` match as-path ${b.asPathok.join(' ')}`);
+      if (b.prepend?.length) s.push(` set as-path prepend ${b.prepend.join(' ')}`);
       if (b.localPref !== null) s.push(` set local-preference ${b.localPref}`);
+      if (b.med !== null && b.med !== undefined) s.push(` set metric ${b.med}`);
       s.push('!');
     }
   }
@@ -294,6 +325,7 @@ export function bgpKonfigSorok(r) {
     if (n.updateSource) s.push(` neighbor ${n.cim} update-source ${n.updateSource}`);
     if (n.nextHopSelf) s.push(` neighbor ${n.cim} next-hop-self`);
     if (n.routeMapBe) s.push(` neighbor ${n.cim} route-map ${n.routeMapBe} in`);
+    if (n.routeMapKi) s.push(` neighbor ${n.cim} route-map ${n.routeMapKi} out`);
     if (n.leallitva) s.push(` neighbor ${n.cim} shutdown`);
   }
   s.push('!');

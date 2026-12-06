@@ -386,6 +386,7 @@ const bgpConnection = {
     { nev: 'nexthop-choice', tipus: 'enum', ertekek: ['default', 'force-self', 'propagate'], mezo: 'nexthopChoice', alap: 'default', sugo: 'Melyik NEXT_HOP-ot hirdesse a szomszédnak',
       ertekSugo: { default: 'a szokásos viselkedés', 'force-self': 'mindig a saját címünket (next-hop-self)', propagate: 'a kapott NEXT_HOP marad' } },
     { nev: 'input.filter', tipus: 'nev', mezo: 'beSzuro', alap: '', sugo: 'Bejövő szűrő: a /routing filter rule egyik lánca' },
+    { nev: 'output.filter-chain', tipus: 'nev', mezo: 'kiSzuro', alap: '', sugo: 'Kimenő szűrő: a /routing filter rule egyik lánca' },
     { nev: 'output.network', tipus: 'nev', mezo: 'halozatLista', alap: '', sugo: 'Melyik címlista (/ip firewall address-list) hálózatait hirdesse' },
     KOMMENT,
     LETILTVA,
@@ -397,7 +398,7 @@ const bgpConnection = {
   ],
   hozzaad(r, ertekek) {
     if (r.bgpKapcsolatok.some((x) => x.nev === ertekek.name)) return 'failure: entry already exists';
-    const k = { nev: ertekek.name, peldany: '', as: null, remoteCim: '', remoteAs: null, szerep: 'ebgp', halozatLista: '', helyiCim: '', nexthopChoice: 'default', beSzuro: '', komment: '', letiltva: false };
+    const k = { nev: ertekek.name, peldany: '', as: null, remoteCim: '', remoteAs: null, szerep: 'ebgp', halozatLista: '', helyiCim: '', nexthopChoice: 'default', beSzuro: '', kiSzuro: '', komment: '', letiltva: false };
     r.bgpKapcsolatok.push(k);
     return { elem: k };
   },
@@ -420,17 +421,18 @@ const bgpConnection = {
     if (e.helyiCim) sor.push(['.address', e.helyiCim]);
     if (e.nexthopChoice && e.nexthopChoice !== 'default') sor.push(['\n'], ['nexthop-choice', e.nexthopChoice]);
     if (e.beSzuro) sor.push(['\n'], ['input.filter', e.beSzuro]);
-    if (e.halozatLista) sor.push(['\n'], ['output.network', e.halozatLista]);
+    if (e.kiSzuro) sor.push(['\n'], ['output.filter-chain', e.kiSzuro]);
+    if (e.halozatLista) sor.push(...(e.kiSzuro ? [['.network', e.halozatLista]] : [['\n'], ['output.network', e.halozatLista]]));
     if (e.as) sor.push(['\n'], ['as', String(e.as)]);
     return sor;
   },
 };
 
 // ---------------------------------------------------------------------------
-// /routing filter rule – útvonalszűrők (a BGP input.filter-e hivatkozik a láncra)
+// /routing filter rule – útvonalszűrők (a BGP input.filter és output.filter-chain hivatkozik a láncra)
 // ---------------------------------------------------------------------------
 
-const SZABALY_HIBA = 'failure: [Szimulátor] a szabály most csak ezekből állhat: set bgp-local-pref <szám>; accept; reject';
+const SZABALY_HIBA = 'failure: [Szimulátor] a szabályt nem értem. Feltétel: dst, dst-len, bgp-as-path, bgp-path-len; művelet: set bgp-local-pref | bgp-med | bgp-out-med | bgp-path-prepend, accept, reject';
 
 const routingFilter = {
   lista: true,
@@ -439,7 +441,7 @@ const routingFilter = {
   reszletesKiiras: true,
   elemek: (r) => r.mtRoutingSzurok,
   tulajdonsagok: [
-    { nev: 'chain', tipus: 'nev', mezo: 'lanc', kotelezo: true, sugo: 'A lánc neve (a BGP-kapcsolat input.filter-e erre hivatkozik)' },
+    { nev: 'chain', tipus: 'nev', mezo: 'lanc', kotelezo: true, sugo: 'A lánc neve (a BGP-kapcsolat input.filter / output.filter-chain beállítása hivatkozik rá)' },
     { nev: 'rule', tipus: 'szoveg', mezo: 'szabaly', kotelezo: true, sugo: 'A szabály, idézőjelben, pl. "set bgp-local-pref 200; accept"' },
     KOMMENT,
     LETILTVA,

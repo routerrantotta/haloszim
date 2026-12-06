@@ -11,7 +11,7 @@ import { feladatValtozat } from '../src/feladat/veletlen.js';
 
 const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'pc-ip', 'vtp', 'vtp-szinkron', 'ping', 'szoras',
   'rip', 'ripng', 'ipv6-routing', 'utvonal', 'ospf', 'ospf-szomszed', 'ospf-interfesz', 'kezelo-ip',
-  'eigrp', 'eigrp-szomszed', 'eigrp-topologia', 'bgp', 'bgp-szomszed', 'bgp-ut', 'svi', 'routed-port', 'ip-routing',
+  'eigrp', 'eigrp-szomszed', 'eigrp-topologia', 'bgp', 'bgp-szomszed', 'bgp-ut', 'bgp-nem-hirdet', 'svi', 'routed-port', 'ip-routing',
   'stp-mod', 'stp-gyoker', 'stp-szerep', 'stp-edge', 'stp-guard', 'stp-regio', 'stp-hibaport', 'stp-prioritas', 'stp-koltseg',
   'tcp', 'dns', 'szures', 'acl-interfesz', 'acl-nincs', 'zona', 'zona-letezik', 'zbf-osztaly', 'zbf-szabalyzat', 'zbf-par', 'mt-cimlista', 'mt-lanc',
   'mt-szabaly', 'mt-zaro', 'ec-csatorna', 'ec-hiba', 'ec-hash', 'ec-trunk', 'ec-l3'];

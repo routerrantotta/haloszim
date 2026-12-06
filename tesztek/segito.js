@@ -49,6 +49,7 @@ import '../feladatok/eigrp-1.js';
 import '../feladatok/bgp-1.js';
 import '../feladatok/ibgp-1.js';
 import '../feladatok/bgp-gyak.js';
+import '../feladatok/bgp-szures.js';
 import '../feladatok/mgmt-1.js';
 import '../feladatok/svi-1.js';
 import '../feladatok/routed-1.js';

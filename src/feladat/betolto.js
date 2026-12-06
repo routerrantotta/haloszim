@@ -351,7 +351,7 @@ function mtRouterBeallit(r, b) {
     r.bgpKapcsolatok.push({
       nev: k.nev, peldany: k.peldany, as: k.as || null, remoteCim: k.remoteCim, remoteAs: k.remoteAs || null,
       szerep: k.szerep || 'ebgp', halozatLista: k.halozatLista || '', komment: k.komment || '', letiltva: false,
-      helyiCim: k.helyiCim || '', nexthopChoice: k.nexthopChoice || 'default', beSzuro: k.beSzuro || '',
+      helyiCim: k.helyiCim || '', nexthopChoice: k.nexthopChoice || 'default', beSzuro: k.beSzuro || '', kiSzuro: k.kiSzuro || '',
     });
   }
   for (const n of b.letiltva || []) {

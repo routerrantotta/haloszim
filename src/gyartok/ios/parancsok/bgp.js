@@ -8,8 +8,11 @@
  *   neighbor <cím> remote-as <AS> | shutdown | description <szöveg>, no neighbor <cím>,
  *   neighbor <cím> update-source <interfész> | next-hop-self | route-map <név> in,
  *   network <cím> [mask <maszk>]
- * Route-map (csak a LOCAL_PREF-hez):
- *   route-map <név> [permit|deny] [sorszám] → (config-route-map)#, set local-preference <n>, show route-map
+ *   neighbor <cím> route-map <név> out
+ * Szűrők:
+ *   ip prefix-list <név> [seq <n>] permit|deny <cím/hossz> [ge <n>] [le <n>], ip as-path access-list <n> permit|deny <minta>,
+ *   route-map <név> [permit|deny] [sorszám] → (config-route-map)#: match ip address prefix-list <név…>, match as-path <n…>,
+ *   set local-preference <n> | metric <n> | as-path prepend <AS…>; show route-map, show ip prefix-list, show ip as-path-access-list
  * Exec:
  *   show ip bgp [<hálózat> [<maszk>]], show ip bgp summary, show ip bgp neighbors [<cím>
  *   [advertised-routes | routes | received-routes]], show ip route bgp (a router-exec.js-ben),
@@ -24,7 +27,9 @@ import { bgpValtozott, bgpTorol } from '../../../mag/bgp.js';
 import { ipSzam, ipSzoveg, prefixHossz, osztalyos, ervenyesMaszk, halozatSzam } from '../../../mag/ip.js';
 import {
   showIpBgp, showIpBgpHalozat, showIpBgpSummary, showIpBgpNeighbors, showIpBgpNeighborUtak, showRouteMap,
+  showPrefixList, showAsPathListak,
 } from '../kimenetek/bgp.js';
+import { prefixBont, ciscoRegex } from '../../../mag/bgp-szabaly.js';
 
 const EXEC = ['felhasznalo', 'priv'];
 const BGP_MOD = ['konfig-bgp'];
@@ -67,7 +72,7 @@ function beallit(ctx, cim, fn) {
 }
 
 // ---------------------------------------------------------------------------
-// Route-map (a LOCAL_PREF beállításához)
+// Route-map
 // ---------------------------------------------------------------------------
 
 /** A route-map bejegyzés létrehozása / megnyitása. */
@@ -77,7 +82,7 @@ function routeMapNyit(ctx, nev, muvelet = 'permit', sorszam = 10) {
   const lista = r.routeMaps[nev] || (r.routeMaps[nev] = []);
   let b = lista.find((x) => x.sorszam === sorszam);
   if (!b) {
-    lista.push((b = { sorszam, muvelet, localPref: null }));
+    lista.push((b = { sorszam, muvelet, localPref: null, med: null, prepend: [], prefixListak: [], asPathok: [] }));
     lista.sort((x, y) => x.sorszam - y.sorszam);
   }
   b.muvelet = muvelet;
@@ -91,11 +96,113 @@ const DENY = { szo: 'deny', sugo: 'Az illeszkedő utakat eldobja' };
 const SET = { szo: 'set', sugo: 'Az út tulajdonságának módosítása' };
 const LOCPREF = { szo: 'local-preference', sugo: 'LOCAL_PREF: a nagyobb nyer (alapból 100)' };
 
+const SHOW_ = { szo: 'show', sugo: 'Információk megjelenítése az eszközről' };
+
 /** Az éppen szerkesztett bejegyzés. */
 function aktualis(ctx) {
   const { routeMap, sorszam } = ctx.kontextus;
   return ((ctx.eszkoz.routeMaps || {})[routeMap] || []).find((x) => x.sorszam === sorszam);
 }
+
+/** Az éppen szerkesztett bejegyzés módosítása. */
+function bejegyzes(ctx, fn) {
+  const b = aktualis(ctx);
+  if (b) fn(b);
+  valtozott(ctx);
+}
+
+const MATCH = { szo: 'match', sugo: 'Feltétel: melyik utakra érvényes a bejegyzés' };
+const MATCH_IP = [MATCH, { szo: 'ip', sugo: 'IPv4' }, { szo: 'address', sugo: 'A hirdetett hálózat' }, { szo: 'prefix-list', sugo: 'Prefix-lista alapján' }];
+const MATCH_AS = [MATCH, { szo: 'as-path', sugo: 'AS_PATH-lista alapján' }];
+const MED = { szo: 'metric', sugo: 'MED: a szomszéd AS-nek adott javaslat (a kisebb nyer)' };
+const PREPEND = [SET, { szo: 'as-path', sugo: 'Az AS_PATH módosítása' }, { szo: 'prepend', sugo: 'AS-számok hozzáfűzése az út elejére' }];
+const sorParam = (sugo, nev) => ({ param: 'sor', kulcs: 'sor', nev, sugo });
+const szavakra = (sor) => sor.trim().split(/\s+/);
+const HIBAS = '% Invalid input detected.';
+
+const szuroParancsok = [
+  { modok: ['konfig-routemap'], szavak: [...MATCH_IP, sorParam('A prefix-listák neve(i)', 'WORD')],
+    vegrehajt: (ctx, { sor }) => bejegyzes(ctx, (b) => { b.prefixListak = [...new Set([...b.prefixListak, ...szavakra(sor)])]; }) },
+  { modok: ['konfig-routemap'], szavak: [SZO.no, ...MATCH_IP], vegrehajt: (ctx) => bejegyzes(ctx, (b) => { b.prefixListak = []; }) },
+  { modok: ['konfig-routemap'], szavak: [...MATCH_AS, sorParam('Az as-path access-list száma(i)', '<1-500>')],
+    vegrehajt(ctx, { sor }) {
+      const szamok = szavakra(sor).map(Number);
+      if (!szamok.every((n) => Number.isInteger(n) && n >= 1 && n <= 500)) return ctx.kiir(HIBAS);
+      return bejegyzes(ctx, (b) => { b.asPathok = [...new Set([...b.asPathok, ...szamok])]; });
+    } },
+  { modok: ['konfig-routemap'], szavak: [SZO.no, ...MATCH_AS], vegrehajt: (ctx) => bejegyzes(ctx, (b) => { b.asPathok = []; }) },
+  { modok: ['konfig-routemap'], szavak: [SET, MED, { param: 'szam', kulcs: 'ertek', min: 0, max: 4294967295, nev: '<0-4294967295>', sugo: 'A MED értéke' }],
+    vegrehajt: (ctx, { ertek }) => bejegyzes(ctx, (b) => { b.med = ertek; }) },
+  { modok: ['konfig-routemap'], szavak: [SZO.no, SET, MED], vegrehajt: (ctx) => bejegyzes(ctx, (b) => { b.med = null; }) },
+  { modok: ['konfig-routemap'], szavak: [...PREPEND, sorParam('AS-számok, pl. 65000 65000', '<1-4294967295>')],
+    vegrehajt(ctx, { sor }) {
+      const szamok = szavakra(sor).map(Number);
+      if (!szamok.every((n) => Number.isInteger(n) && n >= 1 && n <= 4294967295)) return ctx.kiir(HIBAS);
+      return bejegyzes(ctx, (b) => { b.prepend = szamok; });
+    } },
+  { modok: ['konfig-routemap'], szavak: [SZO.no, ...PREPEND], vegrehajt: (ctx) => bejegyzes(ctx, (b) => { b.prepend = []; }) },
+  {
+    modok: ['konfig'],
+    szavak: [{ szo: 'ip', sugo: 'IPv4' }, { szo: 'prefix-list', sugo: 'Hálózatok listája szűréshez' }, { param: 'szo', kulcs: 'nev', nev: 'WORD', sugo: 'A lista neve' },
+      sorParam('[seq <n>] permit|deny <cím/hossz> [ge <n>] [le <n>]', 'LINE')],
+    vegrehajt(ctx, { nev, sor }) {
+      const m = /^(?:seq\s+(\d+)\s+)?(permit|deny)\s+(\S+)(?:\s+ge\s+(\d+))?(?:\s+le\s+(\d+))?$/.exec(sor.trim());
+      const p = m && prefixBont(m[3]);
+      if (!p) return ctx.kiir(HIBAS);
+      const ge = m[4] === undefined ? null : Number(m[4]);
+      const le = m[5] === undefined ? null : Number(m[5]);
+      if ((ge !== null && (ge <= p.hossz || ge > 32)) || (le !== null && (le <= p.hossz || le > 32 || (ge !== null && le < ge)))) {
+        return ctx.kiir(`% Invalid prefix range for ${m[3]}, make sure: len < ge-value <= le-value`);
+      }
+      const r = ctx.eszkoz;
+      if (!r.prefixListak) r.prefixListak = {};
+      const lista = r.prefixListak[nev] || (r.prefixListak[nev] = []);
+      const sorszam = m[1] ? Number(m[1]) : (lista.length ? lista[lista.length - 1].sorszam + 5 : 5);
+      const uj = { sorszam, muvelet: m[2], halozat: p.halozat, hossz: p.hossz, ge, le };
+      r.prefixListak[nev] = [...lista.filter((x) => x.sorszam !== sorszam), uj].sort((x, y) => x.sorszam - y.sorszam);
+      return valtozott(ctx);
+    },
+  },
+  {
+    modok: ['konfig'],
+    szavak: [SZO.no, { szo: 'ip', sugo: 'IPv4' }, { szo: 'prefix-list', sugo: 'A lista törlése' }, sorParam('A lista neve [seq <n>]', 'WORD')],
+    vegrehajt(ctx, { sor }) {
+      const [nev, ...tobbi] = szavakra(sor);
+      const listak = ctx.eszkoz.prefixListak || {};
+      const m = /^seq (\d+)/.exec(tobbi.join(' '));
+      if (m && listak[nev]) listak[nev] = listak[nev].filter((x) => x.sorszam !== Number(m[1]));
+      if (!m || !listak[nev]?.length) delete listak[nev];
+      valtozott(ctx);
+    },
+  },
+  {
+    modok: ['konfig'],
+    szavak: [{ szo: 'ip', sugo: 'IPv4' }, { szo: 'as-path', sugo: 'AS_PATH-szűrő' }, { szo: 'access-list', sugo: 'AS_PATH-lista' },
+      { param: 'szam', kulcs: 'szam', min: 1, max: 500, nev: '<1-500>', sugo: 'A lista száma' }, sorParam('permit|deny <reguláris kifejezés>', 'LINE')],
+    vegrehajt(ctx, { szam, sor }) {
+      const m = /^(permit|deny)\s+(\S+)$/.exec(sor.trim());
+      if (!m || !ciscoRegex(m[2])) return ctx.kiir(HIBAS);
+      const r = ctx.eszkoz;
+      if (!r.asPathListak) r.asPathListak = {};
+      const lista = r.asPathListak[szam] || (r.asPathListak[szam] = []);
+      if (!lista.some((x) => x.muvelet === m[1] && x.minta === m[2])) lista.push({ muvelet: m[1], minta: m[2] });
+      return valtozott(ctx);
+    },
+  },
+  {
+    modok: ['konfig'],
+    szavak: [SZO.no, { szo: 'ip', sugo: 'IPv4' }, { szo: 'as-path', sugo: 'AS_PATH-szűrő' }, { szo: 'access-list', sugo: 'A lista törlése' },
+      { param: 'szam', kulcs: 'szam', min: 1, max: 500, nev: '<1-500>', sugo: 'A lista száma' }],
+    vegrehajt(ctx, { szam }) {
+      if (ctx.eszkoz.asPathListak) delete ctx.eszkoz.asPathListak[szam];
+      valtozott(ctx);
+    },
+  },
+  { modok: EXEC, szavak: [SHOW_, { szo: 'ip', sugo: 'IPv4-információk' }, { szo: 'prefix-list', sugo: 'A prefix-listák' }], lapozhato: true,
+    vegrehajt: (ctx) => ctx.kiir(...showPrefixList(ctx.eszkoz)) },
+  { modok: EXEC, szavak: [SHOW_, { szo: 'ip', sugo: 'IPv4-információk' }, { szo: 'as-path-access-list', sugo: 'Az AS_PATH-listák' }], lapozhato: true,
+    vegrehajt: (ctx) => ctx.kiir(...showAsPathListak(ctx.eszkoz)) },
+];
 
 const routeMapParancsok = [
   { modok: ['konfig'], szavak: [ROUTE_MAP, RM_NEV], vegrehajt: (ctx, e) => routeMapNyit(ctx, e.nev) },
@@ -304,6 +411,16 @@ const almodParancsok = [
   },
   {
     modok: BGP_MOD,
+    szavak: [NEIGHBOR, CIM, ROUTE_MAP, RM_NEV, { szo: 'out', sugo: 'A szomszédnak küldött utakra' }],
+    vegrehajt: (ctx, { cim, nev }) => beallit(ctx, cim, (n) => { n.routeMapKi = nev; }),
+  },
+  {
+    modok: BGP_MOD,
+    szavak: [SZO.no, NEIGHBOR, CIM, ROUTE_MAP, RM_NEV, { szo: 'out', sugo: 'A kimenő irány' }],
+    vegrehajt: (ctx, { cim }) => beallit(ctx, cim, (n) => { n.routeMapKi = ''; }),
+  },
+  {
+    modok: BGP_MOD,
     szavak: [SZO.no, NEIGHBOR, { ...CIM, sugo: 'A törlendő szomszéd címe (minden beállításával együtt)' }],
     vegrehajt(ctx, { cim }) {
       const b = ctx.eszkoz.bgp;
@@ -436,4 +553,4 @@ function debugParancsok() {
   return l;
 }
 
-export const bgpParancsok = [...folyamatParancsok, ...routeMapParancsok, ...almodParancsok, ...showParancsok, ...clearParancsok, ...debugParancsok()];
+export const bgpParancsok = [...folyamatParancsok, ...routeMapParancsok, ...szuroParancsok, ...almodParancsok, ...showParancsok, ...clearParancsok, ...debugParancsok()];

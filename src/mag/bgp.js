@@ -30,8 +30,8 @@
  * Egyszerűsítések (lásd docs/forrasok.md): nincs valódi TCP (a 179-es port helyett egyetlen
  * „bgp” protokollú csomag megy, nyugta nélkül), a sikertelen kapcsolódást a router 5 másodpercenként
  * újrapróbálja, a változásokat 1 másodpercen belül hirdeti (nincs 30 mp-es MRAI és 60 mp-es scanner),
- * nincs prefix-list, közösség (community), aggregálás, multihop. A bejövő szűrő (route-map / routing
- * filter) csak LOCAL_PREF-et állít és enged / eldob, feltétel (match) nélkül, és azonnal hat.
+ * nincs közösség (community), aggregálás, multihop. A bejövő és kimenő szűrők (bgp-szabaly.js)
+ * azonnal hatnak, nem kell hozzájuk clear ip bgp.
  */
 
 import { ipSzam, ipSzoveg, prefixHossz, halozatSzam, maszkSzam } from './ip.js';
@@ -39,6 +39,9 @@ import { ipSzam, ipSzoveg, prefixHossz, halozatSzam, maszkSzam } from './ip.js';
 // A körkörös importok miatt a router- és útvonal-függvényeket futás közben érjük el.
 import * as utvonal from './utvonal.js';
 import * as routerMag from './router.js';
+import { bgpSzur, mtSzabalyElemez } from './bgp-szabaly.js';
+
+export { mtSzabalyElemez };
 
 /** Adminisztratív távolság: eBGP és iBGP. */
 export const BGP_AD = { ebgp: 20, ibgp: 200 };
@@ -92,7 +95,7 @@ export function bgpKonfig(r) {
       szomszedok.push({
         kulcs: k.nev, cim: k.remoteCim, remoteAs: k.remoteAs || null, helyiAs: k.as || p.as || null,
         leallitva: !!k.letiltva, halozatok, nev: k.nev, routerId: p.routerId || '', szerep: k.szerep,
-        helyiCimBeall: k.helyiCim || '', nextHopSelf: k.nexthopChoice === 'force-self', beSzuro: k.beSzuro || '',
+        helyiCimBeall: k.helyiCim || '', nextHopSelf: k.nexthopChoice === 'force-self', beSzuro: k.beSzuro || '', kiSzuro: k.kiSzuro || '',
       });
     }
     const p0 = peldanyok[0];
@@ -109,7 +112,7 @@ export function bgpKonfig(r) {
     szomszedok: b.szomszedok.map((n) => ({
       kulcs: n.cim, cim: n.cim, remoteAs: n.remoteAs, helyiAs: b.as, leallitva: !!n.leallitva, halozatok,
       nev: n.cim, leiras: n.leiras || '',
-      helyiCimBeall: forrasCim(r, n.updateSource), nextHopSelf: !!n.nextHopSelf, beSzuro: n.routeMapBe || '',
+      helyiCimBeall: forrasCim(r, n.updateSource), nextHopSelf: !!n.nextHopSelf, beSzuro: n.routeMapBe || '', kiSzuro: n.routeMapKi || '',
     })),
   };
 }
@@ -118,48 +121,6 @@ export function bgpKonfig(r) {
 function forrasCim(r, nev) {
   const p = nev ? r.portok.find((x) => x.nev === nev) : null;
   return p ? p.ip : '';
-}
-
-/**
- * A bejövő szűrő (Cisco route-map … in, RouterOS input.filter) egy kapott útra.
- * @returns {{localPref: number|null}|null} null = a szűrő eldobja az utat
- */
-function beSzurt(r, b) {
-  if (!b.beSzuro) return { localPref: null };
-  if (r.gyarto === 'mikrotik') {
-    let localPref = null;
-    for (const s of r.mtRoutingSzurok || []) {
-      if (s.letiltva || s.lanc !== b.beSzuro) continue;
-      const e = mtSzabalyElemez(s.szabaly);
-      if (!e) continue;
-      if (e.localPref !== null) localPref = e.localPref;
-      if (e.dontes === 'accept') return { localPref };
-      if (e.dontes === 'reject') return null;
-    }
-    return null; // a RouterOS a lánc végén eldobja az utat
-  }
-  // Cisco: match nélkül a legkisebb sorszámú bejegyzés dönt; nem létező route-map mindent eldob.
-  const bejegyzesek = (r.routeMaps || {})[b.beSzuro];
-  const elso = bejegyzesek && bejegyzesek[0];
-  if (!elso || elso.muvelet === 'deny') return null;
-  return { localPref: elso.localPref };
-}
-
-/**
- * Egy /routing filter rule szövege: „set bgp-local-pref 200; accept”.
- * @returns {{localPref: number|null, dontes: 'accept'|'reject'|null}|null} null = a szimulátor nem érti
- */
-export function mtSzabalyElemez(szabaly) {
-  const ki = { localPref: null, dontes: null };
-  const reszek = String(szabaly).split(';').map((x) => x.trim()).filter(Boolean);
-  if (!reszek.length) return null;
-  for (const x of reszek) {
-    const m = /^set\s+bgp-local-pref\s+(\d+)$/.exec(x);
-    if (m && Number(m[1]) <= 4294967295) ki.localPref = Number(m[1]);
-    else if (x === 'accept' || x === 'reject') ki.dontes = x;
-    else return null;
-  }
-  return ki;
 }
 
 // ---------------------------------------------------------------------------
@@ -462,7 +423,7 @@ function frissitesFogad(r, N, d) {
     dbgUpd(r, `${N.b.cim} rcvd ${k}`);
     const regi = N.kapott.get(k);
     const azonos = regi && regi.asPath.join(' ') === u.asPath.join(' ') && regi.kovetkezo === u.kovetkezo
-      && regi.localPref === u.localPref;
+      && regi.localPref === u.localPref && regi.med === u.med;
     N.kapott.set(k, {
       halozat: u.halozat, hossz: u.hossz, asPath: [...u.asPath], kovetkezo: u.kovetkezo, origin: u.origin, med: u.med,
       honnan: N.b.kulcs, cim: N.b.cim, rid: N.remoteRid, fajta: fajta(N.b), ido: azonos ? regi.ido : most(r),
@@ -539,10 +500,12 @@ function tablaSzamol(r, cfg) {
   for (const N of a.szomszedok.values()) {
     if (N.allapot !== 'Established') continue;
     for (const [k, u] of N.kapott) {
-      const sz = beSzurt(r, N.b);
+      const sz = bgpSzur(r, N.b.beSzuro, u);
       if (!sz) continue;
       const ut = { ...u, ervenyes: elerheto(igp, u.kovetkezo) };
       if (sz.localPref !== null) ut.localPref = sz.localPref;
+      if (sz.med !== null) ut.med = sz.med;
+      if (sz.prepend.length) ut.asPath = [...sz.prepend, ...u.asPath];
       if (!uj.has(k)) uj.set(k, []);
       uj.get(k).push(ut);
     }
@@ -556,7 +519,7 @@ function tablaSzamol(r, cfg) {
     const regi = a.tabla.get(k);
     const regiLegjobb = regi && regi[0];
     if (!regiLegjobb || regiLegjobb.honnan !== legjobb.honnan || regiLegjobb.asPath.join() !== legjobb.asPath.join()
-      || regiLegjobb.localPref !== legjobb.localPref || regiLegjobb.ervenyes !== legjobb.ervenyes) valtozott = true;
+      || regiLegjobb.localPref !== legjobb.localPref || regiLegjobb.med !== legjobb.med || regiLegjobb.ervenyes !== legjobb.ervenyes) valtozott = true;
     // RIB-failure: ugyanerre a hálózatra jobb (kisebb AD-jű) útvonal van a táblában.
     const ad = BGP_AD[legjobb.fajta === 'ibgp' ? 'ibgp' : 'ebgp'];
     const igpBej = igp.find((t) => t.halozat === legjobb.halozat && t.hossz === legjobb.hossz && t.kod !== 'L');
@@ -589,16 +552,24 @@ function kimeno(r, N, cfg) {
   const kimenoPort = p || r.portok.find((x) => x.nev === (utvonal.keres4(r, ipSzam(N.b.cim)) || {}).port);
   const sajatCim = N.helyiCim || N.b.helyiCimBeall || (kimenoPort && kimenoPort.ip) || bgpAutoRouterId(r) || '0.0.0.0';
   const hozzaad = (k, u) => {
+    // A kimenő szűrő a saját táblánkban lévő (még a saját AS nélküli) utat látja.
+    const sz = bgpSzur(r, N.b.kiSzuro, { ...u, sajat: u.honnan === null });
+    if (!sz) return;
+    const sajatAs = eb ? Array(Math.max(1, sz.prependDb || 1)).fill(N.b.helyiAs) : [];
+    // MED: AS-en belül (iBGP) végig megy; a szomszéd AS felé csak a saját hálózaté, vagy amit a szűrő beállít.
+    // RouterOS-ben eBGP felé a bgp-out-med, iBGP felé a bgp-med számít.
+    const beallitott = cfg.ros ? (eb ? sz.outMed : sz.med) : sz.med;
+    const med = beallitott ?? (!eb || u.honnan === null ? u.med : undefined);
+    const helyiPref = sz.localPref ?? u.localPref ?? ALAP_LOCAL_PREF;
     ki.set(k, {
       halozat: u.halozat,
       hossz: u.hossz,
-      asPath: eb ? [N.b.helyiAs, ...u.asPath] : [...u.asPath],
+      asPath: [...sajatAs, ...sz.prepend, ...u.asPath],
       kovetkezo: eb || u.honnan === null || (N.b.nextHopSelf && u.fajta === 'ebgp') ? sajatCim : u.kovetkezo,
       // A LOCAL_PREF csak AS-en belül (iBGP) utazik.
-      localPref: eb ? undefined : (u.localPref === undefined ? ALAP_LOCAL_PREF : u.localPref),
+      localPref: eb ? undefined : helyiPref,
       origin: u.origin,
-      // A MED csak a szomszéd AS-ig jut el: a saját hálózatnál megy, a tanultnál nem.
-      med: u.honnan === null ? u.med : undefined,
+      med,
     });
   };
   // A saját hálózatok (ezen a kapcsolaton hirdetendők).

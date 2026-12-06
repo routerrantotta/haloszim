@@ -100,7 +100,7 @@
       cim: 'Tranzit AS – figyelem a valóságban',
       szoveg: [
         'Szűrés nélkül a céged az egyik szolgáltatótól tanult utakat továbbadja a másiknak, vagyis átmenő (tranzit) hálózat lesz. '
-          + 'Élesben kimenő szűrővel csak a saját hálózatokat szabad hirdetni. Ez a szűrő a szimulátorban még nincs.',
+          + 'Élesben kimenő szűrővel csak a saját hálózatokat szabad hirdetni. Ezt a „BGP szűrés” feladatban gyakorolhatod.',
       ],
     },
     {
@@ -300,7 +300,7 @@
     ],
     magyarazat: [
       ...MAGYARAZAT,
-      { cim: 'A szimulátor eltérései', szoveg: ['A route-map itt csak LOCAL_PREF-et állít, feltétel (match) nélkül, és azonnal hat; valódi eszközön a soft clear szükséges.'] },
+      { cim: 'A szimulátor eltérései', szoveg: ['A route-map itt azonnal hat; valódi eszközön a soft clear szükséges.'] },
     ],
     gyartok: {
       mikrotik: {

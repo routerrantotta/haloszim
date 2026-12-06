@@ -2,6 +2,18 @@
 
 A legújabb van felül.
 
+## v0.19 – 2026-12-06 – BGP szűrés: be- és kimenő irány, feltételek, prepend, MED
+
+- **Új feladat:** „BGP szűrés: prefix-lista, AS_PATH, prepend, MED” (`bgp-szures`, haladó, Cisco és MikroTik), bemutatóval.
+- **Szűrés mindkét irányban:** a route-map és a MikroTik-szűrő most kimenő irányban is működik, feltételekkel.
+- **IOS:** `ip prefix-list` (ge / le), `ip as-path access-list`, `match ip address prefix-list`, `match as-path`, `set metric`,
+  `set as-path prepend`, `neighbor X route-map NÉV out`, `show ip prefix-list`, `show ip as-path-access-list`.
+- **RouterOS:** `output.filter-chain`; szabályban `if (…) {…} else {…}`; feltételek: `dst`, `dst-len`, `bgp-as-path`, `bgp-path-len`;
+  műveletek: `bgp-local-pref`, `bgp-med`, `bgp-out-med`, `bgp-path-prepend`, `accept`, `reject`.
+- Egyszerűsítések: a változás soft clear nélkül is azonnal hat; a route-mapben nincs `continue`, community és hozzáférési listás match; a
+  találatszámlálók nincsenek. A viselkedést internetes források alapján írtuk, valódi eszközön nem próbáltuk ki (docs/forrasok.md).
+- Tesztek: új tesztek/bgp-szuro.test.js, a bemutatók 2 új esettel.
+
 ## v0.18 – 2026-12-06 – BGP folytatás: iBGP és eBGP + iBGP összefoglaló (Cisco és MikroTik)
 
 - **Két új feladat** a „Dinamikus routing” témakörben, mindkettő lépésenkénti megoldással (bemutató), tippekkel és magyarázattal:

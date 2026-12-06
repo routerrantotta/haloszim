@@ -70,6 +70,6 @@ test('MikroTik: a megoldás exportja, és az accept nélküli szűrőlánc eldob
 });
 
 test('a routing filter szabály értelmezése', () => {
-  assert.deepEqual(mtSzabalyElemez('set bgp-local-pref 200; accept'), { localPref: 200, dontes: 'accept' });
+  assert.deepEqual(mtSzabalyElemez('set bgp-local-pref 200; accept'), { feltetelek: [], akkor: [['localPref', 200], ['dontes', 'accept']], egyebkent: [] });
   assert.equal(mtSzabalyElemez('if (dst == 1.1.1.1) { accept }'), null);
 });

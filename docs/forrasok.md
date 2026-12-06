@@ -525,3 +525,16 @@ a weboldal saját leckéinek mintakimeneteit követik; gyártói dokumentáció 
 - IOS: `show route-map` formája, a LocPrf oszlop eBGP-útnál, a `neighbor … update-source / next-hop-self / route-map` helye a running-configban.
 - RouterOS: `local.address`, `nexthop-choice`, `input.filter`, `/routing filter rule` és a `.local-pref` kiírása; a `lo` interfész sora a `/interface print`-ben.
 - Egyszerűsítés: a route-map / szűrőlánc csak LOCAL_PREF-et állít, nincs match és kimenő irány, a változás soft clear nélkül is azonnal hat.
+
+## v0.19, BGP-szűrés (internetes források, valódi eszközön NEM ellenőrizve)
+
+- https://manual.mikrotik.com/docs/user-guides/routing-and-networking-protocols/route-selection-and-filtering – feltételek, AS_PATH-regex, bgp-path-prepend, bgp-med / bgp-out-med, a lánc végén eldobás.
+- https://manual.mikrotik.com/docs/user-guides/routing-and-networking-protocols/moving-from-rosv6-to-rosv7/ – input.filter, output.filter-chain, output.network.
+- https://www.cisco.com/c/en/us/td/docs/ios/iproute_bgp/command/reference/irg_book/irg_bgp5.html – show ip as-path-access-list.
+- https://community.cisco.com/t5/routing/verify-match-of-a-prefix-list/td-p/2218455 és https://www.pinglabz.com/bgp-route-filtering-prefix-lists/ – show ip prefix-list.
+- https://www.oreilly.com/library/view/cisco-ios-access/1565923855/ch06s05.html – show route-map felépítése.
+- https://blog.ipspace.net/2009/03/as-path-prepending-technical-details/ – AS_PATH prepend működése.
+
+Még ellenőrizendő: a `show route-map` prefix-listás és as-path feltételsorának pontos szövege (csak részben igazolt), a `.med` kiírása a
+`/routing route print detail`-ben, és a `/routing bgp connection print` tördelése output.filter-chain mellett. A v0.18-as lista többi pontja is nyitott
+(a LocPrf oszlop eBGP-útnál üres – ezt közösségi forrás megerősíti).

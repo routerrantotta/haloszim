@@ -27,7 +27,7 @@ import {
 import {
   eigrpBeall, eigrpAllapot, eigrpPorton, eigrpSzomszedok, eigrpBejegyzes, passzivE as eigrpPasszivE,
 } from '../mag/eigrp.js';
-import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes } from '../mag/bgp.js';
+import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes, bgpHirdetett } from '../mag/bgp.js';
 import { portKeres } from '../modell/switch.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { STP_CELOK } from './ellenorzo-stp.js';
@@ -491,7 +491,17 @@ const ALLAPOT_CELOK = {
     if (c.kovetkezo && legjobb.kovetkezo !== c.kovetkezo) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út most ${legjobb.kovetkezo} felé megy (${c.kovetkezo} kellene).` };
     const lp = legjobb.localPref === undefined ? 100 : legjobb.localPref;
     if (c.localPref !== undefined && lp !== c.localPref) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út LOCAL_PREF-je most ${lp} (${c.localPref} kellene).` };
+    if (c.med !== undefined && legjobb.med !== c.med) return { ok: false, megjegyzes: `${c.halozat}: a legjobb út MED-je most ${legjobb.med ?? 'nincs'} (${c.med} kellene).` };
     return { ok: true, megjegyzes: `${c.halozat}: legjobb út ${legjobb.kovetkezo}, AS_PATH ${ut || '(saját)'}; összesen ${b.utak.length} út ismert.` };
+  },
+
+  /** A router NEM hirdeti ezt a hálózatot ennek a szomszédnak: { eszkoz, cim, halozat: 'X/n' } */
+  'bgp-nem-hirdet'(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const n = bgpKonfig(r) && bgpSzomszedok(r).find((x) => x.cim === c.cim);
+    if (!n || n.allapot !== 'Established') return { ok: false, megjegyzes: `${c.eszkoz} – ${c.cim}: nincs élő BGP-szomszédság.` };
+    if (bgpHirdetett(r, n.kulcs).some((x) => x.kulcs === c.halozat)) return { ok: false, megjegyzes: `${c.eszkoz} még hirdeti ezt a(z) ${c.cim} szomszédnak: ${c.halozat}.` };
+    return { ok: true, megjegyzes: `${c.eszkoz} nem hirdeti ${c.cim} felé: ${c.halozat}.` };
   },
 
   'pc-ip'(f, c) {
