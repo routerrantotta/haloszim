@@ -23,9 +23,9 @@ const LISTA = {
     'spanning-tree uplinkfast', 'spanning-tree backbonefast', 'spanning-tree etherchannel', 'spanning-tree transmit',
     'spanning-tree loopguard', 'spanning-tree mst forward-time', 'spanning-tree mst hello-time', 'spanning-tree mst max-age',
     'spanning-tree mst max-hops', 'vtp pruning', 'vtp interface', 'vtp file'],
-  'konfig-if': ['cdp', 'channel-group', 'description', 'duplex', 'ip', 'spanning-tree etherchannel', 'speed',
+  'konfig-if': ['cdp', 'description', 'duplex', 'ip', 'spanning-tree etherchannel', 'speed',
     'switchport trunk', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
-  'konfig-if-tartomany': ['cdp', 'channel-group', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
+  'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
     'switchport trunk', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
 };
 

@@ -125,7 +125,7 @@ export function kapcsoloFogad(h, sw, port, keret) {
     if (ismert.port === port.nev) return; // a cél ugyanazon a porton van: nincs mit továbbítani
     kimenok = sw.portok.filter((p) => p.nev === ismert.port);
   } else {
-    kimenok = sw.portok.filter((p) => p !== port);
+    kimenok = sw.portok.filter((p) => p !== port && !p.csatornaBe);
   }
 
   for (const p of kimenok) {
@@ -146,7 +146,7 @@ export function sviKuld(h, sw, svi, keret) {
   if (!h || !portFent(svi)) return;
   const vlan = svi.vlan;
   const ismert = keret.celMac !== SZORAS && macTabla(sw).find((b) => b.vlan === vlan && b.mac === keret.celMac);
-  const kimenok = ismert ? sw.portok.filter((p) => p.nev === ismert.port) : sw.portok;
+  const kimenok = ismert ? sw.portok.filter((p) => p.nev === ismert.port) : sw.portok.filter((p) => !p.csatornaBe);
   for (const p of kimenok) {
     if (!p.fent || !portTagja(sw, p, vlan) || stpAllapot(sw, p, vlan) !== 'fwd') continue;
     const trunk = uzemmod(sw, p) === 'trunk';

@@ -66,7 +66,7 @@ export function vtpMd5(sw) {
 
 /** A switch működő trunk portjai. */
 function trunkPortok(sw) {
-  return sw.portok.filter((p) => p.fent && uzemmod(sw, p) === 'trunk');
+  return sw.portok.filter((p) => p.fent && !p.csatornaBe && uzemmod(sw, p) === 'trunk');
 }
 
 /** Hirdet-e egyáltalán ez a switch (van tartománynév, és nem transparent). */

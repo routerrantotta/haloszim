@@ -25,6 +25,7 @@ import { eigrpPortValtozott } from './eigrp.js';
 import { bgpPortValtozott } from './bgp.js';
 import { routoltPortE } from './l3.js';
 import { stpPortValtozott } from './stp.js';
+import { csatornaPortValtozott, logikaiPort, logikaiSzomszed, tagValaszt } from './etherchannel.js';
 
 /** Ennyi idő után jön a „link up” üzenet a bekapcsolt porton (ms). */
 export const LINK_FEL_IDO = 1000;
@@ -87,6 +88,8 @@ export class Halozat {
 
   /** A kábel túlsó vége: {eszkoz, port}, vagy null, ha nincs kábel. */
   szomszed(eszkoz, port) {
+    // Logikai port (Port-channel / bond): a kötegelt tagok kábelének túlsó vége, szintén logikai portként.
+    if (port.logikai) return logikaiSzomszed(this, eszkoz, port);
     const k = this.kabelVege(eszkoz, port);
     if (!k) return null;
     return k.a.eszkoz === eszkoz && k.a.port === port ? k.b : k.a;
@@ -122,6 +125,11 @@ export class Halozat {
     // Virtuális port: a switch saját IP-címének „kártyája” (mag/hid.js) – a keret a bridge-en belül marad.
     if (port.virtualis) return port.kuld(keret);
     if (!port.fent) return;
+    // Logikai port: a hash szerint kiválasztott tagporton megy ki a keret.
+    if (port.logikai) {
+      port = tagValaszt(eszkoz, port, keret);
+      if (!port) return;
+    }
     const k = this.kabelVege(eszkoz, port);
     if (!k) return;
     const tul = k.a.eszkoz === eszkoz && k.a.port === port ? k.b : k.a;
@@ -136,6 +144,11 @@ export class Halozat {
   /** @private – egy keret megérkezett egy portra */
   fogad(eszkoz, port, keret) {
     if (!port.fent) return;
+    // Kötegelt tagport: a keret a logikai porton érkezettnek számít (a nem kötegelt tag sima port marad).
+    if (port.csatornaBe) {
+      port = logikaiPort(eszkoz, port);
+      if (!port.fent) return;
+    }
     if (eszkoz.tipus === 'switch' && routoltPortE(eszkoz, port)) routerFogad(this, eszkoz, port, keret); // routolt port: a switch routerrésze kapja
     else if (eszkoz.tipus === 'switch' && eszkoz.gyarto === 'mikrotik') hidFogad(this, eszkoz, port, keret);
     else if (eszkoz.tipus === 'switch') kapcsoloFogad(this, eszkoz, port, keret);
@@ -178,6 +191,7 @@ export class Halozat {
     k.fuggo = [];
     const kell = !k.a.port.leallitva && !k.b.port.leallitva;
     const vegek = [k.a, k.b];
+    const csatornaSzol = () => { for (const v of vegek) csatornaPortValtozott(this, v.eszkoz, v.port); };
 
     if (!kell) {
       if (k.a.port.fent) {
@@ -203,6 +217,7 @@ export class Halozat {
             this.naplo(v.eszkoz, `%LINEPROTO-5-UPDOWN: Line protocol on Interface ${v.port.nev}, changed state to down`);
           }
         }));
+        csatornaSzol();
       }
       this.esemeny({ tipus: 'allapot' });
       return;
@@ -220,6 +235,7 @@ export class Halozat {
         if (k.a.eszkoz.tipus === 'switch') vtpTrunkValtozas(k.a.eszkoz, k.a.port);
         else if (k.b.eszkoz.tipus === 'switch') vtpTrunkValtozas(k.b.eszkoz, k.b.port);
         for (const v of vegek) if (v.eszkoz.tipus === 'switch') stpPortValtozott(v.eszkoz, v.port);
+        csatornaSzol();
         for (const v of vegek) {
           if (v.eszkoz.tipus !== 'router') continue;
           ripPortValtozott(this, v.eszkoz, v.port);

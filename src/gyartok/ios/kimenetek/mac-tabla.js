@@ -18,6 +18,7 @@ const STATIKUS = [
 ];
 
 function rovidPortnev(nev) {
+  if (nev.startsWith('Port-channel')) return 'Po' + nev.slice(12);
   const m = /^([A-Za-z]+)(.*)$/.exec(nev);
   return (ROVID_TIPUSNEV[m[1]] || m[1]) + m[2];
 }

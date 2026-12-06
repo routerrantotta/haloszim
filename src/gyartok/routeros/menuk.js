@@ -20,6 +20,8 @@ import {
 import { tagsag, ismertVlanok, dinamikusTagok, hidMacTabla, hidPortja, l3Kapcsolat } from '../../mag/hid.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
 import { portValtozott } from '../../mag/halozat.js';
+import { csatornaValtozott } from '../../mag/etherchannel.js';
+import { bondLista } from './menuk-bonding.js';
 import {
   stpValtozott, portCfg, stpPeldanyok, stpGyoker, edgeMukodik as edgeVan,
 } from '../../mag/stp.js';
@@ -53,7 +55,7 @@ const hidAzon = (bid) => `${hexSzoveg(bid.prio)}.${macSzoveg(bid.mac)}`;
 export function fut(sw, nev) {
   const i = interfeszKeres(sw, nev);
   if (!i) return false;
-  if (i.fajta === 'ether') return i.elem.fent && !i.elem.leallitva;
+  if (i.fajta === 'ether' || i.fajta === 'bond') return i.elem.fent && !i.elem.leallitva;
   if (i.fajta === 'bridge') return !i.elem.letiltva;
   return !i.elem.letiltva && fut(sw, i.elem.interfesz);
 }
@@ -79,26 +81,27 @@ export const interfaceLista = {
     { nev: 'type', tipus: 'nev', olvas: (e) => ifTipus(e), csakOlvas: true, sugo: 'Az interfész fajtája' },
     {
       nev: 'comment', tipus: 'szoveg', alap: '', sugo: KOMMENT.sugo,
-      olvas: (e) => (e.fajta === 'ether' ? e.elem.komment : e.elem.komment || ''),
+      olvas: (e) => e.elem.komment || '',
       ir: (e, v) => { e.elem.komment = v; },
     },
     {
       nev: 'disabled', tipus: 'bool', alap: false, sugo: LETILTVA.sugo,
-      olvas: (e) => (e.fajta === 'ether' ? e.elem.leallitva : e.elem.letiltva),
+      olvas: (e) => (e.fajta === 'ether' || e.fajta === 'bond' ? e.elem.leallitva : e.elem.letiltva),
       ir: (e, v, sw) => {
-        if (e.fajta === 'ether') {
+        if (e.fajta === 'ether' || e.fajta === 'bond') {
           if (e.elem.leallitva !== v) {
             e.elem.leallitva = v;
             portValtozott(sw, e.elem);
+            csatornaValtozott(sw, { azonnal: true });
           }
         } else e.elem.letiltva = v;
       },
     },
   ],
   zaszlok: [
-    { betu: 'X', nev: 'DISABLED', fn: (e) => (e.fajta === 'ether' ? e.elem.leallitva : e.elem.letiltva) },
+    { betu: 'X', nev: 'DISABLED', fn: (e) => (e.fajta === 'ether' || e.fajta === 'bond' ? e.elem.leallitva : e.elem.letiltva) },
     { betu: 'R', nev: 'RUNNING', fn: (e, sw) => fut(sw, e.nev) },
-    { betu: 'S', nev: 'SLAVE', fn: (e, sw) => e.fajta === 'ether' && !!hidPortja(sw, e.nev) },
+    { betu: 'S', nev: 'SLAVE', fn: (e, sw) => e.fajta === 'ether' && (!!hidPortja(sw, e.nev) || !!e.elem.csatorna) },
   ],
   oszlopok: [
     { cim: 'NAME', ertek: (e) => e.nev },
@@ -106,7 +109,7 @@ export const interfaceLista = {
     { cim: 'ACTUAL-MTU', ertek: () => '1500', jobbra: true },
     { cim: 'L2MTU', ertek: (e) => (e.fajta === 'vlan' ? '1588' : '1592'), jobbra: true },
     { cim: 'MAX-L2MTU', ertek: (e) => (e.fajta === 'ether' ? '10218' : ''), jobbra: true },
-    { cim: 'MAC-ADDRESS', ertek: (e, sw) => macSzoveg(e.fajta === 'ether' ? e.elem.mac : e.fajta === 'bridge' ? e.elem.mac : (hidKeres(sw, e.elem.interfesz) || { mac: sw.mac }).mac) },
+    { cim: 'MAC-ADDRESS', ertek: (e, sw) => macSzoveg(e.fajta === 'ether' || e.fajta === 'bond' ? e.elem.mac : e.fajta === 'bridge' ? e.elem.mac : (hidKeres(sw, e.elem.interfesz) || { mac: sw.mac }).mac) },
   ],
   nincsAdd: true,
 };
@@ -200,7 +203,7 @@ const bridgePortLista = {
   szekcio: '/interface bridge port',
   elemek: (sw) => sw.hidPortok,
   tulajdonsagok: [
-    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'vlan'], mezo: 'interfesz', kotelezo: true, sugo: 'Melyik interfész legyen a bridge portja' },
+    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'bond', 'vlan'], mezo: 'interfesz', kotelezo: true, sugo: 'Melyik interfész legyen a bridge portja' },
     { nev: 'bridge', tipus: 'hid', mezo: 'hid', kotelezo: true, sugo: 'Melyik bridge-hez tartozzon' },
     { nev: 'pvid', tipus: 'szam', min: 1, max: 4094, mezo: 'pvid', alap: 1, sugo: 'A port VLAN-ja: a címke nélkül érkező keretek ebbe a VLAN-ba kerülnek' },
     { nev: 'frame-types', tipus: 'enum', ertekek: KERETTIPUSOK, ertekSugo: KERETTIPUS_SUGO, mezo: 'kerettipus', alap: 'admit-all', sugo: 'Milyen kereteket fogad a port (címkés, címke nélküli, mindkettő)' },
@@ -423,8 +426,8 @@ const bridgeVlanLista = {
   tulajdonsagok: [
     { nev: 'bridge', tipus: 'hid', mezo: 'hid', kotelezo: true, sugo: 'Melyik bridge VLAN-táblájába kerüljön a sor' },
     { nev: 'vlan-ids', tipus: 'vlanLista', mezo: 'vlanok', kotelezo: true, sugo: 'A VLAN-azonosító(k): pl. 10, vagy 10,20, vagy 30-35' },
-    { nev: 'tagged', tipus: 'interfeszLista', fajtak: ['ether', 'bridge', 'vlan'], mezo: 'cimkezett', alap: [], sugo: 'Címkézett tagok: ezeken a portokon 802.1Q-címkével megy a VLAN (trunk)' },
-    { nev: 'untagged', tipus: 'interfeszLista', fajtak: ['ether', 'bridge', 'vlan'], mezo: 'cimkezetlen', alap: [], sugo: 'Címkézetlen tagok: ezeken címke nélkül megy ki a VLAN forgalma (access)' },
+    { nev: 'tagged', tipus: 'interfeszLista', fajtak: ['ether', 'bond', 'bridge', 'vlan'], mezo: 'cimkezett', alap: [], sugo: 'Címkézett tagok: ezeken a portokon 802.1Q-címkével megy a VLAN (trunk)' },
+    { nev: 'untagged', tipus: 'interfeszLista', fajtak: ['ether', 'bond', 'bridge', 'vlan'], mezo: 'cimkezetlen', alap: [], sugo: 'Címkézetlen tagok: ezeken címke nélkül megy ki a VLAN forgalma (access)' },
     KOMMENT,
     LETILTVA,
   ],
@@ -597,6 +600,7 @@ export const MENUFA = {
             { nev: 'msti', sugo: 'MSTP-példányok: melyik VLAN-ok tartoznak az egyes feszítőfákhoz', adat: mstiLista, almenuk: [] },
           ],
         },
+        { nev: 'bonding', sugo: 'Bonding (link-aggregáció): több fizikai port egyetlen logikai linkként – LACP, statikus, active-backup', adat: bondLista, almenuk: [] },
         { nev: 'vlan', sugo: 'VLAN-interfészek: a switch saját „lába” egy VLAN-ban (pl. a kezelő IP-címhez)', adat: vlanLista, almenuk: [] },
       ],
     },
@@ -641,6 +645,7 @@ export function menuUtbol(ut, fa = MENUFA) {
 export const EXPORT_SORREND = [
   ['interface', 'bridge'],
   ['interface', 'ethernet'],
+  ['interface', 'bonding'],
   ['interface', 'vlan'],
   ['interface', 'bridge', 'port'],
   ['interface', 'bridge', 'msti'],

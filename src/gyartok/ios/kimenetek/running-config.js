@@ -25,6 +25,7 @@ export function konfiguracioTorzs(sw) {
   s.push('boot-start-marker', 'boot-end-marker', '!', '!');
   s.push('no aaa new-model', 'system mtu routing 1500');
   if (sw.l3 && sw.ipRouting) s.push('ip routing');
+  if (sw.ecHash && sw.ecHash !== 'src-mac') s.push(`port-channel load-balance ${sw.ecHash}`);
   // A VTP-beállítás a vlan.dat-ban van; a running-configban csak transparent módban látszik.
   if (sw.vtpMod === 'transparent') {
     if (sw.vtpTartomany) s.push(`vtp domain ${sw.vtpTartomany}`);
@@ -46,7 +47,9 @@ export function konfiguracioTorzs(sw) {
   }
   s.push('!', '!', '!', '!', '!');
 
-  for (const p of sw.portok) {
+  // A Port-channel interfészek a fizikai portok előtt állnak (mint az IOS-en).
+  const rendezett = [...sw.portok.filter((p) => p.logikai).sort((a, b) => Number(a.szam) - Number(b.szam)), ...sw.portok.filter((p) => !p.logikai)];
+  for (const p of rendezett) {
     s.push(`interface ${p.nev}`);
     if (p.routed) {
       s.push(' no switchport');
@@ -58,6 +61,8 @@ export function konfiguracioTorzs(sw) {
       else if (p.mod === 'trunk') s.push(' switchport mode trunk');
       else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
     }
+    if (p.logikai && p.minLinks > 1) s.push(` port-channel min-links ${p.minLinks}`);
+    if (p.csatorna) s.push(` channel-group ${p.csatorna.po.replace('Port-channel', '')} mode ${p.csatorna.mod}`);
     s.push(...stpPortSorok(sw, p));
     if (p.leallitva && !p.errdisabled) s.push(' shutdown');
     s.push('!');

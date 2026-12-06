@@ -28,7 +28,7 @@ const MOD_NEV = { trunk: 'on', 'dinamikus-auto': 'auto', 'dinamikus-kezdemenyezo
  * dinamikus port, amelyik éppen trunkként működik. Ha nincs ilyen, a kimenet üres.
  */
 export function showInterfacesTrunk(sw) {
-  const portok = sw.portok.filter((p) => p.mod === 'trunk' || (p.mod !== 'access' && uzemmod(sw, p) === 'trunk'));
+  const portok = sw.portok.filter((p) => !p.csatornaBe).filter((p) => p.mod === 'trunk' || (p.mod !== 'access' && uzemmod(sw, p) === 'trunk'));
   if (portok.length === 0) return [];
   const aktivak = Object.keys(sw.vlanok).map(Number).filter((n) => n < 1002 || n > 1005).filter((n) => vlanAktiv(sw, n));
   const sor = (port, szoveg) => `${port.padEnd(12)}${szoveg}`;

@@ -5,6 +5,7 @@
 import { SZO } from './alap.js';
 import { portKeres } from '../../../modell/switch.js';
 import { portValtozott } from '../../../mag/halozat.js';
+import { poVaros } from './etherchannel.js';
 
 const INTERFACE_SZO = { szo: 'interface', sugo: 'Interfész (port) kiválasztása a beállításhoz' };
 const IF_MODOK = ['konfig-if', 'konfig-if-tartomany', 'konfig-if-l3', 'konfig-if-svi'];
@@ -14,6 +15,7 @@ export const interfeszValaszto = {
   modok: ['konfig'],
   szavak: [INTERFACE_SZO, { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az interfész neve' }],
   vegrehajt(ctx, { interfesz }) {
+    poVaros(ctx, interfesz);
     ctx.modValt('konfig-if', { portok: [interfesz] });
   },
 };

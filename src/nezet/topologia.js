@@ -185,6 +185,7 @@ export class Topologia {
 
     const portok = new Map();
     for (const p of eszkoz.portok) {
+      if (p.logikai) continue; // a Port-channel / bond nincs a rajzon (a tagjai vannak)
       const h = swPortHely(p);
       const pg = svg('g', { class: 'hsz-port' });
       const cim = svg('title');
@@ -337,7 +338,9 @@ export class Topologia {
         // Két switch: a portokból felfelé, és felül át. A hosszabb (más switchek fölött átívelő) kábel magasabban megy,
         // hogy ne fusson egybe a szomszédos switchek közötti kábelekkel.
         const fesztav = Math.abs(pa.x - pb.x);
-        const fent = Math.min(ra.felso, rb.felso) - 30 - Math.floor(fesztav / 360) * 26;
+        // Ha több kábel köti össze ugyanazt a két switchet (EtherChannel), mindegyik egy kicsit magasabban fut.
+        const parhuzamos = this.halozat.kabelek.filter((c) => (c.a.eszkoz === k.a.eszkoz && c.b.eszkoz === k.b.eszkoz) || (c.a.eszkoz === k.b.eszkoz && c.b.eszkoz === k.a.eszkoz));
+        const fent = Math.min(ra.felso, rb.felso) - 30 - Math.floor(fesztav / 360) * 26 - parhuzamos.indexOf(k) * 9;
         d = `M ${pa.x} ${pa.y} L ${pa.x} ${fent} L ${pb.x} ${fent} L ${pb.x} ${pb.y}`;
         cimkek.push({ x: pa.x + 5, y: ra.felso - 5, szoveg: k.a.port.rovid, igazit: 'start' });
         cimkek.push({ x: pb.x - 5, y: rb.felso - 5, szoveg: k.b.port.rovid, igazit: 'end' });
@@ -393,6 +396,7 @@ export class Topologia {
       }
       for (const p of eszkoz.portok) {
         const pe = r.portok.get(p.nev);
+        if (!pe) continue; // logikai port
         pe.pg.classList.toggle('hsz-port--lekapcsolva', p.leallitva);
         const stp = stpPortOsszegzes(eszkoz, p);
         // Feszítőfa: a blokkoló port LED-je borostyánszínű (mint a valódi switcheken), a részben blokkolóé halványabb.

@@ -26,6 +26,8 @@ import { sviLetrehoz, sviKeres } from '../../../mag/l3.js';
 import { macTorolPort } from '../../../mag/kapcsolas.js';
 import { portValtozott } from '../../../mag/halozat.js';
 import { showInterfacesSwitchport } from '../kimenetek/l3switch.js';
+import { poVaros } from './etherchannel.js';
+import { tagokKonfig, csatornaValtozott } from '../../../mag/etherchannel.js';
 
 const IF_KAPCSOLO = ['konfig-if', 'konfig-if-tartomany'];
 const INTERFACE = { szo: 'interface', sugo: 'Interfész (port, SVI) kiválasztása a beállításhoz' };
@@ -42,6 +44,16 @@ function valtozott(ctx) {
 /** A beállítandó portok (a mód kontextusából). */
 function portjai(ctx) {
   return ctx.kontextus.portok.map((n) => portKeres(ctx.eszkoz, n)).filter(Boolean);
+}
+
+/** A kiválasztott portok, és ha Port-channel van köztük, a tagjai is (a Port-channel beállítása a tagokra is érvényes). */
+function tagokkal(ctx) {
+  const ki = [];
+  for (const p of portjai(ctx)) {
+    ki.push(p);
+    if (p.logikai) ki.push(...tagokKonfig(ctx.eszkoz, p));
+  }
+  return ki;
 }
 
 /** A port a routolt port módba kerül: nincs VLAN-ja, nincs MAC-tanulás rajta, IP-címet kaphat. */
@@ -75,6 +87,7 @@ const sajat = [
     vegrehajt(ctx, { interfesz }) {
       const m = /^Vlan(\d+)$/.exec(interfesz);
       if (m) sviLetrehoz(ctx.eszkoz, Number(m[1]));
+      poVaros(ctx, interfesz);
       const p = portKeres(ctx.eszkoz, interfesz);
       ctx.modValt(p.virtualis ? 'konfig-if-svi' : p.routed ? 'konfig-if-l3' : 'konfig-if', { portok: [interfesz] });
       valtozott(ctx);
@@ -100,7 +113,8 @@ const sajat = [
     modok: [...IF_KAPCSOLO],
     szavak: [SZO.no, SWITCHPORT_SZO],
     vegrehajt(ctx) {
-      for (const p of portjai(ctx)) routoltta(ctx, p);
+      for (const p of tagokkal(ctx)) routoltta(ctx, p);
+      csatornaValtozott(ctx.eszkoz, { azonnal: true });
       if (ctx.mod === 'konfig-if') ctx.modValt('konfig-if-l3', { portok: ctx.kontextus.portok });
     },
   },
@@ -108,7 +122,8 @@ const sajat = [
     modok: ['konfig-if-l3'],
     szavak: [SWITCHPORT_SZO],
     vegrehajt(ctx) {
-      for (const p of portjai(ctx)) kapcsoloporttA(ctx, p);
+      for (const p of tagokkal(ctx)) kapcsoloporttA(ctx, p);
+      csatornaValtozott(ctx.eszkoz, { azonnal: true });
       ctx.modValt('konfig-if', { portok: ctx.kontextus.portok });
     },
   },
@@ -117,7 +132,7 @@ const sajat = [
     szavak: [SWITCHPORT_SZO, { szo: 'trunk', sugo: 'Trunk-beállítások' }, { szo: 'encapsulation', sugo: 'A trunk becsomagolása (802.1Q vagy ISL)' },
       { szo: 'dot1q', sugo: 'IEEE 802.1Q címkézés' }],
     vegrehajt(ctx) {
-      for (const p of portjai(ctx)) p.encapsulation = 'dot1q';
+      for (const p of tagokkal(ctx)) p.encapsulation = 'dot1q';
     },
   },
   {
@@ -125,7 +140,7 @@ const sajat = [
     szavak: [SWITCHPORT_SZO, { szo: 'trunk', sugo: 'Trunk-beállítások' }, { szo: 'encapsulation', sugo: 'A trunk becsomagolása (802.1Q vagy ISL)' },
       { szo: 'negotiate', sugo: 'A két switch egyezteti (gyári érték)' }],
     vegrehajt(ctx) {
-      for (const p of portjai(ctx)) p.encapsulation = '';
+      for (const p of tagokkal(ctx)) p.encapsulation = '';
     },
   },
   {
@@ -177,9 +192,9 @@ export const l3MegNincsParancsok = megNincsBol({
   konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'default', 'enable', 'line', 'logging', 'mac', 'ntp',
     'service', 'snmp-server', 'spanning-tree uplinkfast', 'spanning-tree backbonefast', 'spanning-tree etherchannel', 'spanning-tree transmit', 'spanning-tree loopguard', 'username', 'vtp pruning', 'vtp interface', 'vtp file', 'ip dhcp', 'ip domain-name',
     'ip ssh', 'ip access-list', 'ip name-server', 'ip default-gateway', 'router'],
-  'konfig-if': ['cdp', 'channel-group', 'description', 'duplex', 'spanning-tree etherchannel', 'speed', 'switchport trunk allowed',
+  'konfig-if': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed', 'switchport trunk allowed',
     'switchport trunk native', 'switchport trunk pruning', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
-  'konfig-if-tartomany': ['cdp', 'channel-group', 'description', 'duplex', 'spanning-tree etherchannel', 'speed', 'switchport trunk allowed',
+  'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed', 'switchport trunk allowed',
     'switchport trunk native', 'switchport trunk pruning', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
   'konfig-if-l3': ['cdp', 'description', 'duplex', 'speed', 'ip helper-address', 'ip access-group', 'ip ospf', 'ip mtu'],
   'konfig-if-svi': ['description', 'ip helper-address', 'ip access-group', 'ip ospf', 'ip mtu'],

@@ -19,6 +19,7 @@
 import { macNevbol } from '../mag/ethernet.js';
 import { maszkSzoveg } from '../mag/ip.js';
 import { ujStp } from '../mag/stp.js';
+import { bondLetrehoz, csatornaValtozott } from '../mag/etherchannel.js';
 
 /** A modell neve (a rajzon és az export fejlécében). */
 export const MODELL = 'CRS326-24G-2S+';
@@ -180,11 +181,12 @@ export function vlanIfKeres(sw, nev) {
 
 /**
  * Minden interfész neve és fajtája: fizikai portok, bridge-ek, VLAN-interfészek.
- * @returns {{nev: string, fajta: 'ether'|'bridge'|'vlan', elem: Object}[]}
+ * @returns {{nev: string, fajta: 'ether'|'bond'|'bridge'|'vlan', elem: Object}[]}
  */
 export function interfeszek(sw) {
   return [
-    ...sw.portok.map((p) => ({ nev: p.nev, fajta: 'ether', elem: p })),
+    ...sw.portok.filter((p) => !p.logikai).map((p) => ({ nev: p.nev, fajta: 'ether', elem: p })),
+    ...sw.portok.filter((p) => p.logikai).map((p) => ({ nev: p.nev, fajta: 'bond', elem: p })),
     ...sw.hidak.map((h) => ({ nev: h.nev, fajta: 'bridge', elem: h })),
     ...sw.vlanIfek.map((v) => ({ nev: v.nev, fajta: 'vlan', elem: v })),
   ];
@@ -231,7 +233,8 @@ export function konfigMentes(sw) {
   const m = JSON.parse(JSON.stringify({
     hostname: sw.hostname, hidak: sw.hidak, hidPortok: sw.hidPortok, hidVlanok: sw.hidVlanok, vlanIfek: sw.vlanIfek, ipCimek: sw.ipCimek, mtUtak: sw.mtUtak,
   }));
-  m.portok = sw.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
+  m.portok = sw.portok.filter((p) => !p.logikai).map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
+  m.bondok = sw.portok.filter((p) => p.logikai).map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment, bond: JSON.parse(JSON.stringify(p.bond)) }));
   return m;
 }
 
@@ -249,6 +252,22 @@ export function konfigVisszaallit(sw, m) {
   sw.mtUtak = m.mtUtak || [];
   mtUtSzinkron(sw);
   const valtozott = [];
+  // A bond-interfészek visszaállítása: a régiek törlése, a mentettek újra létrehozása.
+  if (m.bondok) {
+    for (const p of sw.portok.filter((x) => !x.logikai)) p.csatorna = null;
+    sw.portok = sw.portok.filter((p) => !p.logikai);
+    for (const b of m.bondok) {
+      const po = bondLetrehoz(sw, b.nev, {});
+      po.leallitva = b.leallitva;
+      po.komment = b.komment;
+      po.bond = JSON.parse(JSON.stringify(b.bond));
+      for (const n of po.bond.slaves) {
+        const p = sw.portok.find((x) => x.nev === n && !x.logikai);
+        if (p) p.csatorna = { po: po.nev };
+      }
+    }
+    csatornaValtozott(sw, { azonnal: true });
+  }
   for (const mp of m.portok) {
     const p = mtPort(sw, mp.nev);
     p.komment = mp.komment;

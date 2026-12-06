@@ -14,6 +14,7 @@ import { portKeres, alapVlanNev } from '../../../modell/switch.js';
 import { macTorolPort } from '../../../mag/kapcsolas.js';
 import { portValtozott } from '../../../mag/halozat.js';
 import { vtpVlanValtozas, vtpTrunkValtozas } from '../../../mag/vtp.js';
+import { tagokKonfig, csatornaValtozott } from '../../../mag/etherchannel.js';
 
 const IF_MODOK = ['konfig-if', 'konfig-if-tartomany'];
 export const SWITCHPORT_SZO = { szo: 'switchport', sugo: 'Kapcsolóport-beállítások (VLAN, üzemmód)' };
@@ -27,8 +28,14 @@ const KITERJESZTETT_TOL = 1006;
 
 /** Minden kiválasztott port módosítása; utána a MAC-tábla érintett sorai törlődnek. */
 function portokra(ctx, fn) {
+  // A Port-channel beállítása a tagjaira is érvényes (az IOS a tagok konfigurációjába is beírja).
+  const lista = [];
   for (const nev of ctx.kontextus.portok) {
     const p = portKeres(ctx.eszkoz, nev);
+    lista.push(p);
+    if (p.logikai) lista.push(...tagokKonfig(ctx.eszkoz, p));
+  }
+  for (const p of lista) {
     fn(p);
     macTorolPort(ctx.eszkoz, p.nev);
     const tul = ctx.eszkoz.halozat && ctx.eszkoz.halozat.szomszed(ctx.eszkoz, p);
@@ -36,6 +43,7 @@ function portokra(ctx, fn) {
     portValtozott(ctx.eszkoz, p);
     vtpTrunkValtozas(ctx.eszkoz, p);
   }
+  csatornaValtozott(ctx.eszkoz, { azonnal: true });
 }
 
 function modParancs(szavak, mod) {

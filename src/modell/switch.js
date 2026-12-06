@@ -177,8 +177,11 @@ export function portKeres(sw, nev) {
 export function portTipusok(sw) {
   const eredmeny = {};
   for (const p of sw.portok) {
+    if (p.logikai) continue;
     (eredmeny[p.tipus] = eredmeny[p.tipus] || []).push(p.szam);
   }
+  // A Port-channel bármelyik száma használható (az interface parancs hozza létre): 2960: 1–6, 3560: 1–48.
+  eredmeny['Port-channel'] = Array.from({ length: sw.l3 ? 48 : 6 }, (_, i) => String(i + 1));
   return eredmeny;
 }
 

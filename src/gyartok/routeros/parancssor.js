@@ -624,7 +624,7 @@ function ertekLehetosegek(t, sw) {
     case 'peldany': return (sw.bgpPeldanyok || []).map((p) => ({ nev: p.nev, sugo: `BGP-példány${p.as ? ` (AS ${p.as})` : ''}` }));
     case 'interfesz':
     case 'interfeszLista': {
-      const ifek = [...sw.portok.map((p) => ({ nev: p.nev, f: 'ether' })), ...sw.hidak.map((h) => ({ nev: h.nev, f: 'bridge' })), ...sw.vlanIfek.map((v) => ({ nev: v.nev, f: 'vlan' }))];
+      const ifek = [...sw.portok.map((p) => ({ nev: p.nev, f: p.logikai ? 'bond' : 'ether' })), ...sw.hidak.map((h) => ({ nev: h.nev, f: 'bridge' })), ...sw.vlanIfek.map((v) => ({ nev: v.nev, f: 'vlan' }))];
       return ifek.filter((i) => !t.fajtak || t.fajtak.includes(i.f)).map((i) => ({ nev: i.nev, sugo: i.f === 'ether' ? 'port' : i.f }));
     }
     default: return [];

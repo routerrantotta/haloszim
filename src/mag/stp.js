@@ -142,6 +142,8 @@ function bidMac(sw) {
 
 /** Részt vesz-e a port az STP-ben (bridge-tag / nem routolt port). */
 function resztVesz(sw, p) {
+  if (p.csatornaBe) return false; // a kötegelt tag helyett a logikai port (Port-channel / bond) vesz részt
+  if (p.logikai && !p.fent) return false;
   if (mt(sw)) {
     const hp = sw.hidPortok.find((x) => x.interfesz === p.nev && !x.letiltva);
     return !!hp && !!sw.hidak.find((h) => h.nev === hp.hid && !h.letiltva);
@@ -284,6 +286,7 @@ export function bpdufilterBe(sw, p) {
 
 /** Port sebessége Mbit/s-ban (a költség számításához). */
 function sebesseg(p) {
+  if (p.logikai) return p.osszSebesseg || 100;
   if (p.tipus === 'FastEthernet') return 100;
   if (p.tipus === 'sfp-sfpplus') return 10000;
   return 1000;
@@ -304,6 +307,7 @@ export function portKoltseg(sw, p, pel, pp) {
   const hosszu = (st.koltsegMod || (csalad(st.mod) === 'mst' ? 'hosszu' : 'rovid')) === 'hosszu';
   const mbit = sebesseg(p);
   if (hosszu) return Math.max(1, Math.round(20000000 / mbit));
+  if (p.logikai) return mbit >= 10000 ? 2 : mbit >= 2000 ? 3 : mbit >= 1000 ? 4 : mbit >= 400 ? 9 : mbit >= 200 ? 12 : mbit >= 100 ? 19 : 100;
   return mbit >= 10000 ? 2 : mbit >= 1000 ? 4 : mbit >= 100 ? 19 : 100;
 }
 

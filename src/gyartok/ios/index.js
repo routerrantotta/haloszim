@@ -22,6 +22,7 @@ import { l3SwitchParancsok, l3MegNincsParancsok } from './parancsok/l3switch.js'
 import { stpParancsok } from './parancsok/stp.js';
 import { aclParancsok } from './parancsok/acl.js';
 import { zbfParancsok } from './parancsok/zbf.js';
+import { etherchannelParancsok } from './parancsok/etherchannel.js';
 import { portTipusok } from '../../modell/switch.js';
 import { routerPortTipusok } from '../../modell/router.js';
 
@@ -32,6 +33,7 @@ const TIPUS_LEIRASOK = {
   Serial: 'Soros (WAN) port',
   Loopback: 'Loopback (virtuális, mindig működő) interfész',
   Vlan: 'VLAN-interfész (SVI): a VLAN átjárója az L3 switchen',
+  'Port-channel': 'Port-channel (EtherChannel): több fizikai link egy logikai linkként',
 };
 
 export const ios = {
@@ -39,7 +41,7 @@ export const ios = {
   felirat: 'IOS-szerű parancssor',
   modok: MODOK,
   kezdoMod: 'felhasznalo',
-  parancsok: [...alapParancsok, ...vlanParancsok, ...interfeszParancsok, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...megNincsParancsok],
+  parancsok: [...alapParancsok, ...vlanParancsok, ...interfeszParancsok, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...etherchannelParancsok, ...megNincsParancsok],
   formazHiba,
   formazSugo,
 
@@ -85,7 +87,7 @@ export const iosRouter = {
 export const iosL3Switch = {
   ...ios,
   parancsok: [
-    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok],
+    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...etherchannelParancsok],
     ...l3SwitchParancsok,
     ...l3MegNincsParancsok,
   ],
