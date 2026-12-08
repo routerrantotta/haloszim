@@ -538,3 +538,9 @@ a weboldal saját leckéinek mintakimeneteit követik; gyártói dokumentáció 
 Még ellenőrizendő: a `show route-map` prefix-listás és as-path feltételsorának pontos szövege (csak részben igazolt), a `.med` kiírása a
 `/routing route print detail`-ben, és a `/routing bgp connection print` tördelése output.filter-chain mellett. A v0.18-as lista többi pontja is nyitott
 (a LocPrf oszlop eBGP-útnál üres – ezt közösségi forrás megerősíti).
+
+## v0.20, NAT / PAT (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: a `show ip nat translations` és `show ip nat statistics` oszlopai és mezői, a `debug ip nat` sorformája,
+a „Dynamic mapping in use” és „already mapped” hibaüzenetek szövege, a statikus port-sor `extendable` végződése, a RouterOS
+`/ip firewall nat print` és `connection print detail` tördelése, a src-nat címtartományon belüli címválasztás.

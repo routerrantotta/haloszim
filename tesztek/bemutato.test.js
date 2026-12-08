@@ -137,6 +137,14 @@ for (const azon of ['acl-gyak', 'zbf-gyak']) {
   }
 }
 
+for (const azon of ['nat-1', 'nat-2', 'nat-gyak']) {
+  for (const gyarto of ['cisco', 'mikrotik']) {
+    test(`${azon} (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+      for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gyarto) >= 8);
+    });
+  }
+}
+
 test('bgp-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('bgp-1', mag, 'mikrotik') > 10);
 });

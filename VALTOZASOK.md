@@ -2,6 +2,19 @@
 
 A legújabb van felül.
 
+## v0.20 – 2026-12-08 – Címfordítás: statikus, dinamikus NAT és PAT
+
+- **Új feladatok („NAT és PAT”, Cisco és MikroTik, bemutatóval):** `nat-1` (alapok), `nat-2` (hibakeresés), `nat-gyak` (PAT, közzétett web, tűzfal, hairpin).
+- **IOS:** `ip nat inside|outside`, `ip nat pool`, `ip nat inside source static` (porttal is), `ip nat inside source list … pool|interface … [overload]`,
+  `show ip nat translations|statistics`, `clear ip nat translation *|statistics`, `debug ip nat`.
+- **RouterOS:** `/ip firewall nat` (srcnat, dstnat; masquerade, src-nat, dst-nat, netmap, accept, log), `connection print detail` a válaszcímekkel és s/d jelzőkkel,
+  `connection remove`, működő `connection-nat-state`.
+- **Tűzfallal együtt:** Cisco bejövő ACL a fordítás előtt, kimenő ACL utána; MikroTik filter a dstnat után, srcnat előtt.
+- **Rajz:** lila ⇄ jel mutatja, mit mire írt át a router.
+- Egy TCP-kapcsolódás csak a megszólított címtől fogad választ (ettől valósághű a hairpin).
+- Egyszerűsítések: Cisco-n nincs `ip nat outside source`, route-map és NVI (hairpin); az időkorlátok nem állíthatók. MikroTiken nincs redirect és jump a NAT-ban.
+- Tesztek: új tesztek/nat.test.js, a bemutatók 6 új esettel.
+
 ## v0.19 – 2026-12-06 – BGP szűrés: be- és kimenő irány, feltételek, prepend, MED
 
 - **Új feladat:** „BGP szűrés: prefix-lista, AS_PATH, prepend, MED” (`bgp-szures`, haladó, Cisco és MikroTik), bemutatóval.

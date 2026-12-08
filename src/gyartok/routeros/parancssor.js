@@ -91,7 +91,7 @@ export function parancsok(menu) {
   const a = menu.adat;
   if (!a) return ['export'];
   if (!a.lista) return ['export', 'print', 'set'];
-  if (a.csakOlvas) return ['print'];
+  if (a.csakOlvas) return a.torolheto ? ['print', 'remove'] : ['print'];
   const ki = a.nincsAdd ? ['disable', 'enable', 'export', 'print', 'set'] : ['add', 'disable', 'enable', 'export', 'print', 'remove', 'set'];
   if (a.monitor) ki.splice(ki.indexOf('print') + 1, 0, 'monitor');
   if (a.mozgathato) ki.splice(ki.indexOf('print'), 0, 'move');

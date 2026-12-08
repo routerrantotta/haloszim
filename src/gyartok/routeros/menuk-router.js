@@ -26,7 +26,7 @@ import { mtCimSzinkron } from '../../modell/mikrotik-router.js';
 import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKonfig, mtSzabalyElemez } from '../../mag/bgp.js';
 import { tabla4 } from '../../mag/utvonal.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
-import { filterLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
+import { filterLista, natLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
 
 /** A konfiguráció változott: a portok címe, a BGP igazodik, a rajz frissül. */
 function routerValtozott(r) {
@@ -568,8 +568,9 @@ export const ROUTER_MENUFA = {
           sugo: 'Tűzfal: szűrőszabályok, címlisták, kapcsolatkövetés',
           almenuk: [
             { nev: 'address-list', sugo: 'Címlisták: elnevezett cím- és hálózatlisták (szabályokhoz, BGP-hirdetéshez)', adat: addressList, almenuk: [] },
-            { nev: 'connection', sugo: 'A kapcsolatkövetés táblája: a router által ismert kapcsolatok (csak olvasható)', adat: connectionLista, almenuk: [] },
+            { nev: 'connection', sugo: 'A kapcsolatkövetés táblája: a router által ismert kapcsolatok (print, remove)', adat: connectionLista, almenuk: [] },
             { nev: 'filter', sugo: 'Szűrőszabályok: input, forward, output és saját láncok', adat: filterLista, almenuk: [] },
+            { nev: 'nat', sugo: 'Címfordítás (NAT): srcnat (masquerade, src-nat) és dstnat (port-továbbítás)', adat: natLista, almenuk: [] },
           ],
         },
         { nev: 'route', sugo: 'A routing tábla: melyik hálózat merre érhető el', adat: ipRouteLista, almenuk: [] },
@@ -618,6 +619,7 @@ export const ROUTER_EXPORT_SORREND = [
   ['ip', 'address'],
   ['ip', 'firewall', 'address-list'],
   ['ip', 'firewall', 'filter'],
+  ['ip', 'firewall', 'nat'],
   ['ip', 'route'],
   ['ip', 'service'],
   ['routing', 'bgp', 'connection'],

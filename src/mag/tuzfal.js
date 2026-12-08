@@ -507,6 +507,7 @@ export function mtSzabalyIllik(r, sz, ctx) {
   if (sz.beIfLista && !negalt(sz.beIfLista, listaTag(r, sz.beIfLista.ertek, ctx.be))) return false;
   if (sz.kiIfLista && !negalt(sz.kiIfLista, listaTag(r, sz.kiIfLista.ertek, ctx.ki))) return false;
   if (sz.allapot && !negalt(sz.allapot, sz.allapot.ertekek.includes(ctx.allapot))) return false;
+  if (sz.natAllapot && !negalt(sz.natAllapot, sz.natAllapot.ertekek.some((x) => (cs.natJelzo || []).includes(x)))) return false;
   if (sz.icmpOpciok) {
     const ic = icmpSzam(cs);
     if (!ic || ic.tipus !== sz.icmpOpciok.tipus) return false;

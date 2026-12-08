@@ -14,7 +14,8 @@
 import { KOMMENT, LETILTVA } from './menuk.js';
 import { interfeszKeres } from '../../modell/mikrotik.js';
 import { ipSzam, ipSzoveg } from '../../mag/ip.js';
-import { ctLista, BEEPITETT_LISTAK, ELUTASITAS, PROTO_SZAM } from '../../mag/tuzfal.js';
+import { natBejegyzesek, natTorol } from '../../mag/nat.js';
+import { ctLista, ctTorol, BEEPITETT_LISTAK, ELUTASITAS, PROTO_SZAM } from '../../mag/tuzfal.js';
 import { rosIdo } from './menuk-router.js';
 
 const most = (r) => (r.halozat ? r.halozat.ora.ido : 0);
@@ -178,7 +179,7 @@ const SZABALY_TULAJDONSAGOK = [
   },
   feltetel('connection-state', 'allapot', 'A kapcsolat állapota: new, established, related, invalid, untracked (vesszővel több is)', allapotElemez,
     { lehetosegek: () => ALLAPOTOK.map((a) => ({ nev: a, sugo: { new: 'új kapcsolat', established: 'ismert, élő kapcsolat', related: 'egy ismert kapcsolathoz tartozó (pl. ICMP-hiba)', invalid: 'semmihez sem illő, érvénytelen', untracked: 'követés nélküli' }[a] })) }),
-  feltetel('connection-nat-state', 'natAllapot', 'NAT-állapot: srcnat, dstnat (a szimulátorban nincs NAT, így egyik sem)', natAllapotElemez),
+  feltetel('connection-nat-state', 'natAllapot', 'NAT-állapot: dstnat (átírt célcím, pl. port-továbbítás), srcnat', natAllapotElemez),
   feltetel('protocol', 'protokoll', 'Protokoll (tcp, udp, icmp … vagy szám)', protokollElemez,
     { lehetosegek: () => PROTOKOLLOK.map((p) => ({ nev: p, sugo: PROTO_SUGO[p] || p })) }),
   feltetel('src-address', 'srcCim', 'A feladó címe, hálózata vagy tartománya (pl. 192.168.20.0/24)', cimElemez, { forma: 'cím, cím/előtag vagy cím-cím; ! = nem' }),
@@ -306,6 +307,82 @@ export const filterLista = {
 };
 
 // ---------------------------------------------------------------------------
+// /ip firewall nat
+// ---------------------------------------------------------------------------
+
+const NAT_LANCOK = ['srcnat', 'dstnat'];
+const NAT_AKCIOK = ['accept', 'masquerade', 'src-nat', 'dst-nat', 'netmap', 'log', 'passthrough'];
+
+function toCimElemez(v, sw, t) {
+  if (v === '') return { ok: true, ertek: '' };
+  const m = /^(\d+\.\d+\.\d+\.\d+)(?:-(\d+\.\d+\.\d+\.\d+)|\/(\d{1,2}))?$/.exec(v);
+  if (!m || ipSzam(m[1]) === null) return hibas(t);
+  if (m[2] !== undefined && (ipSzam(m[2]) === null || ipSzam(m[2]) < ipSzam(m[1]))) return hibas(t);
+  if (m[3] !== undefined && Number(m[3]) > 32) return hibas(t);
+  return { ok: true, ertek: v };
+}
+
+const KOZOS = ['protocol', 'src-address', 'dst-address', 'src-address-list', 'dst-address-list', 'in-interface', 'in-interface-list',
+  'out-interface', 'out-interface-list', 'src-port', 'dst-port'];
+
+const NAT_TULAJDONSAGOK = [
+  { nev: 'chain', tipus: 'enum', ertekek: NAT_LANCOK, mezo: 'lanc', kotelezo: true, sugo: 'Melyik cím íródjon át: srcnat (feladó, kifelé) vagy dstnat (címzett, befelé)',
+    ertekSugo: { srcnat: 'a feladó címe (útkeresés után)', dstnat: 'a címzett címe (útkeresés előtt)' } },
+  { nev: 'action', tipus: 'enum', ertekek: NAT_AKCIOK, mezo: 'muvelet', alap: 'accept', sugo: 'Mit tegyen az új kapcsolattal',
+    ertekSugo: { accept: 'nem fordít (kivétel)', masquerade: 'a kimenő interfész címére (PAT)', 'src-nat': 'a to-addresses címére / tartományára',
+      'dst-nat': 'a címzett átírása (to-addresses, to-ports)', netmap: 'hálózat leképezése 1:1', log: 'csak naplóz', passthrough: 'csak számol' } },
+  ...SZABALY_TULAJDONSAGOK.filter((t) => KOZOS.includes(t.nev)),
+  { nev: 'to-addresses', tipus: 'szoveg', mezo: 'cimre', alap: '', sugo: 'Az új cím (src-nat: lehet tartomány is)', elemez: toCimElemez, forma: 'cím, cím-cím vagy cím/előtag' },
+  { nev: 'to-ports', tipus: 'szoveg', mezo: 'portra', alap: '', sugo: 'Az új port', forma: 'port, pl. 80',
+    elemez: (v, sw, t) => (v === '' || (/^\d{1,5}$/.test(v) && Number(v) >= 1 && Number(v) <= 65535) ? { ok: true, ertek: v } : hibas(t)) },
+  ...SZABALY_TULAJDONSAGOK.filter((t) => ['log', 'log-prefix', 'place-before', 'comment', 'disabled'].includes(t.nev)),
+];
+
+function natErvenytelen(sz) {
+  if ((sz.srcPort || sz.dstPort || sz.portra) && !(sz.protokoll && ['tcp', 'udp'].includes(sz.protokoll.ertek) && !sz.protokoll.neg)) return true;
+  if (['masquerade', 'src-nat'].includes(sz.muvelet) && sz.lanc !== 'srcnat') return true;
+  if (sz.muvelet === 'dst-nat' && sz.lanc !== 'dstnat') return true;
+  return false;
+}
+
+export const natLista = {
+  ...filterLista,
+  szekcio: '/ip firewall nat',
+  elemek: (r) => r.mtNat,
+  tulajdonsagok: NAT_TULAJDONSAGOK,
+  zaszlok: [
+    { betu: 'X', nev: 'disabled', fn: (e) => e.letiltva, csoport: 0 },
+    { betu: 'I', nev: 'invalid', fn: (e) => natErvenytelen(e), csoport: 0 },
+    { betu: 'D', nev: 'dynamic', fn: () => false, csoport: 1 },
+  ],
+  hozzaad(r, ertekek) {
+    const sz = { ...ujSzabaly(), cimre: '', portra: '' };
+    const hely = ertekek['place-before'];
+    if (hely === undefined || hely >= r.mtNat.length) r.mtNat.push(sz);
+    else r.mtNat.splice(hely, 0, sz);
+    return { elem: sz };
+  },
+  torol(r, e) {
+    r.mtNat = r.mtNat.filter((x) => x !== e);
+  },
+  mozgat(r, elemek, cel) {
+    const marad = r.mtNat.filter((x) => !elemek.includes(x));
+    const hely = cel ? marad.indexOf(cel) : marad.length;
+    marad.splice(hely < 0 ? marad.length : hely, 0, ...elemek);
+    r.mtNat = marad;
+  },
+  szamlalokNullaz(r) {
+    for (const s of r.mtNat) {
+      s.bajt = 0;
+      s.csomag = 0;
+    }
+  },
+  reszletek: (r, e) => NAT_TULAJDONSAGOK.filter((t) => !['comment', 'disabled', 'place-before'].includes(t.nev))
+    .map((t) => [t.nev, t.olvas ? t.olvas(e) : t.tipus === 'bool' ? (e[t.mezo] ? 'yes' : '') : String(e[t.mezo] || '')])
+    .filter(([, v]) => v !== ''),
+};
+
+// ---------------------------------------------------------------------------
 // /ip firewall connection (csak olvasható)
 // ---------------------------------------------------------------------------
 
@@ -317,20 +394,42 @@ function vegpont(e, melyik) {
 
 const TCP_ALLAPOT = { 'syn-sent': 'syn-sent', 'syn-received': 'syn-received', established: 'established', 'fin-wait': 'fin-wait', 'time-wait': 'time-wait', close: 'close' };
 
+/** A kapcsolathoz tartozó NAT-bejegyzés (a filter a dstnat utáni, srcnat előtti címeket látja). */
+function natja(r, e) {
+  if (!r.halozat) return null;
+  const echo = e.proto === 'icmp';
+  return natBejegyzesek(r.halozat, r).find((n) => n.proto === e.proto && n.eredeti.src === e.forras && n.forditott.dst === e.cel
+    && (echo || (n.eredeti.sport === e.forrasPort && n.forditott.dport === e.celPort))) || null;
+}
+
+const veg = (e, cim, p) => (e.proto === 'icmp' ? cim : `${cim}:${p}`);
+const eredetiCel = (e) => (e._nat ? veg(e, e._nat.eredeti.dst, e._nat.eredeti.dport) : vegpont(e, 'cel'));
+const valaszForras = (e) => (e._nat ? veg(e, e._nat.forditott.dst, e._nat.forditott.dport) : vegpont(e, 'cel'));
+const valaszCel = (e) => (e._nat ? veg(e, e._nat.forditott.src, e._nat.forditott.sport) : vegpont(e, 'forras'));
+const srcNatos = (e) => !!e._nat && (e._nat.forditott.src !== e._nat.eredeti.src || e._nat.forditott.sport !== e._nat.eredeti.sport);
+const dstNatos = (e) => !!e._nat && (e._nat.forditott.dst !== e._nat.eredeti.dst || e._nat.forditott.dport !== e._nat.eredeti.dport);
+
 export const connectionLista = {
   lista: true,
   csakOlvas: true,
+  torolheto: true,
+  torol(r, e) {
+    ctTorol(r, (k) => k.azon === e.azon);
+    if (e._nat) natTorol(r, (n) => n.azon === e._nat.azon);
+  },
   nevMezo: null,
   szekcio: null,
   /** A TIMEOUT oszlophoz a hátralévő idő az elemhez kerül (a táblázat oszlopa csak az elemet kapja). */
   elemek: (r) => {
     const ido = most(r);
-    return (r.halozat ? ctLista(r.halozat, r) : []).map((e) => ({ ...e, _hatra: Math.floor(Math.max(0, e.lejar - ido) / 1000) * 1000 }));
+    return (r.halozat ? ctLista(r.halozat, r) : []).map((e) => ({ ...e, _nat: natja(r, e), _hatra: Math.floor(Math.max(0, e.lejar - ido) / 1000) * 1000 }));
   },
   tulajdonsagok: [
     { nev: 'protocol', tipus: 'nev', olvas: (e) => e.proto, csakOlvas: true, sugo: 'Protokoll' },
     { nev: 'src-address', tipus: 'nev', olvas: (e) => vegpont(e, 'forras'), csakOlvas: true, sugo: 'A kezdeményező címe (és portja)' },
-    { nev: 'dst-address', tipus: 'nev', olvas: (e) => vegpont(e, 'cel'), csakOlvas: true, sugo: 'A címzett címe (és portja)' },
+    { nev: 'dst-address', tipus: 'nev', olvas: (e) => eredetiCel(e), csakOlvas: true, sugo: 'A címzett címe (és portja)' },
+    { nev: 'reply-src-address', tipus: 'nev', olvas: (e) => valaszForras(e), csakOlvas: true, sugo: 'A válasz feladója (dstnat után a belső cím)' },
+    { nev: 'reply-dst-address', tipus: 'nev', olvas: (e) => valaszCel(e), csakOlvas: true, sugo: 'A válasz címzettje (srcnat után a nyilvános cím)' },
     { nev: 'tcp-state', tipus: 'nev', olvas: (e) => TCP_ALLAPOT[e.tcpAllapot] || '', csakOlvas: true, sugo: 'A TCP-kapcsolat állapota' },
   ],
   zaszlok: [
@@ -338,17 +437,20 @@ export const connectionLista = {
     { betu: 'S', nev: 'SEEN-REPLY', fn: (e) => e.valaszJott, csoport: 1 },
     { betu: 'A', nev: 'ASSURED', fn: (e) => e.valaszJott && (e.proto !== 'tcp' || e.tcpAllapot === 'established' || e.tcpAllapot === 'fin-wait'), csoport: 2 },
     { betu: 'C', nev: 'CONFIRMED', fn: () => true, csoport: 3 },
+    { betu: 's', nev: 'SRCNAT', fn: (e) => srcNatos(e), csoport: 4, csakHaVan: true },
+    { betu: 'd', nev: 'DSTNAT', fn: (e) => dstNatos(e), csoport: 5, csakHaVan: true },
   ],
   oszlopok: [
     { cim: 'PROTOCOL', ertek: (e) => e.proto },
     { cim: 'SRC-ADDRESS', ertek: (e) => vegpont(e, 'forras') },
-    { cim: 'DST-ADDRESS', ertek: (e) => vegpont(e, 'cel') },
+    { cim: 'DST-ADDRESS', ertek: (e) => eredetiCel(e) },
     { cim: 'TCP-STATE', ertek: (e) => TCP_ALLAPOT[e.tcpAllapot] || '' },
     { cim: 'TIMEOUT', ertek: (e) => rosIdo(e._hatra) },
     { cim: 'ORIG-PACKETS', ertek: (e) => String(e.csomagOda), jobbra: true },
     { cim: 'REPL-PACKETS', ertek: (e) => String(e.csomagVissza), jobbra: true },
   ],
-  reszletek: (r, e) => [['protocol', e.proto], ['src-address', vegpont(e, 'forras')], ['dst-address', vegpont(e, 'cel')],
+  reszletek: (r, e) => [['protocol', e.proto], ['src-address', vegpont(e, 'forras')], ['dst-address', eredetiCel(e)],
+    ['reply-src-address', valaszForras(e)], ['reply-dst-address', valaszCel(e)],
     ...(e.tcpAllapot ? [['tcp-state', TCP_ALLAPOT[e.tcpAllapot]]] : []), ['timeout', rosIdo(e._hatra)],
     ['orig-packets', String(e.csomagOda)], ['orig-bytes', String(e.bajtOda)], ['repl-packets', String(e.csomagVissza)], ['repl-bytes', String(e.bajtVissza)]],
 };

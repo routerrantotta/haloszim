@@ -23,6 +23,7 @@ import { keseses } from '../../../mag/eigrp.js';
 import { l3Portok } from '../../../mag/l3.js';
 import { aclKonfigSorok, vtyKonfigSorok } from '../parancsok/acl.js';
 import { zbfKonfigSorok } from '../parancsok/zbf.js';
+import { natKonfigSorok } from '../parancsok/nat.js';
 
 /** Eltelt idő hh:mm:ss alakban (a routing táblában a RIP-útvonal kora). */
 export function kor(ms) {
@@ -422,6 +423,7 @@ export function routerKonfiguracio(r) {
     if (p.aclBe) s.push(` ip access-group ${p.aclBe} in`);
     if (p.aclKi) s.push(` ip access-group ${p.aclKi} out`);
     if (p.mtu) s.push(` ip mtu ${p.mtu}`);
+    if (p.natOldal) s.push(` ip nat ${p.natOldal}`);
     if (p.zona) s.push(` zone-member security ${p.zona}`);
     s.push(...ospfInterfeszSorok(p.ospf, 'ip'));
     if (p.leallitva) s.push(' shutdown');
@@ -460,6 +462,7 @@ export function routerKonfiguracio(r) {
   for (const st of r.statikus) {
     s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);
   }
+  s.push(...natKonfigSorok(r));
   s.push(...routeMapKonfigSorok(r));
   s.push('!');
   s.push(...aclKonfigSorok(r));

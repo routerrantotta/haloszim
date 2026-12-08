@@ -398,6 +398,12 @@ export function tcpKapcsolodik(h, pc, celIp, port, cb, { varakozas = TCP_VARAKOZ
       return;
     }
     if (v.fajta === 'icmp') return vege({ fajta: 'elerhetetlen', kitol: v.kitol, kod: v.kod, tipus: v.tipus });
+    // Nem attól jött a válasz, akit megszólítottunk (pl. hairpin NAT nélkül a szerver közvetlenül felel):
+    // a gép nem ismeri fel a kapcsolatot, és bontja (RST).
+    if (v.kitol !== celIp) {
+      if (!v.jelzok.includes('R')) tcpKuld(h, pc, v.kitol, sajat, v.port, 'R');
+      return;
+    }
     if (v.jelzok.includes('R')) return vege({ fajta: 'elutasitva', kitol: v.kitol });
     if (v.jelzok.includes('S') && v.jelzok.includes('A')) {
       tcpKuld(h, pc, celIp, sajat, port, 'A');

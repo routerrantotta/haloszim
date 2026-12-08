@@ -75,6 +75,8 @@ export function ujMtRouter(b = {}) {
     mtRoutingSzurok: [],
     /** /ip firewall filter: a tűzfalszabályok sorrendben (leírás: mag/tuzfal.js, menük: gyartok/routeros/menuk-tuzfal.js) */
     mtSzurok: [],
+    /** /ip firewall nat: a címfordító szabályok sorrendben (mag/nat.js) */
+    mtNat: [],
     /** /interface list: { nev, komment, letiltva } (a beépített all, none … nincs benne) */
     ifListak: [],
     /** /interface list member: { lista, interfesz, komment, letiltva } */
@@ -111,7 +113,7 @@ export function mtCimSzinkron(r) {
 /** A router konfigurációjának mély másolata (Safe Mode). */
 export function mtRouterMentes(r) {
   const m = JSON.parse(JSON.stringify({
-    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok,
+    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok, mtNat: r.mtNat,
   }));
   m.portok = r.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
   return m;
@@ -127,6 +129,7 @@ export function mtRouterVisszaallit(r, m) {
   r.bgpPeldanyok = m.bgpPeldanyok;
   r.bgpKapcsolatok = m.bgpKapcsolatok;
   r.mtRoutingSzurok = m.mtRoutingSzurok || [];
+  r.mtNat = m.mtNat || [];
   const valtozott = [];
   for (const mp of m.portok) {
     const p = r.portok.find((x) => x.nev === mp.nev);

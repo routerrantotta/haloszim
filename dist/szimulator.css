@@ -106,6 +106,10 @@
 .hsz-csomag--vtp circle { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 2.5; stroke-dasharray: 3 2; }
 .hsz-csomag__cimke rect { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 1.5; }
 .hsz-csomag__cimke text { fill: var(--hsz-fekete); font: 700 11px var(--hsz-betu); }
+.hsz-nat circle { fill: #6a3fb5; }
+.hsz-nat text { fill: #fff; font: 700 13px var(--hsz-betu); }
+.hsz-nat .hsz-nat__szoveg { fill: #3b1d73; stroke: #fff; stroke-width: 3px; paint-order: stroke; font-size: 11px; }
+.hsz-nat { animation: hsz-elhalvanyul 2.5s ease-in forwards; }
 .hsz-eldobva circle { fill: #b3261e; }
 .hsz-eldobva text { fill: #fff; font: 700 13px var(--hsz-betu); }
 .hsz-eldobva { animation: hsz-elhalvanyul 2.5s ease-in forwards; }
@@ -213,6 +217,8 @@
 .hsz-kod { font: .88em var(--hsz-mono); background: #f1ead0; border-radius: .25rem; padding: 0 .25rem; white-space: nowrap; }
 /* Keskeny képernyőn a hosszú parancs is törhet (ne legyen vízszintes görgetés). */
 @media (max-width: 600px) { .hsz-kod { white-space: normal; overflow-wrap: anywhere; } }
+/* A hosszú parancsok ne lógjanak ki a panelből és a buborékból. */
+.hsz-buborek .hsz-kod, li .hsz-kod { white-space: normal; overflow-wrap: anywhere; }
 
 /* magyarázat a feladat végén */
 .hsz-magyarazat { margin-top: 1rem; border: 2px solid var(--hsz-fekete); border-radius: .75rem; background: #fffbe6; }

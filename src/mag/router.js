@@ -35,6 +35,7 @@ import { eigrpFogad } from './eigrp.js';
 import { bgpFogad } from './bgp.js';
 import { l3Portok, tovabbitE } from './l3.js';
 import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam } from './tuzfal.js';
+import { natElott, natUtan, natArpCim } from './nat.js';
 
 /** A routernek szóló IPv4-csoportcímek: RIPv2, OSPF (minden router, DR-ek), EIGRP. */
 const CSOPORT4 = ['224.0.0.9', '224.0.0.5', '224.0.0.6', '224.0.0.10'];
@@ -272,7 +273,9 @@ export function routerFogad(h, r, p, keret) {
 }
 
 function arpFogad(h, r, p, arp) {
-  if (!p.ip || arp.celIp !== p.ip || arp.kuldoIp === '0.0.0.0') return;
+  if (!p.ip || arp.kuldoIp === '0.0.0.0') return;
+  // Cisco NAT: a kimenő oldali alhálózatba eső nyilvános (statikus / pool) címekre is a router válaszol.
+  if (arp.celIp !== p.ip && !natArpCim(r, p, arp.celIp)) return;
   r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
   const sor = allapot(r).arpSor.get(`${p.nev}|${arp.kuldoIp}`);
   if (sor) {
@@ -281,7 +284,7 @@ function arpFogad(h, r, p, arp) {
     for (const cs of sor.csomagok) keretKuld(h, r, p, arp.kuldoMac, 'ipv4', cs);
   }
   if (arp.muvelet === 'keres') {
-    keretKuld(h, r, p, arp.kuldoMac, 'arp', { muvelet: 'valasz', kuldoMac: p.mac, kuldoIp: p.ip, celMac: arp.kuldoMac, celIp: arp.kuldoIp });
+    keretKuld(h, r, p, arp.kuldoMac, 'arp', { muvelet: 'valasz', kuldoMac: p.mac, kuldoIp: arp.celIp, celMac: arp.kuldoMac, celIp: arp.kuldoIp });
   }
 }
 
@@ -289,6 +292,9 @@ function ipv4Fogad(h, r, p, cs, keret) {
   if (!p.ip) return; // IP-cím nélküli porton a router nem dolgoz fel IPv4-et
   // Cisco: a bejövő ACL még az útkeresés előtt dönt – a routernek szóló csomagokról is.
   if (!szuroBe(h, r, p, cs)) return;
+  // NAT: a célcím (vissza)fordítása még az útkeresés előtt.
+  const nat = natElott(h, r, p, cs);
+  cs = nat.cs;
   if (cs.celIp === '255.255.255.255' || CSOPORT4.includes(cs.celIp) || sajat4(r, cs.celIp)) {
     if (!szuroHelyi(h, r, p, cs)) return;
     return helyi4(h, r, p, cs, keret);
@@ -310,9 +316,17 @@ function ipv4Fogad(h, r, p, cs, keret) {
   }
   const ki = port(r, ut.port);
   const kov = ipSzoveg(ut.kovetkezo);
-  // Tűzfal: Cisco ZBF + kimenő ACL, MikroTik forward lánc (a kimenő interfész már ismert).
-  if (!szuroAt(h, r, p, ki, cs)) return;
-  if (!kuld4Porton(h, r, ki, kov, { ...cs, ttl })) {
+  // Tűzfal (Cisco ZBF + kimenő ACL, MikroTik forward lánc) és a forráscím fordítása.
+  const forditas = (c) => {
+    const e = natUtan(h, r, p, ki, c, nat.terv);
+    if (e.cs) return e.cs;
+    h.eldob(r, p, { tipus: 'ipv4', adat: c }, `${r.hostname} (NAT): ${e.ok} – a csomag (${csomagLeiras(c)}) eldobva.`);
+    icmpHiba4(h, r, p, c, 'elerhetetlen', 1);
+    return null;
+  };
+  const tovabb = szuroAt(h, r, p, ki, cs, forditas);
+  if (!tovabb) return;
+  if (!kuld4Porton(h, r, ki, kov, { ...tovabb, ttl })) {
     h.eldob(r, ki, { tipus: 'ipv4', adat: cs }, `${r.hostname} még nem ismeri ${kov} MAC-címét: ARP-kérdést küldött, ezt a csomagot pedig eldobta.`);
   }
 }
@@ -433,14 +447,14 @@ function aclNaplo(h, r, nev, d, cs) {
 }
 
 /** Egy ACL alkalmazása; tiltásnál eldobja a csomagot, és (IOS-módra) ICMP „administratively prohibited” üzenetet küld. */
-function aclAlkalmaz(h, r, p, nev, irany, cs, valaszPort = p) {
+function aclAlkalmaz(h, r, p, nev, irany, cs, valaszPort = p, hibaCs = cs) {
   const d = aclDont(r, nev, cs);
   if (d.ace && d.ace.log) aclNaplo(h, r, nev, d, cs);
   if (d.engedi) return true;
   const sor = d.ace ? `a(z) ${d.ace.sorszam}. sora (${d.ace.muvelet === 'deny' ? 'deny' : d.ace.muvelet})` : 'a lista végén álló rejtett tiltás (deny any)';
   h.eldob(r, p, { tipus: 'ipv4', adat: cs }, `${r.hostname}: a(z) ${p.nev} interfész ${irany === 'in' ? 'bejövő' : 'kimenő'} „${nev}” ACL-jének `
     + `${sor} eldobta a csomagot (${csomagLeiras(cs)}).`);
-  if (valaszPort && valaszPort.ip) icmpHiba4(h, r, valaszPort, cs, 'elerhetetlen', 13);
+  if (valaszPort && valaszPort.ip) icmpHiba4(h, r, valaszPort, hibaCs, 'elerhetetlen', 13);
   return false;
 }
 
@@ -477,12 +491,17 @@ function szuroHelyi(h, r, p, cs) {
   return zbfAlkalmaz(h, r, p, null, cs, 'a routernek szól');
 }
 
-/** Átmenő csomag szűrése: Cisco ZBF + kimenő ACL, MikroTik forward lánc. */
-function szuroAt(h, r, be, ki, cs) {
-  if (r.gyarto === 'mikrotik') return mtAlkalmaz(h, r, 'forward', be, ki, cs);
-  if (!zbfAlkalmaz(h, r, be, ki, cs, `${be.nev} → ${ki.nev}`)) return false;
-  if (ki.aclKi && !aclAlkalmaz(h, r, ki, ki.aclKi, 'out', cs, be)) return false;
-  return true;
+/**
+ * Átmenő csomag szűrése: Cisco ZBF → NAT → kimenő ACL, MikroTik forward lánc → NAT (srcnat).
+ * A továbbítandó (lefordított) csomagot adja vissza, vagy null-t, ha eldobta.
+ */
+function szuroAt(h, r, be, ki, cs, forditas) {
+  if (r.gyarto === 'mikrotik') return mtAlkalmaz(h, r, 'forward', be, ki, cs) ? forditas(cs) : null;
+  if (!zbfAlkalmaz(h, r, be, ki, cs, `${be.nev} → ${ki.nev}`)) return null;
+  const uj = forditas(cs);
+  if (!uj) return null;
+  if (ki.aclKi && !aclAlkalmaz(h, r, ki, ki.aclKi, 'out', uj, be, cs)) return null;
+  return uj;
 }
 
 /** A router saját csomagja: Cisco ZBF (self → zóna), MikroTik output lánc. A kimenő ACL a saját csomagot nem szűri. */
@@ -521,13 +540,15 @@ export function szuroProba(h, r, { forrasIp, celIp, protokoll, port: celPort }) 
   else cs.icmp = { tipus: 'echo-keres', sorszam: 0 };
   const beUt = keres4(r, ipSzam(forrasIp));
   const be = beUt && beUt.port !== NULL0 ? port(r, beUt.port) : null;
-  const helyi = sajat4(r, celIp);
-  const kiUt = helyi ? null : keres4(r, ipSzam(celIp));
+  // NAT: a Cisco bejövő ACL még az eredeti címet látja, a továbbiak a lefordítottat.
+  const szurt = be ? natElott(h, r, be, cs, { szaraz: true }).cs : cs;
+  const helyi = sajat4(r, szurt.celIp);
+  const kiUt = helyi ? null : keres4(r, ipSzam(szurt.celIp));
   const ki = kiUt && kiUt.port !== NULL0 ? port(r, kiUt.port) : null;
   if (!be) return { engedi: false, ok: `${r.hostname} nem tudja, melyik interfészén érkezne a(z) ${forrasIp} csomagja (nincs útvonal)` };
   if (!helyi && !ki) return { engedi: false, ok: `${r.hostname}-nek nincs útvonala ide: ${celIp}` };
   if (r.gyarto === 'mikrotik') {
-    const d = mtSzur(h, r, helyi ? 'input' : 'forward', cs, be.nev, ki && ki.nev, { szaraz: true });
+    const d = mtSzur(h, r, helyi ? 'input' : 'forward', szurt, be.nev, ki && ki.nev, { szaraz: true });
     if (!d.engedi) return { engedi: false, szabaly: d.szabaly, ok: `a(z) ${helyi ? 'input' : 'forward'} lánc ${d.szabaly && d.szabaly.komment ? `„${d.szabaly.komment}” szabálya` : 'egyik szabálya'} tiltja` };
     if (helyi && protokoll === 'tcp' && !routerFigyel(r, celPort, forrasIp)) return { engedi: false, ok: `a router ${celPort}-es szolgáltatása nem engedi be (/ip service)` };
     return { engedi: true, szabaly: d.szabaly, ok: d.szabaly ? `a(z) ${d.szabaly.lanc} lánc ${d.szabaly.komment ? `„${d.szabaly.komment}” szabálya` : 'egyik szabálya'} engedi` : 'egyik szabály sem tiltja' };
@@ -536,10 +557,10 @@ export function szuroProba(h, r, { forrasIp, celIp, protokoll, port: celPort }) 
     const d = aclDont(r, be.aclBe, cs, { szamol: false });
     if (!d.engedi) return { engedi: false, ok: `a(z) ${be.nev} bejövő ${be.aclBe} ACL-je tiltja${d.ace ? ` (${d.ace.sorszam}. sor)` : ' (rejtett deny)'}` };
   }
-  const z = zbfDont(h, r, be, ki, cs, { szamol: false });
+  const z = zbfDont(h, r, be, ki, szurt, { szamol: false });
   if (!z.engedi) return { engedi: false, ok: `a ZBF tiltja: ${z.ok}` };
   if (ki && ki.aclKi) {
-    const d = aclDont(r, ki.aclKi, cs, { szamol: false });
+    const d = aclDont(r, ki.aclKi, szurt, { szamol: false });
     if (!d.engedi) return { engedi: false, ok: `a(z) ${ki.nev} kimenő ${ki.aclKi} ACL-je tiltja${d.ace ? ` (${d.ace.sorszam}. sor)` : ' (rejtett deny)'}` };
   }
   if (helyi && protokoll === 'tcp' && !routerFigyel(r, celPort, forrasIp)) {

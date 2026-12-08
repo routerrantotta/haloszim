@@ -432,6 +432,7 @@ export class Topologia {
   esemeny(e) {
     if (e.tipus === 'keret') this.csomag(e);
     else if (e.tipus === 'eldobva') this.eldobva(e);
+    else if (e.tipus === 'nat') this.forditva(e);
     else if (e.tipus === 'allapot') this.frissit();
   }
 
@@ -491,6 +492,20 @@ export class Topologia {
     }
     if (this.mozgok.length) requestAnimationFrame((t) => this.kepkocka(t));
     else this.animFut = false;
+  }
+
+  /** @private – ⇄ jel ott, ahol a router átírta a csomag címét (NAT); rámutatva látszik, mit mire */
+  forditva(e) {
+    const r = this.rajzok.get(e.eszkoz);
+    const p = r && r.portok.get(e.port.nev);
+    if (!p) return;
+    const g = svg('g', { class: 'hsz-nat', transform: `translate(${p.x} ${p.y - 10})` });
+    g.append(svg('circle', { r: 10 }));
+    g.append(svg('text', { x: 0, y: 5, class: 'hsz-kozep' }, '⇄'));
+    g.append(svg('text', { x: 14, y: 4, class: 'hsz-nat__szoveg' }, e.szoveg));
+    g.append(svg('title', {}, e.szoveg));
+    this.animReteg.append(g);
+    setTimeout(() => g.remove(), 2500);
   }
 
   /** @private – ✕ jel ott, ahol egy keret elakadt */
