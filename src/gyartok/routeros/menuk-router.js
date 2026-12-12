@@ -18,7 +18,7 @@
  */
 
 import {
-  KOMMENT, LETILTVA, interfaceLista, identityBeall, ipAddressLista, szulokBeallit, MENUFA,
+  KOMMENT, LETILTVA, interfaceLista, identityBeall, ipAddressLista, szulokBeallit, MENUFA, vlanLista,
 } from './menuk.js';
 import { mtUtSzinkron } from '../../modell/mikrotik.js';
 import { l3Portok } from '../../mag/l3.js';
@@ -70,7 +70,7 @@ function cimIr(c, hossz) {
 
 const routerIpAddress = {
   ...ipAddressLista,
-  tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether', 'bond'] } : t)),
+  tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether', 'bond', 'vlan'] } : t)),
   zaszlok: [
     { betu: 'X', nev: 'DISABLED', fn: (e) => e.letiltva, csakHaVan: true },
     { betu: 'D', nev: 'DYNAMIC', fn: () => false },
@@ -539,6 +539,15 @@ const bgpAdvertisements = {
 const routerInterface = {
   ...interfaceLista,
   zaszlok: interfaceLista.zaszlok.filter((z) => z.betu !== 'S'),
+  utana: routerValtozott,
+};
+
+/** /interface vlan a routeren (router-on-a-stick): VLAN-interfész egy fizikai porton. */
+const routerVlan = {
+  ...vlanLista,
+  tulajdonsagok: vlanLista.tulajdonsagok.map((t) => (t.nev === 'interface'
+    ? { ...t, fajtak: ['ether', 'bond'], sugo: 'Melyik fizikai porton legyen ez a VLAN (a switch felé néző trunk-porton)' } : t)),
+  utana: routerValtozott,
 };
 
 export const ROUTER_MENUFA = {
@@ -556,6 +565,7 @@ export const ROUTER_MENUFA = {
           adat: ifListaMenu,
           almenuk: [{ nev: 'member', sugo: 'A listák tagjai: melyik interfész melyik listában', adat: ifListaTagMenu, almenuk: [] }],
         },
+        { nev: 'vlan', sugo: 'VLAN-interfészek: egy porton VLAN-onként egy (router-on-a-stick)', adat: routerVlan, almenuk: [] },
       ],
     },
     {
@@ -613,6 +623,7 @@ szulokBeallit(ROUTER_MENUFA);
 /** Az export szekcióinak sorrendje a routeren. */
 export const ROUTER_EXPORT_SORREND = [
   ['interface', 'ethernet'],
+  ['interface', 'vlan'],
   ['interface', 'list'],
   ['routing', 'bgp', 'instance'],
   ['interface', 'list', 'member'],

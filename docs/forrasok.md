@@ -544,3 +544,12 @@ Még ellenőrizendő: a `show route-map` prefix-listás és as-path feltételsor
 Minden sor ellenőrizendő: a `show ip nat translations` és `show ip nat statistics` oszlopai és mezői, a `debug ip nat` sorformája,
 a „Dynamic mapping in use” és „already mapped” hibaüzenetek szövege, a statikus port-sor `extendable` végződése, a RouterOS
 `/ip firewall nat print` és `connection print detail` tördelése, a src-nat címtartományon belüli címválasztás.
+
+## v0.21, VLAN trunk és router-on-a-stick (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+A feladatok neveihez és címeihez a Routerrántotta saját VLAN-leckéi adták a példát (vlan-1-alapok, vlan-2-trunk,
+vlan-3-router-on-a-stick, mikrotik-intervlan-1), a szövegüket nem másoltuk.
+
+Ellenőrizendő: az al-interfész hibaüzenetei (`ip address` becsomagolás nélkül, kétszer használt VLAN-szám), a
+`%CDP-4-NATIVE_VLAN_MISMATCH` sor pontos alakja, a „Bad VLAN list” és a `nonegotiate`-hibaüzenet, valamint a
+`show interfaces <port> switchport` sorai a 2960-on.

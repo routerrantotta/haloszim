@@ -145,7 +145,7 @@ function beallitasEgyezik(sw, po, p) {
   if (mt(sw)) return true;
   if (!!po.routed !== !!p.routed) return false;
   if (po.routed) return true;
-  return po.mod === p.mod && po.accessVlan === p.accessVlan && po.nativVlan === p.nativVlan;
+  return po.mod === p.mod && po.accessVlan === p.accessVlan && po.nativVlan === p.nativVlan && String(po.engedett || '') === String(p.engedett || '');
 }
 
 /**

@@ -162,7 +162,7 @@ export const MT_CELOK = {
     const hibak = [];
     const leirasok = [];
     for (const [e, pp] of vegek) {
-      if (e.gyarto !== 'mikrotik') continue;
+      if (e.gyarto !== 'mikrotik' || e.tipus === 'router') continue;
       const ph = portHid(e, pp.nev);
       if (ph.hiba) {
         hibak.push(`${e.hostname}: ${ph.hiba}`);

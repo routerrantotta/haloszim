@@ -9,6 +9,7 @@
  * módban viszont igen. Források és a forma leírása: docs/forrasok.md.
  */
 
+import { vlanListaTomor } from './interfaces.js';
 import { stpGlobalisSorok, stpMstBlokk, stpPortSorok } from './stp.js';
 
 /**
@@ -56,10 +57,13 @@ export function konfiguracioTorzs(sw) {
       s.push(p.ip ? ` ip address ${p.ip} ${p.maszk}` : ' no ip address');
     } else {
       if (p.accessVlan !== 1) s.push(` switchport access vlan ${p.accessVlan}`);
+      if (p.nativVlan !== 1) s.push(` switchport trunk native vlan ${p.nativVlan}`);
+      if (p.engedett) s.push(` switchport trunk allowed vlan ${p.engedett.length ? vlanListaTomor(p.engedett) : 'none'}`);
       if (p.encapsulation === 'dot1q') s.push(' switchport trunk encapsulation dot1q');
       if (p.mod === 'access') s.push(' switchport mode access');
       else if (p.mod === 'trunk') s.push(' switchport mode trunk');
       else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
+      if (p.nonegotiate) s.push(' switchport nonegotiate');
     }
     if (p.logikai && p.minLinks > 1) s.push(` port-channel min-links ${p.minLinks}`);
     if (p.csatorna) s.push(` channel-group ${p.csatorna.po.replace('Port-channel', '')} mode ${p.csatorna.mod}`);

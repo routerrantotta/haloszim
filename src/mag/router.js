@@ -36,6 +36,7 @@ import { bgpFogad } from './bgp.js';
 import { l3Portok, tovabbitE } from './l3.js';
 import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam } from './tuzfal.js';
 import { natElott, natUtan, natArpCim } from './nat.js';
+import { erkezoAlinterfesz } from './alinterfesz.js';
 
 /** A routernek szóló IPv4-csoportcímek: RIPv2, OSPF (minden router, DR-ek), EIGRP. */
 const CSOPORT4 = ['224.0.0.9', '224.0.0.5', '224.0.0.6', '224.0.0.10'];
@@ -259,12 +260,20 @@ function icmpHiba6(h, r, bePort, csomag, tipus) {
  * @param {import('./halozat.js').Halozat} h
  */
 export function routerFogad(h, r, p, keret) {
-  if (keret.vlan !== undefined) {
-    return h.eldob(r, p, keret, 'A router ezen a porton nem ismeri a 802.1Q-címkés keretet (nincs alinterfész).');
+  // Al-interfész (router-on-a-stick): a 802.1Q-címke dönti el, melyik virtuális port kapja a keretet.
+  const fizikai = p;
+  const al = erkezoAlinterfesz(r, p, keret);
+  if (al === undefined) {
+    return h.eldob(r, p, keret, `${r.hostname}: a ${p.nev} porton nincs al-interfész a ${keret.vlan}-s VLAN címkéjéhez – a router eldobta a keretet.`);
+  }
+  if (al) {
+    p = al;
+    const { vlan, ...cimke_nelkul } = keret;
+    keret = cimke_nelkul;
   }
   if (keret.celMac !== p.mac && keret.celMac !== SZORAS && !csoportMac(keret.celMac)) return;
   if (!portFent(p)) return;
-  h.esemeny({ tipus: 'fogadva', eszkoz: r, port: p, keret });
+  h.esemeny({ tipus: 'fogadva', eszkoz: r, port: fizikai, keret });
 
   if (keret.tipus === 'arp') return arpFogad(h, r, p, keret.adat);
   if (keret.tipus === 'ipv4') return ipv4Fogad(h, r, p, keret.adat, keret);

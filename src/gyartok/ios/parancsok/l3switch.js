@@ -25,7 +25,6 @@ import { portKeres } from '../../../modell/switch.js';
 import { sviLetrehoz, sviKeres } from '../../../mag/l3.js';
 import { macTorolPort } from '../../../mag/kapcsolas.js';
 import { portValtozott } from '../../../mag/halozat.js';
-import { showInterfacesSwitchport } from '../kimenetek/l3switch.js';
 import { poVaros } from './etherchannel.js';
 import { tagokKonfig, csatornaValtozott } from '../../../mag/etherchannel.js';
 
@@ -143,15 +142,6 @@ const sajat = [
       for (const p of tagokkal(ctx)) p.encapsulation = '';
     },
   },
-  {
-    modok: ['felhasznalo', 'priv'],
-    szavak: [{ szo: 'show', sugo: 'Információk megjelenítése az eszközről' }, { szo: 'interfaces', sugo: 'Az interfészek (portok) állapota' },
-      { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az interfész neve' }, { szo: 'switchport', sugo: 'Kapcsolóport-beállítások: él-e a switchport, üzemmód, VLAN' }],
-    lapozhato: true,
-    vegrehajt(ctx, { interfesz }) {
-      ctx.kiir(...showInterfacesSwitchport(ctx.eszkoz, interfesz));
-    },
-  },
 ];
 
 // ---------------------------------------------------------------------------
@@ -192,10 +182,10 @@ export const l3MegNincsParancsok = megNincsBol({
   konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'default', 'enable', 'line', 'logging', 'mac', 'ntp',
     'service', 'snmp-server', 'spanning-tree uplinkfast', 'spanning-tree backbonefast', 'spanning-tree etherchannel', 'spanning-tree transmit', 'spanning-tree loopguard', 'username', 'vtp pruning', 'vtp interface', 'vtp file', 'ip dhcp', 'ip domain-name',
     'ip ssh', 'ip access-list', 'ip name-server', 'ip default-gateway', 'router'],
-  'konfig-if': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed', 'switchport trunk allowed',
-    'switchport trunk native', 'switchport trunk pruning', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
-  'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed', 'switchport trunk allowed',
-    'switchport trunk native', 'switchport trunk pruning', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
+  'konfig-if': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
+    'switchport trunk pruning', 'switchport port-security', 'switchport voice'],
+  'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
+    'switchport trunk pruning', 'switchport port-security', 'switchport voice'],
   'konfig-if-l3': ['cdp', 'description', 'duplex', 'speed', 'ip helper-address', 'ip access-group', 'ip ospf', 'ip mtu'],
   'konfig-if-svi': ['description', 'ip helper-address', 'ip access-group', 'ip ospf', 'ip mtu'],
 });

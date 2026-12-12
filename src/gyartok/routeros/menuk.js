@@ -484,7 +484,7 @@ const bridgeHostLista = {
 };
 
 /** /interface vlan */
-const vlanLista = {
+export const vlanLista = {
   lista: true,
   nevMezo: 'name',
   szekcio: '/interface vlan',

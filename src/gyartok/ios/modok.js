@@ -55,7 +55,8 @@ export const MODOK = {
     sugoFejlec: 'Configure commands:',
   },
   'konfig-if': {
-    prompt: (h) => `${h}(config-if)#`,
+    // Al-interfészen (pl. GigabitEthernet0/0/0.10) a valódi router „config-subif” promptot ír.
+    prompt: (h, k) => `${h}(config-${k && k.portok && String(k.portok[0]).includes('.') ? 'subif' : 'if'})#`,
     konfig: true,
     visszaesik: 'konfig',
     tortenet: 'konfig',

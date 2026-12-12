@@ -9,7 +9,7 @@ import { feladatLista, feladatBetolt, feladatGyartok, gyartoValtozat } from '../
 import { lepesAlak, idoSzoveg, MODOK } from '../src/nezet/panel.js';
 import { feladatValtozat } from '../src/feladat/veletlen.js';
 
-const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'pc-ip', 'vtp', 'vtp-szinkron', 'ping', 'szoras',
+const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'alinterfesz', 'pc-ip', 'vtp', 'vtp-szinkron', 'ping', 'szoras',
   'rip', 'ripng', 'ipv6-routing', 'utvonal', 'ospf', 'ospf-szomszed', 'ospf-interfesz', 'kezelo-ip',
   'eigrp', 'eigrp-szomszed', 'eigrp-topologia', 'bgp', 'bgp-szomszed', 'bgp-ut', 'bgp-nem-hirdet', 'svi', 'routed-port', 'ip-routing',
   'stp-mod', 'stp-gyoker', 'stp-szerep', 'stp-edge', 'stp-guard', 'stp-regio', 'stp-hibaport', 'stp-prioritas', 'stp-koltseg',

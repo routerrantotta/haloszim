@@ -2,6 +2,17 @@
 
 A legújabb van felül.
 
+## v0.21 – 2026-12-12 – VLAN: trunk-beállítások és router-on-a-stick
+
+- **Új feladatok („VLAN”, Cisco és MikroTik, bemutatóval):** `roas-1` (router-on-a-stick), `vlan-gyak` (VLAN, trunk, VTP és routing együtt).
+- **Router:** al-interfész (`interface g0/0/0.10`, `encapsulation dot1Q 10 [native]`); MikroTiken `/interface vlan` a routeren is.
+- **IOS switch:** `switchport trunk allowed vlan` (add, remove, except, all, none), `switchport trunk native vlan` (eltérésnél naplóüzenet),
+  `switchport nonegotiate`, `show interfaces <port> switchport` a 2960-on is.
+- **Céltípusok:** új `alinterfesz`; a `trunk` cél a natív VLAN-t és az átengedett listát is tudja ellenőrizni.
+- Javítás: a `show ip interface brief` hosszú al-interfésznév után is hagy szóközt.
+- Nincs még: `delete flash:vlan.dat`, `reload`; MikroTiken VTP nincs (a valódi eszközön sincs).
+- Tesztek: 390 (új: tesztek/vlan-trunk.test.js, a bemutatók 4 új esettel).
+
 ## v0.20 – 2026-12-08 – Címfordítás: statikus, dinamikus NAT és PAT
 
 - **Új feladatok („NAT és PAT”, Cisco és MikroTik, bemutatóval):** `nat-1` (alapok), `nat-2` (hibakeresés), `nat-gyak` (PAT, közzétett web, tűzfal, hairpin).

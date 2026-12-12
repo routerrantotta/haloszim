@@ -85,6 +85,13 @@ export function interfeszElemez(tokenek, i, tipusok) {
     szamKezdet = kov.kezdet;
     kovetkezo = i + 2;
   }
+  // Al-interfész: „0/0/0.10” (csak ahol a porttípus engedi).
+  let al = '';
+  const pontos = /^(.*?)\.(\d+)$/.exec(szam);
+  if (pontos && (tipusok.alinterfeszes || []).includes(tipus) && Number(pontos[2]) >= 1) {
+    szam = pontos[1];
+    al = `.${Number(pontos[2])}`;
+  }
   if (!/^\d+(\/\d+)*$/.test(szam)) {
     const rossz = szam.search(/[^\d/]/);
     return { ok: false, hiba: 'ervenytelen', oszlop: szamKezdet + Math.max(0, rossz) };
@@ -96,7 +103,7 @@ export function interfeszElemez(tokenek, i, tipusok) {
   }
   // A beírt "0/01" alak is a "0/1" porthoz tartozik.
   const normalSzam = szam.split('/').map((r) => String(Number(r))).join('/');
-  return { ok: true, nev: tipus + normalSzam, tipus, szam: normalSzam, kovetkezo };
+  return { ok: true, nev: tipus + normalSzam + al, tipus, szam: normalSzam + al, kovetkezo };
 }
 
 /**

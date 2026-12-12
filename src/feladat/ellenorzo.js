@@ -33,6 +33,7 @@ import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { STP_CELOK } from './ellenorzo-stp.js';
 import { CSATORNA_CELOK } from './ellenorzo-csatorna.js';
 import { NAT_CELOK } from './ellenorzo-nat.js';
+import { alinterfeszek } from '../mag/alinterfesz.js';
 import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
 import { esRag, nevelo } from '../magyar.js';
 
@@ -136,16 +137,53 @@ const ALLAPOT_CELOK = {
     const sw = f.eszkoz(c.eszkoz);
     if (sw.gyarto === 'mikrotik') return MT_CELOK.trunk(f, c);
     const p = portKeres(sw, c.port);
-    if (!p.fent) return { ok: false, megjegyzes: `Nincs link a(z) ${rovid(p.nev)} porton (le van kapcsolva?).` };
     const tul = sw.halozat.szomszed(sw, p);
-    const vegek = [[sw, p], [tul.eszkoz, tul.port]];
+    // A router felé a link csak a router „no shutdown” után él: ott elég a switch beállítása.
+    if (!p.fent && !(tul && tul.eszkoz.tipus === 'router' && !p.leallitva)) {
+      return { ok: false, megjegyzes: `Nincs link a(z) ${rovid(p.nev)} porton (le van kapcsolva?).` };
+    }
+    // Router a túloldalon (router-on-a-stick): ott nincs „trunk mód”, csak a switch portját nézzük.
+    const vegek = tul.eszkoz.tipus === 'router' ? [[sw, p]] : [[sw, p], [tul.eszkoz, tul.port]];
     const rossz = vegek.filter(([e, pp]) => uzemmod(e, pp) !== 'trunk');
     if (rossz.length) {
       const leiras = rossz.map(([e, pp]) => `${e.hostname} ${rovid(pp.nev)}: ${MOD_SZOVEG[pp.mod]}`).join(', ');
       return { ok: false, megjegyzes: `Nem lett trunk (${leiras}). Két „dynamic auto” port nem kezdeményez trunkot.` };
     }
+    // Natív VLAN és átengedett VLAN-ok (switchport trunk native / allowed vlan), ha a cél kéri.
+    const hibak = [];
+    const kell = c.engedett && c.engedett.map(Number).sort((a, b) => a - b).join(', ');
+    for (const [e, pp] of vegek) {
+      if (c.nativ !== undefined && pp.nativVlan !== Number(c.nativ)) hibak.push(`${e.hostname} ${rovid(pp.nev)}: a natív VLAN most ${pp.nativVlan} (${c.nativ} kellene)`);
+      if (kell !== undefined && (!pp.engedett || pp.engedett.join(', ') !== kell)) {
+        const most = !pp.engedett ? 'minden VLAN' : pp.engedett.join(', ') || 'egy sem';
+        hibak.push(`${e.hostname} ${rovid(pp.nev)}: az átengedett VLAN-ok most: ${most} (${kell} kellene)`);
+      }
+    }
+    if (hibak.length) return { ok: false, megjegyzes: hibak.join('; ') + '.' };
     const modok = vegek.map(([e, pp]) => `${e.hostname}: ${MOD_SZOVEG[pp.mod]}`).join(', ');
     return { ok: true, megjegyzes: `Mindkét vég trunkként működik (${modok}).` };
+  },
+
+  /**
+   * Router-on-a-stick: a router `port` fizikai portján a `vlan` VLAN al-interfésze (MikroTiken
+   * VLAN-interfésze) működik, és a megadott cím van rajta.
+   */
+  alinterfesz(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const szulo = r.portok.find((p) => p.nev === c.port);
+    const lista = alinterfeszek(r, szulo);
+    const p = lista.find((x) => x.vlan === Number(c.vlan));
+    if (!p) {
+      const most = lista.filter((x) => x.vlan !== null).map((x) => x.vlan).join(', ');
+      return { ok: false, megjegyzes: `${c.eszkoz} ${rovid(c.port)} portján nincs al-interfész ${aVlan(c.vlan)} VLAN-hoz (most: ${most || 'egy sincs'}).` };
+    }
+    const hibak = [];
+    if (szulo.leallitva) hibak.push(`a fizikai port (${rovid(szulo.nev)}) le van kapcsolva`);
+    else if (!szulo.fent) hibak.push(`a fizikai porton (${rovid(szulo.nev)}) nincs link`);
+    if (p.leallitva) hibak.push('az al-interfész le van kapcsolva');
+    if (p.ip !== c.ip || p.maszk !== c.maszk) hibak.push(`a címe most ${p.ip ? `${p.ip} / ${p.maszk}` : 'nincs'} (${c.ip} / ${c.maszk} kellene)`);
+    if (hibak.length) return { ok: false, megjegyzes: hibak.join('; ') + '.' };
+    return { ok: true, megjegyzes: `${p.nev}: VLAN ${p.vlan}, ${p.ip}` };
   },
 
   'vlan-nincs'(f, c) {

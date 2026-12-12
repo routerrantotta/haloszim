@@ -3,7 +3,7 @@
  * A forma leírása és forrásai: docs/forrasok.md.
  */
 
-import { uzemmod, vlanAktiv } from '../../../mag/kapcsolas.js';
+import { uzemmod, vlanAktiv, vlanEngedett } from '../../../mag/kapcsolas.js';
 import { stpAllapot } from '../../../mag/stp.js';
 
 /** VLAN-számok tömör listája: [1,2,3,10,20] → "1-3,10,20" */
@@ -38,13 +38,13 @@ export function showInterfacesTrunk(sw) {
   }
   const szakasz = (cim, ertek) => {
     s.push('', sor('Port', cim));
-    for (const p of portok) s.push(sor(p.rovid, p.fent ? ertek : 'none'));
+    for (const p of portok) s.push(sor(p.rovid, p.fent ? ertek(p) || 'none' : 'none'));
   };
-  szakasz('Vlans allowed on trunk', '1-4094');
-  szakasz('Vlans allowed and active in management domain', vlanListaTomor(aktivak));
+  szakasz('Vlans allowed on trunk', (p) => (p.engedett ? vlanListaTomor(p.engedett) : '1-4094'));
+  szakasz('Vlans allowed and active in management domain', (p) => vlanListaTomor(aktivak.filter((v) => vlanEngedett(p, v))));
   s.push('', sor('Port', 'Vlans in spanning tree forwarding state and not pruned'));
   for (const p of portok) {
-    const tovabbito = aktivak.filter((v) => stpAllapot(sw, p, v) === 'fwd');
+    const tovabbito = aktivak.filter((v) => vlanEngedett(p, v) && stpAllapot(sw, p, v) === 'fwd');
     s.push(sor(p.rovid, p.fent ? vlanListaTomor(tovabbito) || 'none' : 'none'));
   }
   return s;

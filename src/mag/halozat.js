@@ -24,6 +24,7 @@ import { ospfPortValtozott } from './ospf.js';
 import { eigrpPortValtozott } from './eigrp.js';
 import { bgpPortValtozott } from './bgp.js';
 import { routoltPortE } from './l3.js';
+import { alinterfeszek } from './alinterfesz.js';
 import { stpPortValtozott } from './stp.js';
 import { csatornaPortValtozott, logikaiPort, logikaiSzomszed, tagValaszt } from './etherchannel.js';
 
@@ -167,6 +168,16 @@ export class Halozat {
    */
   portValtozott(eszkoz, port) {
     const k = this.kabelVege(eszkoz, port);
+    // Al-interfész: nincs saját kábele; a saját shutdownja csak a routing protokollokat érinti.
+    if (port.al) {
+      szomszedTorol(eszkoz, port.nev);
+      ripPortValtozott(this, eszkoz, port);
+      ospfPortValtozott(this, eszkoz);
+      eigrpPortValtozott(this, eszkoz);
+      bgpPortValtozott(this, eszkoz);
+      this.esemeny({ tipus: 'allapot' });
+      return;
+    }
     if (!k) {
       if (eszkoz.tipus === 'router') {
         if (port.tipus === 'Loopback') {
@@ -203,6 +214,10 @@ export class Halozat {
             if (v.eszkoz.arpTabla) szomszedTorol(v.eszkoz, v.port.nev); // L3 switch: a routolt port szomszédai is elvesznek
           }
           if (v.eszkoz.tipus === 'router') {
+            for (const al of alinterfeszek(v.eszkoz, v.port)) {
+              szomszedTorol(v.eszkoz, al.nev);
+              ripPortValtozott(this, v.eszkoz, al);
+            }
             szomszedTorol(v.eszkoz, v.port.nev);
             ripPortValtozott(this, v.eszkoz, v.port);
             ospfPortValtozott(this, v.eszkoz);
@@ -239,6 +254,7 @@ export class Halozat {
         for (const v of vegek) {
           if (v.eszkoz.tipus !== 'router') continue;
           ripPortValtozott(this, v.eszkoz, v.port);
+          for (const al of alinterfeszek(v.eszkoz, v.port)) ripPortValtozott(this, v.eszkoz, al);
           ospfPortValtozott(this, v.eszkoz);
           eigrpPortValtozott(this, v.eszkoz);
           bgpPortValtozott(this, v.eszkoz);

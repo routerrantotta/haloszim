@@ -117,6 +117,15 @@ test('stp-gyak (MikroTik): a bemutató végigjátszható (alapadatok és véletl
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('stp-gyak', mag, 'mikrotik') >= 8);
 });
 
+for (const gyarto of ['cisco', 'mikrotik']) {
+  test(`vlan-gyak (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('vlan-gyak', mag, gyarto) >= 15);
+  });
+  test(`roas-1 (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('roas-1', mag, gyarto) >= 10);
+  });
+}
+
 test('vlan-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('vlan-1', mag, 'mikrotik') > 10);
 });

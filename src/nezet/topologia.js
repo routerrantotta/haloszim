@@ -497,7 +497,7 @@ export class Topologia {
   /** @private – ⇄ jel ott, ahol a router átírta a csomag címét (NAT); rámutatva látszik, mit mire */
   forditva(e) {
     const r = this.rajzok.get(e.eszkoz);
-    const p = r && r.portok.get(e.port.nev);
+    const p = r && r.portok.get(e.port.szulo || e.port.nev);
     if (!p) return;
     const g = svg('g', { class: 'hsz-nat', transform: `translate(${p.x} ${p.y - 10})` });
     g.append(svg('circle', { r: 10 }));
@@ -511,7 +511,7 @@ export class Topologia {
   /** @private – ✕ jel ott, ahol egy keret elakadt */
   eldobva(e) {
     const r = this.rajzok.get(e.eszkoz);
-    const p = r && r.portok.get(e.port.nev);
+    const p = r && r.portok.get(e.port.szulo || e.port.nev);
     if (!p) return;
     const g = svg('g', { class: 'hsz-eldobva', transform: `translate(${p.x} ${p.y + (r.tipus === 'switch' ? 0 : -10)})` });
     g.append(svg('circle', { r: 10 }));

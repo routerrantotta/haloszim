@@ -185,7 +185,7 @@ export function vlanIfKeres(sw, nev) {
  */
 export function interfeszek(sw) {
   return [
-    ...sw.portok.filter((p) => !p.logikai).map((p) => ({ nev: p.nev, fajta: 'ether', elem: p })),
+    ...sw.portok.filter((p) => !p.logikai && !p.al).map((p) => ({ nev: p.nev, fajta: 'ether', elem: p })),
     ...sw.portok.filter((p) => p.logikai).map((p) => ({ nev: p.nev, fajta: 'bond', elem: p })),
     ...sw.hidak.map((h) => ({ nev: h.nev, fajta: 'bridge', elem: h })),
     ...sw.vlanIfek.map((v) => ({ nev: v.nev, fajta: 'vlan', elem: v })),

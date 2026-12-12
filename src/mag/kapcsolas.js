@@ -36,8 +36,10 @@ export function uzemmod(sw, port) {
   if (port.mod === 'access') return 'access';
   if (!port.fent || !sw.halozat) return 'access';
   const tul = sw.halozat.szomszed(sw, port);
+  // „switchport nonegotiate”: a túloldal nem küld DTP-t, a dinamikus port ezért access marad.
   // DTP-t csak a Cisco-switch beszél (a MikroTik nem): más eszköz felé nincs egyeztetett trunk.
   if (!tul || tul.eszkoz.tipus !== 'switch' || tul.eszkoz.gyarto === 'mikrotik') return 'access';
+  if (tul.port.nonegotiate) return 'access';
   const m = tul.port.mod;
   // A DTP a VTP-tartománynevet is elküldi: eltérő nevek esetén nincs egyeztetett trunk.
   const t1 = sw.vtpTartomany;
@@ -54,10 +56,15 @@ export function vlanAktiv(sw, vlan) {
   return !!v && v.tamogatott !== false;
 }
 
+/** Átengedi-e a trunk a VLAN-t (switchport trunk allowed vlan; lista nélkül mindet). */
+export function vlanEngedett(port, vlan) {
+  return !port.engedett || port.engedett.includes(vlan);
+}
+
 /** Továbbíthat-e a port az adott VLAN-ban. */
 export function portTagja(sw, port, vlan) {
   if (port.routed) return false; // a routolt port nem kapcsolóport: nincs VLAN-ja
-  if (uzemmod(sw, port) === 'trunk') return vlanAktiv(sw, vlan);
+  if (uzemmod(sw, port) === 'trunk') return vlanAktiv(sw, vlan) && vlanEngedett(port, vlan);
   return port.accessVlan === vlan;
 }
 
@@ -95,6 +102,9 @@ export function kapcsoloFogad(h, sw, port, keret) {
   let vlan;
   if (uzemmod(sw, port) === 'trunk') {
     vlan = keret.vlan !== undefined ? keret.vlan : port.nativVlan;
+    if (!vlanEngedett(port, vlan)) {
+      return h.eldob(sw, port, keret, `${sw.hostname} ${port.rovid}: a trunkon a(z) ${vlan}-s VLAN nincs az átengedettek között (allowed vlan), ezért a keretet eldobta.`);
+    }
   } else {
     if (keret.vlan !== undefined) return h.eldob(sw, port, keret, 'Címkés (802.1Q) keret érkezett egy access portra.');
     vlan = port.accessVlan;

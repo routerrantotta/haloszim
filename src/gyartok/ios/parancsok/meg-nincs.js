@@ -24,9 +24,9 @@ const LISTA = {
     'spanning-tree loopguard', 'spanning-tree mst forward-time', 'spanning-tree mst hello-time', 'spanning-tree mst max-age',
     'spanning-tree mst max-hops', 'vtp pruning', 'vtp interface', 'vtp file'],
   'konfig-if': ['cdp', 'description', 'duplex', 'ip', 'spanning-tree etherchannel', 'speed',
-    'switchport trunk', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
+    'switchport port-security', 'switchport voice'],
   'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
-    'switchport trunk', 'switchport nonegotiate', 'switchport port-security', 'switchport voice'],
+    'switchport port-security', 'switchport voice'],
 };
 
 /** A „még nincs meg” parancsok egy listából (mód → nevek). */
@@ -44,7 +44,15 @@ export function megNincsBol(lista) {
   );
 }
 
-export const megNincsParancsok = megNincsBol(LISTA);
+export const megNincsParancsok = [...megNincsBol(LISTA), {
+  // Egy port teljes „show interfaces” kimenete a 2960-on még nincs meg (a „… switchport” alakja igen).
+  modok: ['felhasznalo', 'priv'],
+  szavak: [{ szo: 'show', sugo: MEG_NINCS }, { szo: 'interfaces', sugo: MEG_NINCS }, { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az interfész neve' }],
+  nincsMeg: true,
+  vegrehajt(ctx) {
+    ctx.kiir('[Szimulátor] A(z) „show interfaces <port>” parancs a valódi eszközön létezik, de a szimulátorban még nincs meg.', '');
+  },
+}];
 
 /** A router még hiányzó parancsai. */
 export const routerMegNincsParancsok = megNincsBol({
@@ -56,7 +64,7 @@ export const routerMegNincsParancsok = megNincsBol({
   konfig: ['aaa', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'enable', 'line', 'logging', 'ntp', 'service',
     'snmp-server', 'username', 'ip dhcp', 'ip domain-name', 'ip ssh', 'ip name-server',
     'ipv6 dhcp', 'ipv6 access-list', 'parameter-map'],
-  'konfig-if': ['cdp', 'duplex', 'speed', 'encapsulation', 'ip helper-address',
+  'konfig-if': ['cdp', 'duplex', 'speed', 'ip helper-address',
     'ipv6 traffic-filter', 'ip summary-address', 'ipv6 nd', 'ip ospf retransmit-interval', 'ip ospf transmit-delay',
     'ipv6 ospf retransmit-interval', 'ipv6 ospf transmit-delay'],
   'konfig-router': ['distance', 'distribute-list', 'maximum-paths', 'neighbor', 'offset-list', 'redistribute'],

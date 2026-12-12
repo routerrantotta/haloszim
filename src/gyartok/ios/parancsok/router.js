@@ -15,7 +15,8 @@
  */
 
 import { SZO } from './alap.js';
-import { routerPort, loopbackLetrehoz, ujRip } from '../../../modell/router.js';
+import { routerPort, loopbackLetrehoz, ujRip, portBeszur } from '../../../modell/router.js';
+import { ujAlinterfesz, alinterfeszek } from '../../../mag/alinterfesz.js';
 import { ripValtozott } from '../../../mag/rip.js';
 import { ospfValtozott } from '../../../mag/ospf.js';
 import { eigrpValtozott } from '../../../mag/eigrp.js';
@@ -51,6 +52,28 @@ function hexMaszk(m) {
   return '0x' + (ipSzam(m) >>> 0).toString(16).toUpperCase().padStart(8, '0');
 }
 
+/** encapsulation dot1Q <vlan> [native] – csak al-interfészen. */
+function becsomagolas(ctx, vlan, nativ) {
+  const p = portjai(ctx)[0];
+  if (!p.al) {
+    ctx.kiir('[Szimulátor] Az encapsulation dot1Q al-interfészen adható ki: előbb pl. interface g0/0/0.10.');
+    return;
+  }
+  const szulo = routerPort(ctx.eszkoz, p.szulo);
+  const testverek = alinterfeszek(ctx.eszkoz, szulo).filter((x) => x !== p);
+  if (testverek.some((x) => x.vlan === vlan)) {
+    ctx.kiir('%Configuration of multiple subinterfaces of the same main', `interface with the same VID (${vlan}) is not permitted.`,
+      'This VID is already configured on another subinterface.');
+    return;
+  }
+  // Fizikai portonként egy natív VLAN lehet.
+  if (nativ) for (const x of testverek) x.nativ = false;
+  p.vlan = vlan;
+  p.nativ = nativ;
+  for (const k of Object.keys(ctx.eszkoz.arpTabla)) if (ctx.eszkoz.arpTabla[k].port === p.nev) delete ctx.eszkoz.arpTabla[k];
+  valtozott(ctx, { keres: true, csalad: 4 });
+}
+
 // ---------------------------------------------------------------------------
 // Interfész-szintű parancsok
 // ---------------------------------------------------------------------------
@@ -66,7 +89,55 @@ const interfeszParancsokR = [
         ctx.naplo(`%LINEPROTO-5-UPDOWN: Line protocol on Interface ${interfesz}, changed state to up`);
         valtozott(ctx);
       }
+      // Al-interfész (router-on-a-stick): az első „interface g0/0/0.10” hozza létre.
+      if (interfesz.includes('.') && !routerPort(ctx.eszkoz, interfesz)) {
+        const szulo = routerPort(ctx.eszkoz, interfesz.split('.')[0]);
+        portBeszur(ctx.eszkoz, ujAlinterfesz(ctx.eszkoz, szulo, interfesz, `${szulo.rovid}.${interfesz.split('.')[1]}`));
+        valtozott(ctx);
+      }
       ctx.modValt('konfig-if', { portok: [interfesz] });
+    },
+  },
+  {
+    modok: ['konfig', 'konfig-if'],
+    szavak: [SZO.no, { szo: 'interface', sugo: 'Logikai interfész (al-interfész) törlése' },
+      { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az al-interfész neve' }],
+    vegrehajt(ctx, { interfesz }) {
+      const p = routerPort(ctx.eszkoz, interfesz);
+      if (!interfesz.includes('.')) {
+        ctx.kiir('[Szimulátor] Itt csak al-interfészt lehet törölni (pl. no interface g0/0/0.10).');
+        return;
+      }
+      if (!p) return;
+      ctx.eszkoz.portok = ctx.eszkoz.portok.filter((x) => x !== p);
+      for (const k of Object.keys(ctx.eszkoz.arpTabla)) if (ctx.eszkoz.arpTabla[k].port === p.nev) delete ctx.eszkoz.arpTabla[k];
+      ctx.modValt('konfig');
+      valtozott(ctx, { csalad: 4 });
+    },
+  },
+  {
+    // encapsulation dot1Q 10 [native]
+    modok: EGY_IF,
+    szavak: [{ szo: 'encapsulation', sugo: 'Az al-interfész VLAN-címkézése' }, { szo: 'dot1Q', sugo: 'IEEE 802.1Q címkézés' },
+      { param: 'szam', kulcs: 'vlan', min: 1, max: 4094, sugo: 'A VLAN azonosítója' }],
+    vegrehajt: (ctx, { vlan }) => becsomagolas(ctx, vlan, false),
+  },
+  {
+    modok: EGY_IF,
+    szavak: [{ szo: 'encapsulation', sugo: 'Az al-interfész VLAN-címkézése' }, { szo: 'dot1Q', sugo: 'IEEE 802.1Q címkézés' },
+      { param: 'szam', kulcs: 'vlan', min: 1, max: 4094, sugo: 'A VLAN azonosítója' },
+      { szo: 'native', sugo: 'Ez a natív VLAN: a keretei címke nélkül mennek' }],
+    vegrehajt: (ctx, { vlan }) => becsomagolas(ctx, vlan, true),
+  },
+  {
+    modok: EGY_IF,
+    szavak: [SZO.no, { szo: 'encapsulation', sugo: 'A VLAN-címkézés törlése' }, { szo: 'dot1Q', sugo: 'IEEE 802.1Q címkézés' }],
+    vegrehajt(ctx) {
+      const p = portjai(ctx)[0];
+      if (!p.al) return;
+      p.vlan = null;
+      p.nativ = false;
+      valtozott(ctx, { csalad: 4 });
     },
   },
   {
@@ -74,6 +145,11 @@ const interfeszParancsokR = [
     szavak: [IP, ADDRESS, { param: 'ipv4', kulcs: 'cim', sugo: 'IP-cím' }, { param: 'ipv4', kulcs: 'maszk', sugo: 'Alhálózati maszk' }],
     vegrehajt(ctx, { cim, maszk }) {
       const p = portjai(ctx)[0];
+      if (p.al && p.vlan === null) {
+        ctx.kiir('', '% Configuring IP routing on a LAN subinterface is only allowed if that',
+          'subinterface is already configured as part of an IEEE 802.10, IEEE 802.1Q,', 'or ISL vLAN.', '');
+        return;
+      }
       if (!ervenyesMaszk(maszk)) {
         ctx.kiir(`Bad mask ${hexMaszk(maszk)} for address ${cim}`);
         return;

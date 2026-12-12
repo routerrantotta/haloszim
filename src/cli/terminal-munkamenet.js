@@ -51,7 +51,7 @@ export class Munkamenet {
   /** Az aktuális prompt, pl. „Switch(config)#”. */
   prompt() {
     if (this.varakozas) return this.varakozas.prompt;
-    return this.szemelyiseg.modok[this.mod].prompt(this.eszkoz.hostname);
+    return this.szemelyiseg.modok[this.mod].prompt(this.eszkoz.hostname, this.kontextus);
   }
 
   /** Az eszköz adatai, amelyekre az értelmezőnek szüksége van (pl. milyen portok vannak). */

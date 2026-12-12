@@ -57,7 +57,7 @@ export function showIpIntBrief(r) {
     const mod = p.ip ? 'manual' : 'unset ';
     const allapot = allapotSzoveg(p);
     const proto = portFent(p) ? 'up' : 'down';
-    s.push(`${p.nev.padEnd(23)}${ip.padEnd(16)}YES ${mod.padEnd(7)}${allapot.padEnd(22)}${proto}`.trimEnd());
+    s.push(`${p.nev.padEnd(22)} ${ip.padEnd(16)}YES ${mod.padEnd(7)}${allapot.padEnd(22)}${proto}`.trimEnd());
   }
   return s;
 }
@@ -387,6 +387,8 @@ export function showInterfaces(r, nev = null) {
       if (p.orajel) s.push(`  Clock rate is ${p.orajel} bps (DCE)`);
     } else if (p.tipus === 'Loopback') {
       s.push('  Encapsulation LOOPBACK, loopback not set', '  Keepalive not supported');
+    } else if (p.al) {
+      s.push(p.vlan === null ? '  Encapsulation ARPA, loopback not set' : `  Encapsulation 802.1Q Virtual LAN, Vlan ID  ${p.vlan}.`);
     } else {
       s.push('  Encapsulation ARPA, loopback not set', '  Keepalive not supported',
         '  Full Duplex, 1000Mbps, link type is auto, media type is RJ45');
@@ -417,6 +419,7 @@ export function routerKonfiguracio(r) {
   for (const p of r.portok) {
     s.push(`interface ${p.nev}`);
     if (p.leiras) s.push(` description ${p.leiras}`);
+    if (p.al && p.vlan !== null) s.push(` encapsulation dot1Q ${p.vlan}${p.nativ ? ' native' : ''}`);
     if (p.savszel) s.push(` bandwidth ${p.savszel}`);
     if (p.keses) s.push(` delay ${Math.round(p.keses / 10)}`);
     s.push(p.ip ? ` ip address ${p.ip} ${p.maszk}` : ' no ip address');
@@ -427,7 +430,7 @@ export function routerKonfiguracio(r) {
     if (p.zona) s.push(` zone-member security ${p.zona}`);
     s.push(...ospfInterfeszSorok(p.ospf, 'ip'));
     if (p.leallitva) s.push(' shutdown');
-    if (p.tipus === 'GigabitEthernet') s.push(' negotiation auto');
+    if (p.tipus === 'GigabitEthernet' && !p.al) s.push(' negotiation auto');
     if (p.tipus === 'Serial' && p.orajel) s.push(` clock rate ${p.orajel}`);
     if (p.linkLocal) s.push(` ipv6 address ${p.linkLocal} link-local`);
     for (const c of p.ipv6) s.push(` ipv6 address ${c.cim}/${c.hossz}`);

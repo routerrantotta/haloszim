@@ -42,6 +42,8 @@ export function konfigbol(...sorok) {
 // ---------------------------------------------------------------------------
 import '../feladatok/vlan-1.js';
 import '../feladatok/vtp-1.js';
+import '../feladatok/roas-1.js';
+import '../feladatok/vlan-gyak.js';
 import '../feladatok/rip-1.js';
 import '../feladatok/ospf-1.js';
 import '../feladatok/ospf-2.js';

@@ -264,16 +264,29 @@ export function loopbackLetrehoz(r, szam) {
 const TIPUS_SORREND = { GigabitEthernet: 0, Serial: 1, Loopback: 2 };
 function portSorrend(a, b) {
   if (a.tipus !== b.tipus) return TIPUS_SORREND[a.tipus] - TIPUS_SORREND[b.tipus];
-  const x = a.szam.split('/').map(Number);
-  const y = b.szam.split('/').map(Number);
+  // A „0/0/0.10” al-interfész a „0/0/0” port után, a számai sorrendjében.
+  const x = a.szam.split(/[/.]/).map(Number);
+  const y = b.szam.split(/[/.]/).map(Number);
   for (let i = 0; i < Math.max(x.length, y.length); i++) if ((x[i] || 0) !== (y[i] || 0)) return (x[i] || 0) - (y[i] || 0);
   return 0;
 }
 
+/** Al-interfész beillesztése a portok közé (rendezve). */
+export function portBeszur(r, p) {
+  r.portok.push(p);
+  r.portok.sort(portSorrend);
+  return p;
+}
+
+/** Az al-interfészek legnagyobb száma. */
+export const ALINTERFESZ_MAX = 4294967295;
+
 /** A router porttípusai és számai a parancssornak (a Loopback-ből 0–99 írható be). */
 export function routerPortTipusok(r) {
   const e = {};
-  for (const p of r.portok) if (p.tipus !== 'Loopback') (e[p.tipus] = e[p.tipus] || []).push(p.szam);
+  for (const p of r.portok) if (p.tipus !== 'Loopback' && !p.al) (e[p.tipus] = e[p.tipus] || []).push(p.szam);
+  // Jelzés az értelmezőnek: az Ethernet-portoknak lehet al-interfésze („g0/0/0.10”).
+  Object.defineProperty(e, 'alinterfeszes', { value: ['GigabitEthernet'], enumerable: false });
   e.Loopback = [];
   for (let i = 0; i <= LOOPBACK_MAX; i++) e.Loopback.push(String(i));
   return e;

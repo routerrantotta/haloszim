@@ -14,6 +14,7 @@
  */
 
 import { ujRouter4331, ujRouterPort } from './router.js';
+import { ujAlinterfesz } from '../mag/alinterfesz.js';
 import { maszkSzoveg } from '../mag/ip.js';
 import { mtUtSzinkron } from './mikrotik.js';
 import { MT_SZOLGALTATASOK } from '../mag/router.js';
@@ -90,11 +91,36 @@ export function ujMtRouter(b = {}) {
 }
 
 /**
+ * A /interface vlan lista → virtuális portok (al-interfészek) a fizikai portokon. A meglévő port
+ * objektum megmarad (a szomszédtábla és a routing protokollok névre hivatkoznak).
+ */
+export function mtVlanSzinkron(r) {
+  const regiek = r.portok.filter((p) => p.al);
+  const ujak = [];
+  for (const v of r.vlanIfek) {
+    const szulo = r.portok.find((p) => p.nev === v.interfesz && !p.al);
+    if (!szulo) continue;
+    let p = regiek.find((x) => x.nev === v.nev && x.szulo === szulo.nev);
+    if (!p) p = ujAlinterfesz(r, szulo, v.nev, v.nev);
+    p.vlan = v.vlanId;
+    p.leallitva = !!v.letiltva;
+    p.komment = v.komment;
+    ujak.push(p);
+  }
+  for (const p of regiek) {
+    if (ujak.includes(p)) continue;
+    for (const k of Object.keys(r.arpTabla)) if (r.arpTabla[k].port === p.nev) delete r.arpTabla[k];
+  }
+  r.portok = [...r.portok.filter((p) => !p.al), ...ujak];
+}
+
+/**
  * A /ip address listából a portok ip/maszk mezői (a mag ezeket használja). Egy porton az első
  * engedélyezett cím számít (a szimulátor egyszerűsítése: egy interfészen egy IPv4-cím).
  * @returns {Object[]} – azok a portok, amelyeknek a címe megváltozott
  */
 export function mtCimSzinkron(r) {
+  mtVlanSzinkron(r);
   const valtozott = [];
   for (const p of r.portok) {
     const c = r.ipCimek.find((x) => x.interfesz === p.nev && !x.letiltva);
@@ -113,9 +139,9 @@ export function mtCimSzinkron(r) {
 /** A router konfigurációjának mély másolata (Safe Mode). */
 export function mtRouterMentes(r) {
   const m = JSON.parse(JSON.stringify({
-    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok, mtNat: r.mtNat,
+    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok, mtNat: r.mtNat, vlanIfek: r.vlanIfek,
   }));
-  m.portok = r.portok.map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
+  m.portok = r.portok.filter((p) => !p.al).map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
   return m;
 }
 
@@ -130,6 +156,8 @@ export function mtRouterVisszaallit(r, m) {
   r.bgpKapcsolatok = m.bgpKapcsolatok;
   r.mtRoutingSzurok = m.mtRoutingSzurok || [];
   r.mtNat = m.mtNat || [];
+  r.vlanIfek = m.vlanIfek || [];
+  mtVlanSzinkron(r);
   const valtozott = [];
   for (const mp of m.portok) {
     const p = r.portok.find((x) => x.nev === mp.nev);

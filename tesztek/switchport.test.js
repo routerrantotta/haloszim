@@ -39,8 +39,8 @@ test('hiányos és hibás switchport-parancsok', () => {
   assert.deepEqual(konfigbol('int fa0/1', 'switchport mode').kimenet, ['% Incomplete command.', '']);
   assert.deepEqual(konfigbol('int fa0/1', 'switchport access vlan 5000').kimenet.slice(1),
     ["% Invalid input detected at '^' marker.", '']);
-  const k = konfigbol('int fa0/1', 'switchport trunk native vlan 99').kimenet;
-  assert.match(k[0], /^\[Szimulátor\] A\(z\) „switchport trunk” parancs/);
+  const k = konfigbol('int fa0/1', 'switchport voice vlan 99').kimenet;
+  assert.match(k[0], /^\[Szimulátor\] A\(z\) „switchport voice” parancs/);
 });
 
 test('running-config: switchport-sorok a valódi sorrendben', () => {
