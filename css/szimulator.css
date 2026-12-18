@@ -98,6 +98,7 @@
 .hsz-csomag--icmp circle { fill: var(--hsz-fekete); stroke: var(--hsz-sarga); stroke-width: 2.5; }
 .hsz-csomag--rip circle { fill: #2f9e44; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--ospf circle { fill: #1c7ed6; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--fhrp circle { fill: #d6336c; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--eigrp circle { fill: #9c36b5; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--bgp circle { fill: #e8590c; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--tcp circle { fill: #15aabf; stroke: var(--hsz-fekete); stroke-width: 2; }
@@ -126,6 +127,7 @@
 .hsz-potty--vtp { background: var(--hsz-feher); border: 2px dashed var(--hsz-fekete); }
 .hsz-potty--rip { background: #2f9e44; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--ospf { background: #1c7ed6; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--fhrp { background: #d6336c; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--eigrp { background: #9c36b5; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--bgp { background: #e8590c; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--tcp { background: #15aabf; border: 2px solid var(--hsz-fekete); }

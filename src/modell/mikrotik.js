@@ -189,6 +189,7 @@ export function interfeszek(sw) {
     ...sw.portok.filter((p) => p.logikai).map((p) => ({ nev: p.nev, fajta: 'bond', elem: p })),
     ...sw.hidak.map((h) => ({ nev: h.nev, fajta: 'bridge', elem: h })),
     ...sw.vlanIfek.map((v) => ({ nev: v.nev, fajta: 'vlan', elem: v })),
+    ...(sw.vrrpIfek || []).map((v) => ({ nev: v.nev, fajta: 'vrrp', elem: v })),
   ];
 }
 

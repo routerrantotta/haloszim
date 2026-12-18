@@ -12,6 +12,8 @@ import { RouterOsMunkamenet } from './routeros/munkamenet.js';
 export const GYARTOK = {
   cisco: { nev: 'Cisco', felirat: 'IOS-szerű parancssor' },
   mikrotik: { nev: 'MikroTik', felirat: 'RouterOS-szerű parancssor' },
+  /** Egy feladat, amelyben Cisco és MikroTik eszköz is van (a felirat az eszközök gyártóiból áll össze). */
+  vegyes: { nev: 'Cisco + MikroTik', felirat: 'IOS- és RouterOS-szerű parancssor' },
 };
 
 /** Az eszköz gyártója ('cisco' vagy 'mikrotik'). */

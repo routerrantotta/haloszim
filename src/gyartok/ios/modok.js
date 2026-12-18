@@ -25,6 +25,8 @@
  *   konfig-cmap        Router(config-cmap)#     (class-map type inspect … – mit válogat ki)
  *   konfig-pmap        Router(config-pmap)#     (policy-map type inspect NÉV – a szabályzat)
  *   konfig-pmap-c      Router(config-pmap-c)#   (a szabályzaton belül egy osztály: inspect / pass / drop)
+ *   konfig-if-vrrp     Router(config-if-vrrp)#  (VRRPv3 csoport: vrrp N address-family ipv4|ipv6)
+ *   konfig-track       Router(config-track)#    (track N … után)
  *
  * Mezők:
  *   prompt(hostname)  – a prompt szövege
@@ -202,6 +204,21 @@ export const MODOK = {
     sajatExit: true,
     tortenet: 'konfig',
     sugoFejlec: 'Policy-map class configuration commands:',
+  },
+  'konfig-if-vrrp': {
+    prompt: (h) => `${h}(config-if-vrrp)#`,
+    konfig: true,
+    visszaesik: 'konfig-if',
+    sajatExit: true,
+    tortenet: 'konfig',
+    sugoFejlec: 'VRRP group configuration commands:',
+  },
+  'konfig-track': {
+    prompt: (h) => `${h}(config-track)#`,
+    konfig: true,
+    visszaesik: 'konfig',
+    tortenet: 'konfig',
+    sugoFejlec: 'Tracking configuration commands:',
   },
   'konfig-vlan': {
     prompt: (h) => `${h}(config-vlan)#`,

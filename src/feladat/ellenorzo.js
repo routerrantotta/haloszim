@@ -35,6 +35,7 @@ import { CSATORNA_CELOK } from './ellenorzo-csatorna.js';
 import { NAT_CELOK } from './ellenorzo-nat.js';
 import { alinterfeszek } from '../mag/alinterfesz.js';
 import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
+import { FHRP_CELOK, FHRP_PROBA_CELOK } from './ellenorzo-fhrp.js';
 import { esRag, nevelo } from '../magyar.js';
 
 /** „a 10-es” / „az 5-ös” */
@@ -67,6 +68,8 @@ const ALLAPOT_CELOK = {
   ...NAT_CELOK,
   /** Csomagszűrés (ACL, ZBF, MikroTik tűzfal) – lásd ellenorzo-tuzfal.js. */
   ...TUZFAL_ALLAPOT_CELOK,
+  /** Első ugrás redundancia (HSRP, VRRP, GLBP) – lásd ellenorzo-fhrp.js. */
+  ...FHRP_CELOK,
   /** A MikroTik-switch kezelő IP-címe egy VLAN-interfészen (lásd ellenorzo-mikrotik.js). */
   'kezelo-ip': (f, c) => MT_CELOK['kezelo-ip'](f, c),
   'hid-port': (f, c) => MT_CELOK['hid-port'](f, c),
@@ -587,6 +590,7 @@ function egyProbaPing(f, honnan, ip, cb) {
 const PROBA_CELOK = {
   /** TCP-kapcsolódás és névfeloldás (ellenorzo-tuzfal.js). */
   ...TUZFAL_PROBA_CELOK,
+  ...FHRP_PROBA_CELOK,
   /**
    * ping { honnan, cel (a címterv szerinti gép) vagy ip, vart: true|false, db: hány pingnek kell sikerülnie }
    * Ha routerek is vannak, előtte „bemelegítő” pingek mennek (nem számítanak): az első csomagok
@@ -601,10 +605,18 @@ const PROBA_CELOK = {
     // Csak az időtúllépés lehet ARP miatti; más hibánál (pl. nincs útvonal) nincs értelme tovább próbálni.
     let bemelegites = f.halozat.eszkozok.some((x) => x.tipus === 'router' || x.l3 || (x.tipus === 'switch' && x.mtUtak)) ? 3 : 0;
     let elment = bemelegites === 0;
+    // meleg: ennyi további sikeres próbaping a bemelegítésben (két egyenlő költségű útnál mindkét útvonal ARP-ját fel kell tölteni).
+    let extra = c.meleg || 0;
     const kovetkezo = () => {
       egyProbaPing(f, c.honnan, ip, (e) => {
         if (bemelegites > 0) {
-          if (e.fajta === 'valasz') elment = true;
+          if (e.fajta === 'valasz') {
+            elment = true;
+            if (extra > 0) {
+              extra--;
+              return f.halozat.ora.utemez(1, kovetkezo);
+            }
+          }
           bemelegites = e.fajta === 'idotullepes' ? bemelegites - 1 : 0;
           return f.halozat.ora.utemez(1, kovetkezo);
         }

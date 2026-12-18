@@ -20,6 +20,7 @@ import { ripIndit, ripValtozott } from '../mag/rip.js';
 import { ospfIndit, ospfValtozott } from '../mag/ospf.js';
 import { eigrpIndit, eigrpValtozott } from '../mag/eigrp.js';
 import { bgpIndit, bgpValtozott } from '../mag/bgp.js';
+import { fhrpIndit, fhrpMindIndit } from '../mag/fhrp.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6PrefixElemez, ipv6Normal } from '../mag/ipv6.js';
 import { munkamenetKeszit } from '../gyartok/index.js';
@@ -146,6 +147,12 @@ export function feladatBetolt(feladat, beallitasok = {}) {
   ospfIndit(halozat);
   eigrpIndit(halozat);
   bgpIndit(halozat);
+  // FHRP (HSRP, VRRP, GLBP): csak a feladat kéri (fhrp: true). Az óra előre fut (fhrpElore ms), hogy a kiinduló csoportok már összeálljanak.
+  if (feladat.fhrp) {
+    fhrpIndit(halozat);
+    fhrpMindIndit(halozat);
+    if (feladat.fhrpElore) halozat.ora.lep(feladat.fhrpElore);
+  }
   for (const e of halozat.eszkozok) {
     if (e.tipus !== 'router') continue;
     ripValtozott(e, { keres: true });

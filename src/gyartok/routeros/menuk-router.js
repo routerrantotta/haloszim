@@ -26,6 +26,7 @@ import { mtCimSzinkron } from '../../modell/mikrotik-router.js';
 import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKonfig, mtSzabalyElemez } from '../../mag/bgp.js';
 import { tabla4 } from '../../mag/utvonal.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
+import { vrrpLista, ipv6AddressLista, ipv6RouteLista } from './menuk-fhrp.js';
 import { filterLista, natLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
 
 /** A konfiguráció változott: a portok címe, a BGP igazodik, a rajz frissül. */
@@ -70,7 +71,7 @@ function cimIr(c, hossz) {
 
 const routerIpAddress = {
   ...ipAddressLista,
-  tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether', 'bond', 'vlan'] } : t)),
+  tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether', 'bond', 'vlan', 'vrrp'] } : t)),
   zaszlok: [
     { betu: 'X', nev: 'DISABLED', fn: (e) => e.letiltva, csakHaVan: true },
     { betu: 'D', nev: 'DYNAMIC', fn: () => false },
@@ -566,6 +567,15 @@ export const ROUTER_MENUFA = {
           almenuk: [{ nev: 'member', sugo: 'A listák tagjai: melyik interfész melyik listában', adat: ifListaTagMenu, almenuk: [] }],
         },
         { nev: 'vlan', sugo: 'VLAN-interfészek: egy porton VLAN-onként egy (router-on-a-stick)', adat: routerVlan, almenuk: [] },
+        { nev: 'vrrp', sugo: 'VRRP-interfészek: a közös virtuális router (átjáró) egy tagja', adat: vrrpLista, almenuk: [] },
+      ],
+    },
+    {
+      nev: 'ipv6',
+      sugo: 'IPv6-beállítások',
+      almenuk: [
+        { nev: 'address', sugo: 'A router IPv6-címei (interfészenként)', adat: ipv6AddressLista, almenuk: [] },
+        { nev: 'route', sugo: 'Statikus IPv6-útvonalak', adat: ipv6RouteLista, almenuk: [] },
       ],
     },
     {
@@ -624,14 +634,17 @@ szulokBeallit(ROUTER_MENUFA);
 export const ROUTER_EXPORT_SORREND = [
   ['interface', 'ethernet'],
   ['interface', 'vlan'],
+  ['interface', 'vrrp'],
   ['interface', 'list'],
   ['routing', 'bgp', 'instance'],
   ['interface', 'list', 'member'],
   ['ip', 'address'],
+  ['ipv6', 'address'],
   ['ip', 'firewall', 'address-list'],
   ['ip', 'firewall', 'filter'],
   ['ip', 'firewall', 'nat'],
   ['ip', 'route'],
+  ['ipv6', 'route'],
   ['ip', 'service'],
   ['routing', 'bgp', 'connection'],
   ['routing', 'filter', 'rule'],

@@ -24,6 +24,7 @@ import { aclParancsok } from './parancsok/acl.js';
 import { zbfParancsok } from './parancsok/zbf.js';
 import { natParancsok } from './parancsok/nat.js';
 import { etherchannelParancsok } from './parancsok/etherchannel.js';
+import { fhrpParancsok } from './parancsok/fhrp.js';
 import { portTipusok } from '../../modell/switch.js';
 import { routerPortTipusok } from '../../modell/router.js';
 
@@ -75,7 +76,7 @@ export const ios = {
 export const iosRouter = {
   ...ios,
   parancsok: [...alapParancsok, ...interfeszKozos, ...routerKonfigParancsok, ...routerExecParancsok, ...ospfParancsok, ...eigrpParancsok, ...bgpParancsok,
-    ...aclParancsok, ...zbfParancsok, ...natParancsok, ...routerMegNincsParancsok],
+    ...aclParancsok, ...zbfParancsok, ...natParancsok, ...fhrpParancsok, ...routerMegNincsParancsok],
   kornyezet(eszkoz) {
     return { portTipusok: routerPortTipusok(eszkoz), tipusLeirasok: TIPUS_LEIRASOK };
   },

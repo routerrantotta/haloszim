@@ -2,6 +2,22 @@
 
 A legújabb van felül.
 
+## v0.22 – 2026-12-18 – FHRP: HSRP, VRRP, GLBP
+
+- **Új feladatok („FHRP”, bemutatóval):** `hsrp-1` (HSRP IPv4), `hsrp-2` (HSRPv2 IPv6, követés, preempt), `vrrp-1` (VRRP IPv4, hitelesítés), `vrrp-2` (VRRPv3 IPv6),
+  `glbp-1` (GLBP IPv4 + IPv6, terheléselosztás), `fhrp-gyak` (két HSRP-csoport egy LAN-on, kézi terheléselosztás).
+  A két VRRP-feladat három változatban: **Cisco**, **MikroTik** és az új **Cisco + MikroTik** fül (R1 MikroTik, R2 Cisco). A HSRP és a GLBP csak Cisco.
+- **Új motor (src/mag/fhrp.js):** a virtuális IP- és MAC-cím, a prioritás, a preempt, a hello/advertisement valódi keretekkel, a követés (track), a hitelesítés,
+  több csoport egy interfészen, HSRP 1-es és 2-es verzió, VRRPv2/v3, GLBP (AVG, AVF, round-robin, weighted, host-dependent, a kiesett forwarder MAC-jának átvétele).
+- **IOS:** `standby`, `vrrp` (régi és VRRPv3 almód), `glbp`, `track` (vonal, ip routing, útvonal), `fhrp version vrrp v3`, `show standby|vrrp|glbp [brief]`, `show track`;
+  a running-config kiírja a beállításokat.
+- **RouterOS:** `/interface vrrp` (verzió, vrid, prioritás, hitelesítés, v3-protocol, `monitor`), új `/ipv6 address` és `/ipv6 route`; a `/ping` IPv6 célra is megy.
+- **Céltípusok:** `fhrp`, `fhrp-szerep`, `glbp-fwd`, `track-obj`, `glbp-terheles`; a `ping` cél új `meleg` mezője (két egyenlő költségű útnál tölti fel az ARP-t).
+- **Rajz:** az FHRP-hello rózsaszín pötty, saját jelmagyarázattal.
+- A HSRP, VRRP és GLBP leckéihez a weboldalon még nincs link (a feladatok címei: ?feladat=hsrp-1, hsrp-2, vrrp-1, vrrp-2, glbp-1, fhrp-gyak).
+- Egyszerűsítések: nincs HSRP `standby … follow`, BFD, VRRP `accept-mode`/`no-accept`, GLBP `redirect` állítható időzítés a kimenetben; a MikroTikről csak a VRRP van, a track nincs.
+- Tesztek: új tesztek/fhrp.test.js, a bemutatók új esetekkel.
+
 ## v0.21 – 2026-12-12 – VLAN: trunk-beállítások és router-on-a-stick
 
 - **Új feladatok („VLAN”, Cisco és MikroTik, bemutatóval):** `roas-1` (router-on-a-stick), `vlan-gyak` (VLAN, trunk, VTP és routing együtt).

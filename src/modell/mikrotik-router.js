@@ -18,6 +18,8 @@ import { ujAlinterfesz } from '../mag/alinterfesz.js';
 import { maszkSzoveg } from '../mag/ip.js';
 import { mtUtSzinkron } from './mikrotik.js';
 import { MT_SZOLGALTATASOK } from '../mag/router.js';
+import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, eui64LinkLocal } from '../mag/ipv6.js';
+import { csoportKeres, csoportLetrehoz, csoportTorol, vmac, fhrpValtozott } from '../mag/fhrp.js';
 
 /** A modell neve (a rajzon és az export fejlécében). */
 export const MT_ROUTER_MODELL = 'RB5009UG+S+';
@@ -78,6 +80,12 @@ export function ujMtRouter(b = {}) {
     mtSzurok: [],
     /** /ip firewall nat: a címfordító szabályok sorrendben (mag/nat.js) */
     mtNat: [],
+    /** /interface vrrp: { nev, interfesz, vrid, prio, interval (ms), preempt, auth, jelszo, verzio, v3proto, komment, letiltva } */
+    vrrpIfek: [],
+    /** /ipv6 address: { cim, hossz, interfesz, komment, letiltva } */
+    ipv6Cimek: [],
+    /** /ipv6 route (statikus): { dst: '2001:db8:20::/64', gateway, komment, letiltva } */
+    mtUtak6: [],
     /** /interface list: { nev, komment, letiltva } (a beépített all, none … nincs benne) */
     ifListak: [],
     /** /interface list member: { lista, interfesz, komment, letiltva } */
@@ -121,6 +129,7 @@ export function mtVlanSzinkron(r) {
  */
 export function mtCimSzinkron(r) {
   mtVlanSzinkron(r);
+  mtIpv6Szinkron(r);
   const valtozott = [];
   for (const p of r.portok) {
     const c = r.ipCimek.find((x) => x.interfesz === p.nev && !x.letiltva);
@@ -133,13 +142,89 @@ export function mtCimSzinkron(r) {
       valtozott.push(p);
     }
   }
+  mtVrrpSzinkron(r);
   return valtozott;
+}
+
+/**
+ * A /ipv6 address és /ipv6 route listából a portok IPv6-címei és a statikus IPv6-útvonalak.
+ * A RouterOS IPv6-forgalomirányítása akkor él, ha van IPv6-cím (a link-local cím ilyenkor magától megvan).
+ */
+export function mtIpv6Szinkron(r) {
+  const vrrpNevek = new Set((r.vrrpIfek || []).map((v) => v.nev));
+  for (const p of r.portok) {
+    const sajat = (r.ipv6Cimek || []).filter((x) => x.interfesz === p.nev && !x.letiltva);
+    p.ipv6 = sajat.map((x) => ({ cim: ipv6Szoveg(ipv6Elemez(x.cim)), hossz: x.hossz }));
+    const vrrpn = (r.vrrpIfek || []).some((v) => v.interfesz === p.nev && v.verzio === 3 && v.v3proto === 'ipv6');
+    p.ipv6Be = sajat.length > 0 || vrrpn;
+  }
+  void vrrpNevek;
+  r.ipv6Routing = (r.ipv6Cimek || []).length > 0 || (r.vrrpIfek || []).some((v) => v.v3proto === 'ipv6');
+  r.statikus6 = [];
+  for (const u of r.mtUtak6 || []) {
+    if (u.letiltva) continue;
+    const m = /^(.+)\/(\d+)$/.exec(u.dst);
+    const c = m && ipv6Elemez(m[1]);
+    if (!c) continue;
+    const prefix = `${ipv6Szoveg(ipv6Halozat(c, Number(m[2])))}/${m[2]}`;
+    const e = { prefix };
+    const gw = u.gateway.split('%');
+    if (ipv6Elemez(gw[0])) {
+      e.kovetkezo = ipv6Szoveg(ipv6Elemez(gw[0]));
+      if (gw[1]) e.interfesz = gw[1];
+    } else e.interfesz = u.gateway;
+    r.statikus6.push(e);
+  }
+}
+
+/**
+ * A /interface vrrp lista → az FHRP-mag VRRP-csoportjai a szülő porton. A virtuális címek a vrrp-interfészre
+ * tett /ip address és /ipv6 address bejegyzések. A MikroTik saját csoportjait a `mtVrrp` mező jelzi.
+ */
+export function mtVrrpSzinkron(r) {
+  const kell = new Set();
+  for (const e of r.vrrpIfek || []) {
+    const p = r.portok.find((x) => x.nev === e.interfesz && !x.al) || r.portok.find((x) => x.nev === e.interfesz);
+    if (!p) continue;
+    const csalad = e.verzio === 3 && e.v3proto === 'ipv6' ? 6 : 4;
+    let g = p.fhrp && p.fhrp.csoportok.find((x) => x.mtVrrp === e.nev);
+    if (g && (g.szam !== e.vrid || g.csalad !== csalad)) {
+      csoportTorol(p, g);
+      g = null;
+    }
+    if (!g) {
+      g = csoportKeres(p, 'vrrp', e.vrid, csalad) || csoportLetrehoz(p, 'vrrp', e.vrid, csalad);
+      g.mtVrrp = e.nev;
+    }
+    kell.add(g);
+    g.prio = e.prio;
+    g.hello = e.interval;
+    g.preempt = e.preempt;
+    g.leallitva = !!e.letiltva;
+    g.v3 = e.verzio === 3;
+    g.hitelesites = e.auth === 'none' ? null : { mod: e.auth === 'ah' ? 'md5' : 'text', kulcs: e.jelszo };
+    const c4 = (r.ipCimek || []).find((x) => x.interfesz === e.nev && !x.letiltva);
+    g.vip4 = csalad === 4 && c4 ? c4.cim : '';
+    if (csalad === 6) {
+      const lista = (r.ipv6Cimek || []).filter((x) => x.interfesz === e.nev && !x.letiltva).map((x) => ({ cim: ipv6Szoveg(ipv6Elemez(x.cim)), hossz: x.hossz }));
+      if (!lista.some((x) => x.cim.toUpperCase().startsWith('FE80'))) {
+        // A RouterOS a virtuális link-local címet a virtuális MAC-ból képzi (EUI-64).
+        lista.unshift({ cim: ipv6Szoveg(eui64LinkLocal(vmac(p, g, 6))), hossz: 64 });
+      }
+      g.vip6 = lista;
+    } else g.vip6 = [];
+  }
+  for (const p of r.portok) {
+    if (!p.fhrp) continue;
+    for (const g of [...p.fhrp.csoportok]) if (g.mtVrrp && !kell.has(g)) csoportTorol(p, g);
+  }
+  if (r.halozat) fhrpValtozott(r.halozat, r);
 }
 
 /** A router konfigurációjának mély másolata (Safe Mode). */
 export function mtRouterMentes(r) {
   const m = JSON.parse(JSON.stringify({
-    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok, mtNat: r.mtNat, vlanIfek: r.vlanIfek,
+    hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok, mtNat: r.mtNat, vlanIfek: r.vlanIfek, vrrpIfek: r.vrrpIfek, ipv6Cimek: r.ipv6Cimek, mtUtak6: r.mtUtak6,
   }));
   m.portok = r.portok.filter((p) => !p.al).map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
   return m;
@@ -157,6 +242,9 @@ export function mtRouterVisszaallit(r, m) {
   r.mtRoutingSzurok = m.mtRoutingSzurok || [];
   r.mtNat = m.mtNat || [];
   r.vlanIfek = m.vlanIfek || [];
+  r.vrrpIfek = m.vrrpIfek || [];
+  r.ipv6Cimek = m.ipv6Cimek || [];
+  r.mtUtak6 = m.mtUtak6 || [];
   mtVlanSzinkron(r);
   const valtozott = [];
   for (const mp of m.portok) {

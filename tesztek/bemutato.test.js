@@ -69,7 +69,7 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
       // Routereknél a RIP 30 másodperces frissítését, OSPF-nél a 40 másodperces Wait- és Dead-időt is ki kell várni.
       f.lep(f.feladat.stp ? 60000 // a feszítőfa összeállása (PVST+: ~30–50 s)
         : !vanRouter ? (gyarto === 'mikrotik' || f.feladat.gyarto === 'mikrotik' ? 20000 : 10000)
-        : azon.startsWith('ospf') ? 60000 : azon.startsWith('eigrp') ? 30000 : 40000);
+        : azon.startsWith('ospf') || /^(hsrp|vrrp|glbp|fhrp)/.test(azon) ? 60000 : azon.startsWith('eigrp') ? 30000 : 40000);
     } else if (l.hol === 'eszkoz') {
       valasztott = l.eszkoz;
     } else if (l.hol === 'ellenorzes') {
@@ -152,6 +152,18 @@ for (const azon of ['nat-1', 'nat-2', 'nat-gyak']) {
       for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gyarto) >= 8);
     });
   }
+}
+
+for (const azon of ['hsrp-1', 'hsrp-2', 'glbp-1', 'fhrp-gyak']) {
+  test(`${azon}: a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag) >= 8);
+  });
+}
+
+for (const azon of ['vrrp-1', 'vrrp-2']) for (const gyarto of ['cisco', 'mikrotik', 'vegyes']) {
+  test(`${azon} (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gyarto) >= 8);
+  });
 }
 
 test('bgp-1 (MikroTik): a bemutató végigjátszható (alapadatok és véletlen változatok)', () => {

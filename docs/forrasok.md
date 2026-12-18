@@ -553,3 +553,16 @@ vlan-3-router-on-a-stick, mikrotik-intervlan-1), a szövegüket nem másoltuk.
 Ellenőrizendő: az al-interfész hibaüzenetei (`ip address` becsomagolás nélkül, kétszer használt VLAN-szám), a
 `%CDP-4-NATIVE_VLAN_MISMATCH` sor pontos alakja, a „Bad VLAN list” és a `nonegotiate`-hibaüzenet, valamint a
 `show interfaces <port> switchport` sorai a 2960-on.
+
+## v0.22, FHRP: HSRP, VRRP, GLBP (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: a `show standby`, `show standby brief`, `show vrrp`, `show vrrp brief`, `show glbp`, `show glbp brief`, `show track` kimeneteinek
+oszlopai és sorai (különösen a GLBP forwarder-sorai és a „learnt” / „default” jelölés), a VRRPv3 almód parancsai (`vrrp N address-family ipv4|ipv6`,
+`address … primary`, `exit-vrrp`) és a `fhrp version vrrp v3` hatása a régi `vrrp` parancsokra, a HSRP IPv6 virtuális MAC-je (0005.73a0.0xxx),
+a MikroTik `/interface vrrp print` (jelzők, oszlopok), `monitor` kimenete, a `v3-protocol` és a `version` alapértéke (3), valamint a
+`/ipv6 address` és `/ipv6 route` listák tördelése.
+
+A protokoll-adatok (hello-, hold-, advertisement-idők, a virtuális MAC-ek, a csoportcímek) a szabványokból és a gyártói tananyagokból ismertek:
+RFC 5798 (VRRPv3), RFC 3768 (VRRPv2), RFC 2281 (HSRP, tájékoztató jellegű); a GLBP dokumentált, de nem szabványos protokoll.
+A feladatok szövege saját megfogalmazás.
+

@@ -523,7 +523,7 @@ function ipv6Fogad(h, pc, port, keret) {
   h.esemeny({ tipus: 'fogadva', eszkoz: pc, port, keret });
   if (cs.protokoll !== 'icmpv6') return;
   if (cs.icmp.tipus === 'na') {
-    ndTanul(h, pc, cs.icmp.cel, keret.forrasMac);
+    ndTanul(h, pc, cs.icmp.cel, cs.icmp.mac || keret.forrasMac);
     return;
   }
   if (cs.icmp.tipus === 'echo-keres') {

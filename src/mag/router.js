@@ -37,9 +37,10 @@ import { l3Portok, tovabbitE } from './l3.js';
 import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam } from './tuzfal.js';
 import { natElott, natUtan, natArpCim } from './nat.js';
 import { erkezoAlinterfesz } from './alinterfesz.js';
+import { fhrpFogad, fhrpArp, fhrpNd, fhrpMacSajat, fhrpSajatIp4, fhrpSajatIp6 } from './fhrp.js';
 
 /** A routernek szóló IPv4-csoportcímek: RIPv2, OSPF (minden router, DR-ek), EIGRP. */
-const CSOPORT4 = ['224.0.0.9', '224.0.0.5', '224.0.0.6', '224.0.0.10'];
+const CSOPORT4 = ['224.0.0.9', '224.0.0.5', '224.0.0.6', '224.0.0.10', '224.0.0.2', '224.0.0.18', '224.0.0.102'];
 
 /** A router által indított csomagok TTL-je (IOS: 255). */
 export const ROUTER_TTL = 255;
@@ -75,7 +76,7 @@ export function keretKuld(h, r, p, celMac, tipus, adat) {
 
 /** A router saját IPv4-címe-e (működő interfészen). */
 export function sajat4(r, ip) {
-  return l3Portok(r).some((p) => p.ip === ip && portFent(p));
+  return l3Portok(r).some((p) => p.ip === ip && portFent(p)) || fhrpSajatIp4(r, ip);
 }
 
 /** A router saját IPv6-címe-e (a link-local csak a beérkezés portján számít). */
@@ -86,7 +87,7 @@ function sajat6(r, cel, bePort) {
     const ll = bePort && portLinkLocal(bePort);
     return !!ll && ipv6Szoveg(ll) === cel;
   }
-  return l3Portok(r).some((p) => portFent(p) && p.ipv6.some((x) => x.cim === cel));
+  return l3Portok(r).some((p) => portFent(p) && p.ipv6.some((x) => x.cim === cel)) || fhrpSajatIp6(r, cel);
 }
 
 /** A port első globális IPv6-címe (vagy a link-local, ha nincs globális). */
@@ -271,7 +272,7 @@ export function routerFogad(h, r, p, keret) {
     const { vlan, ...cimke_nelkul } = keret;
     keret = cimke_nelkul;
   }
-  if (keret.celMac !== p.mac && keret.celMac !== SZORAS && !csoportMac(keret.celMac)) return;
+  if (keret.celMac !== p.mac && keret.celMac !== SZORAS && !csoportMac(keret.celMac) && !fhrpMacSajat(r, p, keret.celMac)) return;
   if (!portFent(p)) return;
   h.esemeny({ tipus: 'fogadva', eszkoz: r, port: fizikai, keret });
 
@@ -284,7 +285,9 @@ export function routerFogad(h, r, p, keret) {
 function arpFogad(h, r, p, arp) {
   if (!p.ip || arp.kuldoIp === '0.0.0.0') return;
   // Cisco NAT: a kimenő oldali alhálózatba eső nyilvános (statikus / pool) címekre is a router válaszol.
-  if (arp.celIp !== p.ip && !natArpCim(r, p, arp.celIp)) return;
+  // FHRP: a virtuális IP-címre csak az aktív (master, AVG) router válaszol – a virtuális MAC-címmel.
+  const virt = arp.muvelet === 'keres' && arp.celIp !== p.ip ? fhrpArp(r, p, arp.celIp, arp.kuldoMac) : null;
+  if (arp.celIp !== p.ip && !virt && !natArpCim(r, p, arp.celIp)) return;
   r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
   const sor = allapot(r).arpSor.get(`${p.nev}|${arp.kuldoIp}`);
   if (sor) {
@@ -293,7 +296,9 @@ function arpFogad(h, r, p, arp) {
     for (const cs of sor.csomagok) keretKuld(h, r, p, arp.kuldoMac, 'ipv4', cs);
   }
   if (arp.muvelet === 'keres') {
-    keretKuld(h, r, p, arp.kuldoMac, 'arp', { muvelet: 'valasz', kuldoMac: p.mac, kuldoIp: arp.celIp, celMac: arp.kuldoMac, celIp: arp.kuldoIp });
+    const adat = { muvelet: 'valasz', kuldoMac: virt ? virt.mac : p.mac, kuldoIp: arp.celIp, celMac: arp.kuldoMac, celIp: arp.kuldoIp };
+    if (virt) h.kuld(r, p, { azon: ujKeretAzon(), forrasMac: virt.forrasMac, celMac: arp.kuldoMac, tipus: 'arp', adat });
+    else keretKuld(h, r, p, arp.kuldoMac, 'arp', adat);
   }
 }
 
@@ -359,6 +364,7 @@ function helyi4(h, r, p, cs, keret) {
   if (cs.protokoll === 'ospf') ospfFogad(h, r, p, cs, 4, keret.forrasMac);
   if (cs.protokoll === 'eigrp') eigrpFogad(h, r, p, cs, 4, keret.forrasMac);
   if (cs.protokoll === 'bgp' && sajat4(r, cs.celIp)) bgpFogad(h, r, p, cs);
+  if (cs.protokoll === 'hsrp' || cs.protokoll === 'vrrp' || cs.protokoll === 'glbp') fhrpFogad(h, r, p, cs, 4);
 }
 
 function ipv6Fogad(h, r, p, keret) {
@@ -366,15 +372,22 @@ function ipv6Fogad(h, r, p, keret) {
   if (!ipv6Engedelyezve(p)) return;
   // Szomszédfelderítés
   if (cs.protokoll === 'icmpv6' && cs.icmp.tipus === 'ns') {
-    if (!sajat6(r, cs.icmp.cel, p)) return;
+    const virt = fhrpNd(r, p, cs.icmp.cel, keret.forrasMac);
+    if (!virt && !sajat6(r, cs.icmp.cel, p)) return;
     ndTanul(h, r, p, cs.forras, keret.forrasMac);
-    keretKuld(h, r, p, keret.forrasMac, 'ipv6', {
+    const na = {
       forras: cs.icmp.cel, cel: cs.forras, hop: 255, protokoll: 'icmpv6', icmp: { tipus: 'na', cel: cs.icmp.cel }, keses: 0,
-    });
+    };
+    if (virt) {
+      na.icmp.mac = virt.mac;
+      h.kuld(r, p, { azon: ujKeretAzon(), forrasMac: virt.forrasMac, celMac: keret.forrasMac, tipus: 'ipv6', adat: na });
+    } else {
+      keretKuld(h, r, p, keret.forrasMac, 'ipv6', na);
+    }
     return;
   }
   if (cs.protokoll === 'icmpv6' && cs.icmp.tipus === 'na') {
-    ndTanul(h, r, p, cs.icmp.cel, keret.forrasMac);
+    ndTanul(h, r, p, cs.icmp.cel, cs.icmp.mac || keret.forrasMac);
     return;
   }
   const c = ipv6Elemez(cs.cel);
@@ -416,6 +429,7 @@ function helyi6(h, r, p, cs, keret) {
   if (cs.protokoll === 'udp' && cs.udp.port === 521) ripFogad6(h, r, p, cs);
   if (cs.protokoll === 'ospf') ospfFogad(h, r, p, cs, 6, keret.forrasMac);
   if (cs.protokoll === 'eigrp') eigrpFogad(h, r, p, cs, 6, keret.forrasMac);
+  if (cs.protokoll === 'hsrp' || cs.protokoll === 'vrrp' || cs.protokoll === 'glbp') fhrpFogad(h, r, p, cs, 6);
 }
 
 // ---------------------------------------------------------------------------

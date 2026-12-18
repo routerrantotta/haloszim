@@ -142,6 +142,7 @@ export class Topologia {
       + (this.vanRouter ? '<span data-fajta="rip" hidden><i class="hsz-potty hsz-potty--rip"></i>RIP / RIPng</span>' : '')
       + (this.vanRouter ? '<span data-fajta="ospf" hidden><i class="hsz-potty hsz-potty--ospf"></i>OSPF</span>' : '')
       + (this.vanRouter ? '<span data-fajta="eigrp" hidden><i class="hsz-potty hsz-potty--eigrp"></i>EIGRP</span>' : '')
+      + (this.vanRouter ? '<span data-fajta="fhrp" hidden><i class="hsz-potty hsz-potty--fhrp"></i>HSRP / VRRP / GLBP</span>' : '')
       + (this.vanRouter ? '<span data-fajta="bgp" hidden><i class="hsz-potty hsz-potty--bgp"></i>BGP</span>' : '')
       + (this.vanRouter ? '<span data-fajta="tcp" hidden><i class="hsz-potty hsz-potty--tcp"></i>TCP (telnet, web)</span>' : '')
       + (this.vanRouter ? '<span data-fajta="udp" hidden><i class="hsz-potty hsz-potty--udp"></i>UDP (DNS)</span>' : '')
@@ -443,7 +444,7 @@ export class Topologia {
     const elore = kr.k.a.eszkoz === e.honnan.eszkoz && kr.k.a.port === e.honnan.port;
     const fajta = csomagFajta(e.keret);
     // A protokoll jelmagyarázata az első csomagjánál jelenik meg (RIP-es feladatban nem kell az OSPF, és fordítva).
-    if (['rip', 'ospf', 'eigrp', 'bgp', 'stp', 'tcp', 'udp'].includes(fajta)) {
+    if (['rip', 'ospf', 'eigrp', 'bgp', 'fhrp', 'stp', 'tcp', 'udp'].includes(fajta)) {
       const jel = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta}"]`);
       if (jel && jel.hidden) jel.hidden = false;
     }
@@ -531,6 +532,7 @@ function csomagFajta(k) {
   if (a.protokoll === 'ospf') return 'ospf';
   if (a.protokoll === 'eigrp') return 'eigrp';
   if (a.protokoll === 'bgp') return 'bgp';
+  if (a.protokoll === 'hsrp' || a.protokoll === 'vrrp' || a.protokoll === 'glbp') return 'fhrp';
   if (a.protokoll === 'icmpv6' && (a.icmp.tipus === 'ns' || a.icmp.tipus === 'na')) return 'arp';
   return 'icmp';
 }
@@ -547,6 +549,17 @@ const OSPF_NEV = {
 };
 
 /** Egy OSPF-csomag leírása. */
+const FHRP_NEV = { hsrp: 'HSRP', vrrp: 'VRRP', glbp: 'GLBP' };
+const FHRP_ALLAPOT = { active: 'Active', standby: 'Standby', speak: 'Speak', listen: 'Listen', init: 'Init', master: 'Master', backup: 'Backup' };
+
+function fhrpLeiras(a) {
+  const u = a.fhrp;
+  const nev = FHRP_NEV[u.proto] || u.proto;
+  const fej = u.proto === 'vrrp' ? 'hirdetés (advertisement)' : 'hello';
+  if (u.leall) return `${nev} ${u.szam}. csoport: lemondás (prioritás 0)`;
+  return `${nev} ${u.szam}. csoport ${fej}: ${FHRP_ALLAPOT[u.allapot] || u.allapot}, prioritás ${u.prio}, virtuális cím ${u.vip || '–'}`;
+}
+
 function ospfLeiras(a) {
   const o = a.ospf;
   const v = a.forrasIp ? 'OSPF' : 'OSPFv3';
@@ -602,6 +615,7 @@ function csomagLeiras(k) {
   if (a.protokoll === 'ospf') return ospfLeiras(a);
   if (a.protokoll === 'eigrp') return eigrpLeiras(a);
   if (a.protokoll === 'bgp') return bgpLeiras(a);
+  if (a.fhrp) return fhrpLeiras(a);
   if (k.tipus === 'ipv4' && a.protokoll === 'tcp') {
     const j = a.tcp.jelzok || '';
     const nev = { S: 'SYN (kapcsolódás kérése)', SA: 'SYN-ACK (rendben, kapcsolódhatsz)', A: 'ACK', RA: 'RST (elutasítva / bontás)', R: 'RST (bontás)',

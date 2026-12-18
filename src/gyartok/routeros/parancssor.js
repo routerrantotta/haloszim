@@ -15,6 +15,7 @@
  * forrásaik a docs/forrasok.md-ben.
  */
 
+import { ipv6Elemez, ipv6Szoveg } from '../../mag/ipv6.js';
 import { gyoker } from './fa.js';
 import { vlanListaElemez, interfeszKeres, hidKeres } from '../../modell/mikrotik.js';
 import { ipSzam, ipSzoveg } from '../../mag/ip.js';
@@ -545,6 +546,11 @@ function kerdez(prompt, folytat) {
 }
 
 function pingInditas(sw, cim, db, forras) {
+  if (cim.includes(':')) {
+    const c = ipv6Elemez(cim.split('%')[0]);
+    if (!c) return { kimenet: ['invalid value for argument address'] };
+    return { kimenet: [routerPingFolyamat(sw, ipv6Szoveg(c).toLowerCase(), db || 4, null)] };
+  }
   const n = ipSzam(cim);
   if (n === null) return { kimenet: ['invalid value for argument address'] };
   if (forras && !l3Portok(sw).some((p) => p.ip === forras)) return { kimenet: ['failure: src-address is not local'] };

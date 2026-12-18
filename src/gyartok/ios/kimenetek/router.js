@@ -6,6 +6,7 @@
  * A kódmagyarázó fejlécet (Codes: …) rövidítve adjuk: csak a szimulátorban előforduló kódok.
  */
 
+import { fhrpInterfeszSorok, trackKonfigSorok } from './fhrp.js';
 import { ipSzam, ipSzoveg, prefixHossz, maszkSzoveg, osztalyos, halozatSzam } from '../../../mag/ip.js';
 import { ipv6Szoveg, ipv6Elemez } from '../../../mag/ipv6.js';
 import { macPontos } from '../../../mag/ethernet.js';
@@ -414,6 +415,8 @@ export function routerKonfiguracio(r) {
     'platform qfp utilization monitor load 80', 'no platform punt-keepalive disable-kernel-core', '!',
     `hostname ${r.hostname}`, '!', 'boot-start-marker', 'boot-end-marker', '!', '!', 'no aaa new-model', '!'];
   if (r.ipv6Routing) s.push('ipv6 unicast-routing');
+  if (r.vrrpV3) s.push('fhrp version vrrp v3');
+  s.push(...trackKonfigSorok(r));
   s.push('!', '!', '!', '!');
   s.push(...zbfKonfigSorok(r));
   for (const p of r.portok) {
@@ -437,6 +440,7 @@ export function routerKonfiguracio(r) {
     if (p.ipv6Be) s.push(' ipv6 enable');
     if (p.mtu6) s.push(` ipv6 mtu ${p.mtu6}`);
     s.push(...ospfInterfeszSorok(p.ospf6, 'ipv6'));
+    s.push(...fhrpInterfeszSorok(p));
     if (p.eigrp6) s.push(` ipv6 eigrp ${p.eigrp6}`);
     if (p.ripng) {
       s.push(` ipv6 rip ${p.ripng} enable`);
