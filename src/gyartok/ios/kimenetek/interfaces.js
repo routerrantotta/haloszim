@@ -5,6 +5,7 @@
 
 import { uzemmod, vlanAktiv, vlanEngedett } from '../../../mag/kapcsolas.js';
 import { stpAllapot } from '../../../mag/stp.js';
+import { portLink } from '../../../mag/linkparam.js';
 
 /** VLAN-számok tömör listája: [1,2,3,10,20] → "1-3,10,20" */
 export function vlanListaTomor(szamok) {
@@ -64,8 +65,20 @@ export function showInterfacesStatus(sw) {
     else allapot = 'notconnect';
     const vlan = p.routed ? 'routed' : p.fent && uzemmod(sw, p) === 'trunk' ? 'trunk' : String(p.accessVlan);
     const giga = p.tipus === 'GigabitEthernet';
-    const duplex = p.fent ? 'a-full' : 'auto';
-    const sebesseg = p.fent ? (giga ? 'a-1000' : 'a-100') : 'auto';
+    let duplex;
+    let sebesseg;
+    if (p.fent && !p.logikai) {
+      // A negotiated (egyeztetett) érték „a-” előtagot kap; a kézzel beállított (speed / duplex parancs) nem.
+      const lp = portLink(sw.halozat, sw, p);
+      duplex = (p.duplexBeall ? '' : 'a-') + lp.duplex;
+      sebesseg = (p.sebessegBeall ? '' : 'a-') + lp.seb;
+    } else if (p.fent) {
+      duplex = 'a-full';
+      sebesseg = giga ? 'a-1000' : 'a-100';
+    } else {
+      duplex = p.duplexBeall || 'auto';
+      sebesseg = p.sebessegBeall ? String(p.sebessegBeall) : 'auto';
+    }
     const tipus = giga ? '10/100/1000BaseTX' : '10/100BaseTX';
     s.push(`${p.rovid.padEnd(9)} ${''.padEnd(18)} ${allapot.padEnd(12)} ${vlan.padEnd(10)} ${duplex.padStart(6)} ${sebesseg.padStart(6)} ${tipus}`);
   }

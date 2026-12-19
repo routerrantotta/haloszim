@@ -115,8 +115,8 @@ test('show mac address-table: statikus CPU-sorok, majd a megtanult címek', () =
   assert.equal(d[d.length - 1], 'Total Mac Addresses for this criterion: 2');
 });
 
-test('show interfaces (magában) még nincs meg, de a show interfaces trunk igen', () => {
+test('show interfaces (magában) még nincs meg; a show interfaces <port> (v0.23) és a trunk igen', () => {
   const f = vlanFeladat();
   assert.match(f.sw('SW1', 'show interfaces')[0], /^\[Szimulátor\]/);
-  assert.match(f.sw('SW1', 'show interfaces fa0/1')[0], /^\[Szimulátor\]/);
+  assert.match(f.sw('SW1', 'show interfaces fa0/1')[0], /^FastEthernet0\/1 is /);
 });

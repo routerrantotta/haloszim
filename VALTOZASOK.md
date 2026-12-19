@@ -2,6 +2,22 @@
 
 A legújabb van felül.
 
+## v0.23 – 2026-12-19 – Ethernet, MAC-tábla, DTP
+
+- **Új feladatok („Kapcsolás”, Cisco és MikroTik, bemutatóval):** `switching-1` (Ethernet és MAC-tábla: tanulás, törlés, statikus sor, öregedés; Cisco: kézi sebesség és duplex),
+  `switching-2` (trönk-egyeztetés: DTP a Cisco-n; MikroTiken kézi trönk, tagged tagság és keretfogadás, mert ott nincs DTP), `switching-gyak` (hibakeresés: nincs trönk, rossz statikus MAC-sor, duplex mismatch / keretfogadás).
+- **MAC-tábla (Cisco):** `mac address-table static`, `no mac address-table static`, `mac address-table aging-time`, `clear mac address-table dynamic [address|interface|vlan]`,
+  `show mac address-table [count|aging-time|static|address|interface|vlan]`; a statikus sor nem évül el és nem tanulható át.
+- **MAC-tábla (MikroTik):** `/interface bridge host add|remove|set` (statikus sor), a bridge `ageing-time` tulajdonsága.
+- **Link-paraméterek (Cisco):** `speed`, `duplex`; új motor (src/mag/linkparam.js): közös sebesség, automatikus egyeztetés, duplex mismatch (lassú, hibás link, CRC- és late collision-számlálók, CDP-üzenet), sebesség-eltérés = nincs link.
+  `show interfaces <port>`, `show interfaces status` és a running-config kiírja az értékeket.
+- **DTP (Cisco):** `show dtp`, `show dtp interface`.
+- **Céltípusok:** `mac-statikus`, `mac-tanult`, `mac-oregedes`, `link`, `port-mod` (src/feladat/ellenorzo-kapcsolas.js).
+- A feladat kiindulo része rögzített MAC-címet is megad a PC-knek (`mac`), és a MikroTik switch VLAN-táblájának `vlanok` mezője lehet szám is.
+- Egyszerűsítések: a duplex mismatch determinisztikus (minden második keret elvész); MikroTiken sebesség/duplex nincs; a MAC-tábla méretkorlátja nincs modellezve.
+- A leckékhez a weboldalon még nincs link (a feladatok: ?feladat=switching-1, switching-2, switching-gyak).
+- Tesztek: új tesztek/mac-link.test.js, a bemutatók 6 új esettel.
+
 ## v0.22 – 2026-12-18 – FHRP: HSRP, VRRP, GLBP
 
 - **Új feladatok („FHRP”, bemutatóval):** `hsrp-1` (HSRP IPv4), `hsrp-2` (HSRPv2 IPv6, követés, preempt), `vrrp-1` (VRRP IPv4, hitelesítés), `vrrp-2` (VRRPv3 IPv6),

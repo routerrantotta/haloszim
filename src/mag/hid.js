@@ -142,7 +142,11 @@ export function hidUzemmod(sw, port) {
 /** Az élő MAC-bejegyzések (a régieket közben törli). */
 export function hidMacTabla(sw) {
   const ido = sw.halozat ? sw.halozat.ora.ido : 0;
-  sw.macTabla = (sw.macTabla || []).filter((b) => ido - b.ido < HID_MAC_ELETKOR);
+  const el = (nev) => {
+    const h = sw.hidak && sw.hidak.find((x) => x.nev === nev);
+    return (h && h.ageingIdo) || HID_MAC_ELETKOR;
+  };
+  sw.macTabla = (sw.macTabla || []).filter((b) => b.statikus || ido - b.ido < el(b.hid));
   return sw.macTabla;
 }
 
@@ -151,6 +155,7 @@ function macTanul(sw, hid, vlan, mac, port, ido) {
   const v = vlan === null ? 0 : vlan;
   const b = t.find((x) => x.hid === hid.nev && x.vlan === v && x.mac === mac);
   if (b) {
+    if (b.statikus) return; // a statikus sor nem vándorol
     b.port = port;
     b.ido = ido;
   } else {

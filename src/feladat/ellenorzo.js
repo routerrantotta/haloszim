@@ -32,6 +32,7 @@ import { portKeres } from '../modell/switch.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { STP_CELOK } from './ellenorzo-stp.js';
 import { CSATORNA_CELOK } from './ellenorzo-csatorna.js';
+import { KAPCSOLAS_CELOK } from './ellenorzo-kapcsolas.js';
 import { NAT_CELOK } from './ellenorzo-nat.js';
 import { alinterfeszek } from '../mag/alinterfesz.js';
 import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
@@ -64,6 +65,8 @@ const ALLAPOT_CELOK = {
   ...STP_CELOK,
   /** EtherChannel / bonding célok – lásd ellenorzo-csatorna.js. */
   ...CSATORNA_CELOK,
+  /** MAC-tábla, öregedés, link-paraméterek, DTP-mód – lásd ellenorzo-kapcsolas.js. */
+  ...KAPCSOLAS_CELOK,
   /** Címfordítás (NAT / PAT) – lásd ellenorzo-nat.js. */
   ...NAT_CELOK,
   /** Csomagszűrés (ACL, ZBF, MikroTik tűzfal) – lásd ellenorzo-tuzfal.js. */

@@ -277,6 +277,6 @@ export function konfigVisszaallit(sw, m) {
       valtozott.push(p);
     }
   }
-  sw.macTabla = [];
+  sw.macTabla = (sw.macTabla || []).filter((b) => b.statikus);
   return valtozott;
 }

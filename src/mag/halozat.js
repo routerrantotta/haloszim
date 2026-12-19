@@ -28,6 +28,7 @@ import { routoltPortE } from './l3.js';
 import { alinterfeszek } from './alinterfesz.js';
 import { stpPortValtozott } from './stp.js';
 import { csatornaPortValtozott, logikaiPort, logikaiSzomszed, tagValaszt } from './etherchannel.js';
+import { linkParam, kezi } from './linkparam.js';
 
 /** Ennyi idő után jön a „link up” üzenet a bekapcsolt porton (ms). */
 export const LINK_FEL_IDO = 1000;
@@ -135,6 +136,21 @@ export class Halozat {
     const k = this.kabelVege(eszkoz, port);
     if (!k) return;
     const tul = k.a.eszkoz === eszkoz && k.a.port === port ? k.b : k.a;
+    // Duplex mismatch: a link fent van, de minden második keret elvész (ütközés / CRC-hiba), a számlálók nőnek.
+    if (kezi(k.a.port, k.b.port) && keret.tipus !== 'stp' && keret.tipus !== 'vtp') {
+      const lp = linkParam(k.a.port, k.b.port);
+      if (lp.fent && lp.elteres) {
+        k.elteresSzaml = (k.elteresSzaml || 0) + 1;
+        if (k.elteresSzaml % 2 === 0) {
+          const [felVeg, teljesVeg] = lp.a.duplex === 'half' ? [k.a.port, k.b.port] : [k.b.port, k.a.port];
+          felVeg.szamlalok = felVeg.szamlalok || { crc: 0, kesoUtkozes: 0 };
+          teljesVeg.szamlalok = teljesVeg.szamlalok || { crc: 0, kesoUtkozes: 0 };
+          felVeg.szamlalok.kesoUtkozes += 1;
+          teljesVeg.szamlalok.crc += 1;
+          return this.eldob(eszkoz, port, keret, 'Duplex mismatch: a link két vége eltérő duplexszel dolgozik, ezért a keret ütközés / CRC-hiba miatt elveszett.');
+        }
+      }
+    }
     if (k.keses && keret.adat && (keret.tipus === 'ipv4' || keret.tipus === 'ipv6')) {
       keret = { ...keret, adat: { ...keret.adat, keses: (keret.adat.keses || 0) + k.keses } };
     }
@@ -203,7 +219,7 @@ export class Halozat {
     }
     for (const e of k.fuggo) this.ora.lemond(e);
     k.fuggo = [];
-    const kell = !k.a.port.leallitva && !k.b.port.leallitva;
+    const kell = !k.a.port.leallitva && !k.b.port.leallitva && linkParam(k.a.port, k.b.port).fent;
     const vegek = [k.a, k.b];
     const csatornaSzol = () => { for (const v of vegek) csatornaPortValtozott(this, v.eszkoz, v.port); };
 

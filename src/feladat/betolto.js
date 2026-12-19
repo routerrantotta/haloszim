@@ -99,6 +99,11 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     const eszkoz = nevek.get(nev);
     if (eszkoz.tipus === 'pc') {
       ipBeallit(eszkoz, beall);
+      // Rögzített MAC-cím (12 hex jegy), pl. a MAC-tábla feladatokhoz.
+      if (beall.mac) {
+        eszkoz.mac = beall.mac;
+        for (const p of eszkoz.portok) p.mac = beall.mac;
+      }
       // Szerver: a szolgáltatásai (pl. [{ proto: 'tcp', port: 80, nev: 'HTTP' }, { proto: 'udp', port: 53, nev: 'DNS', rekordok }])
       if (beall.szolgaltatasok) eszkoz.szolgaltatasok = beall.szolgaltatasok.map((sz) => ({ ...sz, rekordok: sz.rekordok ? { ...sz.rekordok } : undefined }));
       continue;
@@ -289,7 +294,7 @@ function mtSwitchBeallit(sw, b) {
     Object.assign(hp, v);
   }
   for (const v of b.hidVlanok || []) {
-    sw.hidVlanok.push({ hid: v.hid || 'bridge', vlanok: v.vlanok, cimkezett: v.cimkezett || [], cimkezetlen: v.cimkezetlen || [], komment: v.komment || '', letiltva: false });
+    sw.hidVlanok.push({ hid: v.hid || 'bridge', vlanok: String(v.vlanok), cimkezett: v.cimkezett || [], cimkezetlen: v.cimkezetlen || [], komment: v.komment || '', letiltva: false });
   }
   if (b.ipCimek) {
     sw.ipCimek = b.ipCimek.map((c) => {

@@ -532,7 +532,7 @@ function allapotVaslt(h, sw, pel, pp, uj) {
 /** Topológiaváltozás: a MAC-tábla törlése és a TC-jelzés a BPDU-kban. */
 function tcJelez(h, sw, pel) {
   const most = ido(sw);
-  sw.macTabla = [];
+  sw.macTabla = (sw.macTabla || []).filter((b) => b.statikus);
   const tartam = gyorsMod(sw) ? 2 * HELLO + 1000 : MAX_KOR + ELORE_KESLELTETES;
   pel.tcIdo = Math.max(pel.tcIdo, most + tartam);
   kuldesIgeny(h, sw);

@@ -128,6 +128,11 @@ const bridgeLista = {
     { nev: 'frame-types', tipus: 'enum', ertekek: KERETTIPUSOK, ertekSugo: KERETTIPUS_SUGO, mezo: 'kerettipus', alap: 'admit-all', sugo: 'Milyen kereteket fogad a bridge a processzortól' },
     { nev: 'ingress-filtering', tipus: 'bool', mezo: 'bemenetiSzures', alap: true, sugo: 'Bemeneti szűrés: eldobja a keretet, ha a bridge nem tagja a VLAN-jának' },
     {
+      nev: 'ageing-time', tipus: 'szoveg', alap: '5m', elemez: ageingElemez,
+      olvas: (e) => idoSzoveg(e.ageingIdo || 300000), ir: (e, v) => { e.ageingIdo = v; },
+      sugo: 'Meddig marad meg egy megtanult MAC-cím a táblában, ha nem látszik róla forgalom (alapból 5m)',
+    },
+    {
       nev: 'protocol-mode', tipus: 'enum', ertekek: ['none', 'stp', 'rstp', 'mstp'], alap: 'rstp',
       ertekSugo: {
         none: 'nincs feszítőfa-protokoll (a kábelhurok így hurkot okoz!)',
@@ -187,7 +192,7 @@ const bridgeLista = {
     ];
     if (e.adminMac) r.push(['auto-mac', 'no'], ['admin-mac', macSzoveg(e.adminMac)]);
     else r.push(['auto-mac', 'yes']);
-    r.push(['ageing-time', '5m'], ['priority', hexSzoveg(sw.stp.prio)], ['max-message-age', '20s'], ['forward-delay', '15s'], ['transmit-hold-count', '6'],
+    r.push(['ageing-time', idoSzoveg(e.ageingIdo || 300000)], ['priority', hexSzoveg(sw.stp.prio)], ['max-message-age', '20s'], ['forward-delay', '15s'], ['transmit-hold-count', '6'],
       ['vlan-filtering', e.vlanSzures ? 'yes' : 'no']);
     if (e.vlanSzures) r.push(['ether-type', '0x8100'], ['pvid', String(e.pvid)], ['frame-types', e.kerettipus], ['ingress-filtering', e.bemenetiSzures ? 'yes' : 'no']);
     if (sw.stp.mod === 'mstp') r.push(['region-name', `"${sw.stp.regio.nev}"`], ['region-revision', String(sw.stp.regio.revizio)]);
@@ -277,7 +282,7 @@ const bridgePortLista = {
   torol(sw, e) {
     sw.hidPortok = sw.hidPortok.filter((x) => x !== e);
   },
-  utana: (sw) => { sw.macTabla = []; stpUtana(sw); },
+  utana: (sw) => { sw.macTabla = sw.macTabla.filter((b) => b.statikus); stpUtana(sw); },
   reszletek(sw, e) {
     const c = portCfg(sw, e.interfesz);
     return [
@@ -450,7 +455,7 @@ const bridgeVlanLista = {
   torol(sw, e) {
     sw.hidVlanok = sw.hidVlanok.filter((x) => x !== e);
   },
-  utana: (sw) => { sw.macTabla = []; },
+  utana: (sw) => { sw.macTabla = sw.macTabla.filter((b) => b.statikus); },
   reszletek(sw, e) {
     const a = aktualisTagok(sw, e);
     return [
@@ -460,19 +465,47 @@ const bridgeVlanLista = {
   },
 };
 
-/** /interface bridge host – a MAC-tábla (csak listázni lehet) */
+/** RouterOS-időtartam szöveggé: 5m, 30s, 1h. */
+function idoSzoveg(ms) {
+  if (ms % 3600000 === 0) return `${ms / 3600000}h`;
+  if (ms % 60000 === 0) return `${ms / 60000}m`;
+  return `${ms / 1000}s`;
+}
+
+/** Az ageing-time értéke: 10s … 1h10m (mp-ben, perccel vagy órával: 30, 30s, 5m, 1h). */
+function ageingElemez(v, sw, t) {
+  const m = /^(\d+)(s|m|h)?$/.exec(v);
+  if (!m) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+  const n = Number(m[1]) * ({ s: 1000, m: 60000, h: 3600000 }[m[2] || 's']);
+  if (n < 10000 || n > 4200000) return { ok: false, hiba: `value of ${t.nev} out of range (10s..1h10m)` };
+  return { ok: true, ertek: n };
+}
+
+/** MAC-cím AA:BB:CC:DD:EE:FF alakban → belső alak (12 kisbetűs hexa számjegy). */
+function macElemez(v, sw, t) {
+  if (!/^([0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}$/.test(v)) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+  const mac = v.replace(/:/g, '').toLowerCase();
+  if (parseInt(mac.slice(0, 2), 16) & 1) return { ok: false, hiba: `invalid value for argument ${t.nev}: multicast address` };
+  return { ok: true, ertek: mac };
+}
+
+/** /interface bridge host – a MAC-tábla: a dinamikus sorok csak olvashatók, statikus sort fel lehet venni és törölni. */
 const bridgeHostLista = {
   lista: true,
-  csakOlvas: true,
   nevMezo: null,
-  szekcio: null,
+  szekcio: '/interface bridge host',
   elemek: (sw) => {
-    const sajat = sw.hidak.filter((h) => !h.letiltva).map((h) => ({ mac: h.mac, vlan: 0, port: h.nev, hid: h.nev, _helyi: true }));
-    return [...sajat, ...hidMacTabla(sw)];
+    const sajat = sw.hidak.filter((h) => !h.letiltva).map((h) => ({ mac: h.mac, vlan: 0, port: h.nev, hid: h.nev, _helyi: true, _dinamikus: true }));
+    return [...sajat, ...hidMacTabla(sw).map((b) => (b.statikus ? b : { ...b, _dinamikus: true }))];
   },
-  tulajdonsagok: [],
+  tulajdonsagok: [
+    { nev: 'mac-address', tipus: 'szoveg', mezo: 'mac', kotelezo: true, elemez: macElemez, olvas: (e) => macSzoveg(e.mac), sugo: 'A MAC-cím, pl. 00:0C:29:AA:BB:01' },
+    { nev: 'bridge', tipus: 'hid', mezo: 'hid', kotelezo: true, sugo: 'Melyik bridge táblájába kerüljön a sor' },
+    { nev: 'interface', tipus: 'interfesz', fajtak: ['ether', 'bond'], mezo: 'port', kotelezo: true, sugo: 'Melyik porton éri el a bridge ezt a címet' },
+    { nev: 'vid', tipus: 'szam', min: 1, max: 4094, mezo: 'vlan', olvas: (e) => (e.vlan ? e.vlan : ''), sugo: 'A VLAN azonosítója (VLAN-szűrésnél kell: a tábla VLAN-onként tanul)' },
+  ],
   zaszlok: [
-    { betu: 'D', nev: 'DYNAMIC', fn: (e) => !e._helyi },
+    { betu: 'D', nev: 'DYNAMIC', fn: (e) => !e._helyi && !e.statikus },
     { betu: 'L', nev: 'LOCAL', fn: (e) => !!e._helyi },
   ],
   oszlopok: [
@@ -481,6 +514,32 @@ const bridgeHostLista = {
     { cim: 'ON-INTERFACE', ertek: (e) => e.port },
     { cim: 'BRIDGE', ertek: (e) => e.hid },
   ],
+  hozzaad(sw, ertekek) {
+    if (sw.hidPortok.every((hp) => hp.interfesz !== ertekek.interface || hp.hid !== ertekek.bridge)) {
+      return 'failure: interface is not a port of this bridge';
+    }
+    const vlan = ertekek.vid || 0;
+    if (sw.macTabla.some((b) => b.statikus && b.hid === ertekek.bridge && b.vlan === vlan && b.mac === ertekek['mac-address'])) {
+      return 'failure: already have such entry';
+    }
+    // Ha a címet közben dinamikusan megtanulta, a statikus sor leváltja.
+    sw.macTabla = sw.macTabla.filter((b) => !(b.hid === ertekek.bridge && b.vlan === vlan && b.mac === ertekek['mac-address']));
+    const b = { hid: ertekek.bridge, vlan, mac: ertekek['mac-address'], port: ertekek.interface, ido: 0, statikus: true };
+    sw.macTabla.push(b);
+    return { elem: b };
+  },
+  modosit(sw, e, ertekek) {
+    if (ertekek.disabled !== undefined) return 'failure: can not disable host entry';
+    const val = sw.macTabla.find((b) => b.statikus && b.hid === e.hid && b.vlan === e.vlan && b.mac === e.mac);
+    if (!val) return null;
+    if (ertekek.interface !== undefined) val.port = ertekek.interface;
+    if (ertekek.vid !== undefined) val.vlan = ertekek.vid;
+    return null;
+  },
+  torol(sw, e) {
+    sw.macTabla = sw.macTabla.filter((b) => !(b.statikus && b.hid === e.hid && b.vlan === e.vlan && b.mac === e.mac));
+  },
+  exportExtra: () => [],
 };
 
 /** /interface vlan */
@@ -522,7 +581,7 @@ export const vlanLista = {
   torol(sw, e) {
     sw.vlanIfek = sw.vlanIfek.filter((x) => x !== e);
   },
-  utana: (sw) => { sw.macTabla = []; },
+  utana: (sw) => { sw.macTabla = sw.macTabla.filter((b) => b.statikus); },
 };
 
 /** Az IP-cím hálózata szövegként. */
@@ -651,6 +710,7 @@ export const EXPORT_SORREND = [
   ['interface', 'bridge', 'port'],
   ['interface', 'bridge', 'msti'],
   ['interface', 'bridge', 'vlan'],
+  ['interface', 'bridge', 'host'],
   ['ip', 'address'],
   ['ip', 'route'],
   ['system', 'identity'],

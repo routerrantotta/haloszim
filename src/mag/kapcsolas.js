@@ -68,22 +68,57 @@ export function portTagja(sw, port, vlan) {
   return port.accessVlan === vlan;
 }
 
-/** Az élő (még el nem öregedett) MAC-bejegyzések; a régieket közben törli. */
+/** A MAC-címek öregedési ideje ms-ban (mac address-table aging-time; 0 = nincs öregedés). */
+export function macOregedesIdo(sw) {
+  return sw.macOregedes === undefined ? MAC_ELETKOR : sw.macOregedes * 1000;
+}
+
+/** Az élő (még el nem öregedett) MAC-bejegyzések; a régieket közben törli. A statikus bejegyzés nem öregszik. */
 export function macTabla(sw) {
   const ido = sw.halozat ? sw.halozat.ora.ido : 0;
-  sw.macTabla = (sw.macTabla || []).filter((b) => ido - b.ido < MAC_ELETKOR);
+  const el = macOregedesIdo(sw);
+  sw.macTabla = (sw.macTabla || []).filter((b) => b.statikus || el === 0 || ido - b.ido < el);
   return sw.macTabla;
 }
 
-/** Egy port összes megtanult címének törlése (pl. a link leesésekor). */
+/** Egy port összes megtanult címének törlése (pl. a link leesésekor); a statikus címek megmaradnak. */
 export function macTorolPort(sw, portNev) {
-  sw.macTabla = (sw.macTabla || []).filter((b) => b.port !== portNev);
+  sw.macTabla = (sw.macTabla || []).filter((b) => b.port !== portNev || b.statikus);
+}
+
+/**
+ * A dinamikus MAC-címek törlése (clear mac address-table dynamic …).
+ * @param {{mac?: string, port?: string, vlan?: number}} [szuro] – ha nincs szűrő, mind törlődik
+ * @returns {number} hány bejegyzés törlődött
+ */
+export function macTorolDinamikus(sw, szuro = {}) {
+  const regi = macTabla(sw);
+  const marad = regi.filter((b) => b.statikus
+    || (szuro.mac !== undefined && b.mac !== szuro.mac)
+    || (szuro.port !== undefined && b.port !== szuro.port)
+    || (szuro.vlan !== undefined && b.vlan !== szuro.vlan));
+  sw.macTabla = marad;
+  return regi.length - marad.length;
+}
+
+/** Statikus bejegyzés felvétele (mac address-table static …); egy (VLAN, MAC) párra egy bejegyzés lehet. */
+export function macStatikusFelvesz(sw, vlan, mac, portNev) {
+  sw.macTabla = (sw.macTabla || []).filter((b) => !(b.vlan === vlan && b.mac === mac));
+  sw.macTabla.push({ vlan, mac, port: portNev, ido: sw.halozat ? sw.halozat.ora.ido : 0, statikus: true });
+}
+
+/** Statikus bejegyzés törlése; igazat ad vissza, ha volt ilyen (és a port egyezik, ha meg van adva). */
+export function macStatikusTorol(sw, vlan, mac, portNev) {
+  const volt = (sw.macTabla || []).some((b) => b.statikus && b.vlan === vlan && b.mac === mac && (!portNev || b.port === portNev));
+  sw.macTabla = (sw.macTabla || []).filter((b) => !(b.statikus && b.vlan === vlan && b.mac === mac && (!portNev || b.port === portNev)));
+  return volt;
 }
 
 function macTanul(sw, vlan, mac, portNev, ido) {
   const t = macTabla(sw);
   const b = t.find((x) => x.vlan === vlan && x.mac === mac);
   if (b) {
+    if (b.statikus) return; // a statikus bejegyzés nem vándorol
     b.port = portNev;
     b.ido = ido;
   } else {

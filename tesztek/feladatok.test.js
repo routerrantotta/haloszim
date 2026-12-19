@@ -15,7 +15,8 @@ const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'alinterfesz',
   'stp-mod', 'stp-gyoker', 'stp-szerep', 'stp-edge', 'stp-guard', 'stp-regio', 'stp-hibaport', 'stp-prioritas', 'stp-koltseg',
   'tcp', 'dns', 'szures', 'acl-interfesz', 'acl-nincs', 'zona', 'zona-letezik', 'zbf-osztaly', 'zbf-szabalyzat', 'zbf-par', 'mt-cimlista', 'mt-lanc',
   'mt-szabaly', 'mt-zaro', 'ec-csatorna', 'ec-hiba', 'ec-hash', 'ec-trunk', 'ec-l3', 'nat', 'nat-oldal',
-  'fhrp', 'fhrp-szerep', 'glbp-fwd', 'track-obj', 'glbp-terheles'];
+  'fhrp', 'fhrp-szerep', 'glbp-fwd', 'track-obj', 'glbp-terheles',
+  'mac-statikus', 'mac-tanult', 'mac-oregedes', 'link', 'port-mod'];
 
 // Minden feladat minden gyártói változata (pl. a vlan-1 Cisco és MikroTik változata is).
 const valtozatok = feladatLista().flatMap((f) => feladatGyartok(f).map((g) => ({ ...gyartoValtozat(f, g), azon: `${f.azon} (${g})` })));

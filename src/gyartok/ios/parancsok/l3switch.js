@@ -160,31 +160,19 @@ const KIMENETEK = routerExecParancsok.filter((p) => {
     || /^felhasznalo\|priv::(ping|traceroute) <ipv4>/.test(j);
 });
 
-/** „show interfaces <port>”: a port részletes kimenete még nincs meg (a „switchport” változat igen). */
-const SHOW_IF_PORT = {
-  modok: ['felhasznalo', 'priv'],
-  szavak: [{ szo: 'show', sugo: 'Információk megjelenítése az eszközről' }, { szo: 'interfaces', sugo: 'Az interfészek (portok) állapota' },
-    { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az interfész neve' }],
-  nincsMeg: true,
-  vegrehajt(ctx) {
-    ctx.kiir('[Szimulátor] A(z) „show interfaces <port>” parancs a valódi eszközön létezik, de a szimulátorban még nincs meg. '
-      + 'A „show interfaces <port> switchport”, a „show interfaces status” és a „show ip interface brief” megvan.', '');
-  },
-};
-
-export const l3SwitchParancsok = [...sajat, SHOW_IF_PORT, ...IP_CIM, ...IP_ROUTE, ...KIMENETEK];
+export const l3SwitchParancsok = [...sajat, ...IP_CIM, ...IP_ROUTE, ...KIMENETEK];
 
 /** Az L3 switch még hiányzó parancsai (a 2960-as listájából a megvalósultak kikerültek). */
 export const l3MegNincsParancsok = megNincsBol({
   felhasznalo: ['connect', 'disconnect', 'ssh', 'telnet', 'terminal', 'show interfaces', 'show vtp counters'],
-  priv: ['clear', 'clock', 'connect', 'copy', 'debug', 'delete', 'dir', 'disconnect', 'erase', 'more', 'reload', 'setup', 'ssh',
+  priv: ['clear counters', 'clock', 'connect', 'copy', 'debug', 'delete', 'dir', 'disconnect', 'erase', 'more', 'reload', 'setup', 'ssh',
     'telnet', 'terminal', 'undebug', 'write', 'show interfaces', 'show vtp counters'],
-  konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'default', 'enable', 'line', 'logging', 'mac', 'ntp',
+  konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'default', 'enable', 'line', 'logging', 'mac address-table notification', 'ntp',
     'service', 'snmp-server', 'spanning-tree uplinkfast', 'spanning-tree backbonefast', 'spanning-tree etherchannel', 'spanning-tree transmit', 'spanning-tree loopguard', 'username', 'vtp pruning', 'vtp interface', 'vtp file', 'ip dhcp', 'ip domain-name',
     'ip ssh', 'ip access-list', 'ip name-server', 'ip default-gateway', 'router'],
-  'konfig-if': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
+  'konfig-if': ['cdp', 'description', 'spanning-tree etherchannel',
     'switchport trunk pruning', 'switchport port-security', 'switchport voice'],
-  'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
+  'konfig-if-tartomany': ['cdp', 'description', 'spanning-tree etherchannel',
     'switchport trunk pruning', 'switchport port-security', 'switchport voice'],
   'konfig-if-l3': ['cdp', 'description', 'duplex', 'speed', 'ip helper-address', 'ip access-group', 'ip ospf', 'ip mtu'],
   'konfig-if-svi': ['description', 'ip helper-address', 'ip access-group', 'ip ospf', 'ip mtu'],

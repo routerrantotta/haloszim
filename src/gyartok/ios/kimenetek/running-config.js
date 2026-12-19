@@ -11,6 +11,7 @@
 
 import { vlanListaTomor } from './interfaces.js';
 import { stpGlobalisSorok, stpMstBlokk, stpPortSorok } from './stp.js';
+import { macPontos } from '../../../mag/ethernet.js';
 
 /**
  * A konfiguráció törzse (a „!”-től az „end”-ig).
@@ -27,6 +28,10 @@ export function konfiguracioTorzs(sw) {
   s.push('no aaa new-model', 'system mtu routing 1500');
   if (sw.l3 && sw.ipRouting) s.push('ip routing');
   if (sw.ecHash && sw.ecHash !== 'src-mac') s.push(`port-channel load-balance ${sw.ecHash}`);
+  if (sw.macOregedes !== undefined) s.push(`mac address-table aging-time ${sw.macOregedes}`);
+  for (const b of (sw.macTabla || []).filter((x) => x.statikus).sort((a, c) => a.vlan - c.vlan || a.mac.localeCompare(c.mac))) {
+    s.push(`mac address-table static ${macPontos(b.mac)} vlan ${b.vlan} interface ${b.port}`);
+  }
   // A VTP-beállítás a vlan.dat-ban van; a running-configban csak transparent módban látszik.
   if (sw.vtpMod === 'transparent') {
     if (sw.vtpTartomany) s.push(`vtp domain ${sw.vtpTartomany}`);
@@ -65,6 +70,8 @@ export function konfiguracioTorzs(sw) {
       else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
       if (p.nonegotiate) s.push(' switchport nonegotiate');
     }
+    if (p.sebessegBeall) s.push(` speed ${p.sebessegBeall}`);
+    if (p.duplexBeall) s.push(` duplex ${p.duplexBeall}`);
     if (p.logikai && p.minLinks > 1) s.push(` port-channel min-links ${p.minLinks}`);
     if (p.csatorna) s.push(` channel-group ${p.csatorna.po.replace('Port-channel', '')} mode ${p.csatorna.mod}`);
     s.push(...stpPortSorok(sw, p));

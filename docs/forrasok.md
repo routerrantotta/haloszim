@@ -566,3 +566,12 @@ A protokoll-adatok (hello-, hold-, advertisement-idők, a virtuális MAC-ek, a c
 RFC 5798 (VRRPv3), RFC 3768 (VRRPv2), RFC 2281 (HSRP, tájékoztató jellegű); a GLBP dokumentált, de nem szabványos protokoll.
 A feladatok szövege saját megfogalmazás.
 
+## v0.23, Ethernet, MAC-tábla, DTP (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: a `show mac address-table` (Type oszlop, `Total Mac Addresses` sor), `show mac address-table count` és `aging-time` kimenete,
+a `show dtp` és `show dtp interface` sorai (TOS/TAS/TNS/TOT/TAT/TNT jelölések, a számlálók), a `show interfaces <port>` duplex/sebesség sora és a CRC / late collision számlálók,
+a `show interfaces status` „a-full / a-100” jelölése, a `%CDP-4-DUPLEX_MISMATCH` üzenet pontos alakja, a `speed 1000` elutasításának üzenete Fast Ethernet porton,
+valamint a RouterOS `/interface bridge host print` oszlopai és a `ageing-time` megengedett tartománya.
+
+Az IEEE 802.3 automatikus egyeztetés (clause 28) és a párhuzamos felismerés egyszerűsítve van modellezve: a rögzített oldalú link automatikus párja half duplexre áll.
+A feladatok szövege saját megfogalmazás.

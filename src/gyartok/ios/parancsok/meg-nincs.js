@@ -16,16 +16,16 @@ const MEG_NINCS = '(a szimulátorban még nincs meg)';
 /** Mód → a még hiányzó parancsok nevei (több szóból is állhat, pl. „switchport trunk”). */
 const LISTA = {
   felhasznalo: ['connect', 'disconnect', 'ping', 'ssh', 'telnet', 'terminal', 'traceroute', 'show interfaces', 'show vtp counters', 'show spanning-tree detail'],
-  priv: ['clear', 'clock', 'connect', 'copy', 'debug', 'delete', 'dir', 'disconnect', 'erase', 'more',
+  priv: ['clear counters', 'clock', 'connect', 'copy', 'debug', 'delete', 'dir', 'disconnect', 'erase', 'more',
     'ping', 'reload', 'setup', 'ssh', 'telnet', 'terminal', 'traceroute', 'undebug', 'write', 'show interfaces', 'show vtp counters'],
   konfig: ['aaa', 'access-list', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'default', 'enable', 'ip',
-    'line', 'logging', 'mac', 'ntp', 'service', 'snmp-server', 'username',
+    'line', 'logging', 'mac address-table notification', 'ntp', 'service', 'snmp-server', 'username',
     'spanning-tree uplinkfast', 'spanning-tree backbonefast', 'spanning-tree etherchannel', 'spanning-tree transmit',
     'spanning-tree loopguard', 'spanning-tree mst forward-time', 'spanning-tree mst hello-time', 'spanning-tree mst max-age',
     'spanning-tree mst max-hops', 'vtp pruning', 'vtp interface', 'vtp file'],
-  'konfig-if': ['cdp', 'description', 'duplex', 'ip', 'spanning-tree etherchannel', 'speed',
+  'konfig-if': ['cdp', 'description', 'ip', 'spanning-tree etherchannel',
     'switchport port-security', 'switchport voice'],
-  'konfig-if-tartomany': ['cdp', 'description', 'duplex', 'spanning-tree etherchannel', 'speed',
+  'konfig-if-tartomany': ['cdp', 'description', 'spanning-tree etherchannel',
     'switchport port-security', 'switchport voice'],
 };
 
@@ -44,15 +44,8 @@ export function megNincsBol(lista) {
   );
 }
 
-export const megNincsParancsok = [...megNincsBol(LISTA), {
-  // Egy port teljes „show interfaces” kimenete a 2960-on még nincs meg (a „… switchport” alakja igen).
-  modok: ['felhasznalo', 'priv'],
-  szavak: [{ szo: 'show', sugo: MEG_NINCS }, { szo: 'interfaces', sugo: MEG_NINCS }, { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az interfész neve' }],
-  nincsMeg: true,
-  vegrehajt(ctx) {
-    ctx.kiir('[Szimulátor] A(z) „show interfaces <port>” parancs a valódi eszközön létezik, de a szimulátorban még nincs meg.', '');
-  },
-}];
+export const megNincsParancsok = megNincsBol(LISTA);
+
 
 /** A router még hiányzó parancsai. */
 export const routerMegNincsParancsok = megNincsBol({
