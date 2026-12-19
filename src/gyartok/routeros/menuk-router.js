@@ -26,6 +26,7 @@ import { mtCimSzinkron } from '../../modell/mikrotik-router.js';
 import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKonfig, mtSzabalyElemez } from '../../mag/bgp.js';
 import { tabla4 } from '../../mag/utvonal.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
+import { arpLista } from './menuk-arp.js';
 import { vrrpLista, ipv6AddressLista, ipv6RouteLista } from './menuk-fhrp.js';
 import { filterLista, natLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
 
@@ -537,10 +538,49 @@ const bgpAdvertisements = {
 // A menüfa
 // ---------------------------------------------------------------------------
 
+/** arp-timeout értéke: auto | 30s | 5m | 1h → másodperc (null = auto). */
+function arpIdoElemez(v, sw, t) {
+  if (v === 'auto') return { ok: true, ertek: null };
+  const m = /^(\d+)(s|m|h)?$/.exec(v);
+  if (!m) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+  return { ok: true, ertek: Number(m[1]) * ({ s: 1, m: 60, h: 3600 }[m[2] || 's']) };
+}
+
+function arpIdoSzoveg(mp) {
+  if (mp === null || mp === undefined) return 'auto';
+  if (mp % 3600 === 0) return `${mp / 3600}h`;
+  if (mp % 60 === 0) return `${mp / 60}m`;
+  return `${mp}s`;
+}
+
 const routerInterface = {
   ...interfaceLista,
+  tulajdonsagok: [
+    ...interfaceLista.tulajdonsagok,
+    {
+      nev: 'arp', tipus: 'enum', ertekek: ['enabled', 'disabled', 'proxy-arp', 'reply-only'], alap: 'enabled',
+      ertekSugo: {
+        enabled: 'Normál ARP (gyári)', disabled: 'Nincs ARP az interfészen (csak statikus /ip arp sorok)',
+        'proxy-arp': 'A router a saját MAC-jével felel a más hálózatba tartozó címek kérdéseire', 'reply-only': 'Felel a kérdésekre, de maga nem kérdez és nem tanul',
+      },
+      sugo: 'Az ARP működése az interfészen (proxy-arp: más hálózat címeire is válaszol)',
+      olvas: (e) => e.elem.arp || 'enabled',
+      ir: (e, v) => { e.elem.arp = v === 'enabled' ? undefined : v; },
+    },
+    {
+      nev: 'arp-timeout', tipus: 'szoveg', alap: 'auto', elemez: arpIdoElemez, sugo: 'Meddig marad meg egy tanult ARP-sor (auto = a gyári; pl. 30s, 5m)',
+      olvas: (e) => arpIdoSzoveg(e.elem.arpIdo),
+      ir: (e, v) => { e.elem.arpIdo = v; },
+    },
+  ],
   zaszlok: interfaceLista.zaszlok.filter((z) => z.betu !== 'S'),
   utana: routerValtozott,
+};
+
+/** /interface ethernet: csak a fizikai portok (ugyanazokkal a tulajdonságokkal, köztük az arp és arp-timeout). */
+const routerEthernet = {
+  ...routerInterface,
+  elemek: (sw) => routerInterface.elemek(sw).filter((e) => e.fajta === 'ether'),
 };
 
 /** /interface vlan a routeren (router-on-a-stick): VLAN-interfész egy fizikai porton. */
@@ -560,6 +600,7 @@ export const ROUTER_MENUFA = {
       sugo: 'Interfészek: a router portjai',
       adat: routerInterface,
       almenuk: [
+        { nev: 'ethernet', sugo: 'Ethernet-portok: ARP-beállítások (arp, arp-timeout) és más portadatok', adat: routerEthernet, almenuk: [] },
         {
           nev: 'list',
           sugo: 'Interfészlisták (pl. WAN, LAN – a tűzfal szabályai hivatkozhatnak rájuk)',
@@ -593,10 +634,12 @@ export const ROUTER_MENUFA = {
             { nev: 'nat', sugo: 'Címfordítás (NAT): srcnat (masquerade, src-nat) és dstnat (port-továbbítás)', adat: natLista, almenuk: [] },
           ],
         },
+        { nev: 'arp', sugo: 'Az ARP-tábla: IP-cím → MAC-cím (statikus sort is felvehetsz)', adat: arpLista, almenuk: [] },
         { nev: 'route', sugo: 'A routing tábla: melyik hálózat merre érhető el', adat: ipRouteLista, almenuk: [] },
         { nev: 'service', sugo: 'A router saját szolgáltatásai (telnet, ssh, winbox …): tiltás, címkorlátozás', adat: serviceLista, almenuk: [] },
       ],
     },
+    { nev: 'tool', sugo: 'Eszközök: traceroute', almenuk: [] },
     { nev: 'log', sugo: 'A napló (pl. a tűzfal log=yes szabályainak bejegyzései)', adat: logMenu, almenuk: [] },
     {
       nev: 'routing',
@@ -639,6 +682,7 @@ export const ROUTER_EXPORT_SORREND = [
   ['routing', 'bgp', 'instance'],
   ['interface', 'list', 'member'],
   ['ip', 'address'],
+  ['ip', 'arp'],
   ['ipv6', 'address'],
   ['ip', 'firewall', 'address-list'],
   ['ip', 'firewall', 'filter'],

@@ -238,7 +238,7 @@ export function ujRouter4331(b = {}) {
     /** debug ip rip, debug ipv6 rip, debug ip|ipv6 ospf hello/adj, debug eigrp packets/neighbors, debug ip eigrp */
     debug: {
       rip: false, ripng: false, ospfHello: false, ospfAdj: false, ospf6Hello: false, ospf6Adj: false,
-      eigrp: false, eigrpCsomag: false, eigrpSzomszed: false, bgp: false, bgpUpdate: false,
+      eigrp: false, eigrpCsomag: false, eigrpSzomszed: false, bgp: false, bgpUpdate: false, arp: false, icmp: false,
     },
   };
 }

@@ -60,7 +60,7 @@ const showParancsok = [
 // ---------------------------------------------------------------------------
 
 /** A ping „folyamata”: 5 echo egymás után, a jelek (! . U) fokozatosan jelennek meg. */
-function pingFolyamat(r, cel, forras) {
+function pingFolyamat(r, cel, forras, { db = 5, ttl = null, varakozas = 2 } = {}) {
   return {
     folyamat: (kiir, kesz, hozzafuz) => {
       let jelek = '';
@@ -71,7 +71,7 @@ function pingFolyamat(r, cel, forras) {
       const idok = [];
       let i = 0;
       const egy = () => {
-        if (i >= 5 || !r.halozat) return vege();
+        if (i >= db || !r.halozat) return vege();
         i++;
         routerPing(r.halozat, r, cel, (e) => {
           if (e.fajta === 'valasz') {
@@ -81,16 +81,16 @@ function pingFolyamat(r, cel, forras) {
           else if (e.fajta === 'ido-lejart') fuz('&');
           else fuz('.');
           r.halozat.ora.utemez(e.fajta === 'elerhetetlen' ? 300 : 1, egy);
-        }, { forras });
+        }, { forras, ttl: ttl || undefined, varakozas: varakozas * 1000 });
       };
       const vege = () => {
-        if (!hozzafuz) kiir(jelek.padEnd(5, '.'));
-        const db = idok.length;
-        let sor = `Success rate is ${Math.round((db / 5) * 100)} percent (${db}/5)`;
-        if (db) {
+        if (!hozzafuz) kiir(jelek.padEnd(db, '.'));
+        const sikeres = idok.length;
+        let sor = `Success rate is ${Math.round((idok.length / db) * 100)} percent (${idok.length}/${db})`;
+        if (sikeres) {
           const min = Math.min(...idok);
           const max = Math.max(...idok);
-          const atl = Math.round(idok.reduce((a, b) => a + b, 0) / db);
+          const atl = Math.round(idok.reduce((a, b) => a + b, 0) / sikeres);
           sor += `, round-trip min/avg/max = ${min}/${atl}/${max} ms`;
         }
         kiir(sor);
@@ -101,7 +101,7 @@ function pingFolyamat(r, cel, forras) {
   };
 }
 
-function ping(ctx, { cim, forrasIf, forrasCim }) {
+function ping(ctx, { cim, forrasIf, forrasCim, repeat, size, timeout, ttl }) {
   const r = ctx.eszkoz;
   const v6 = cim.includes(':');
   const cel = v6 ? ipv6Normal(cim) : cim;
@@ -121,9 +121,11 @@ function ping(ctx, { cim, forrasIf, forrasCim }) {
       return;
     }
   }
-  const sorok = ['Type escape sequence to abort.', `Sending 5, 100-byte ICMP Echos to ${cel}, timeout is 2 seconds:`];
+  const db = repeat || 5;
+  const mp = timeout || 2;
+  const sorok = ['Type escape sequence to abort.', `Sending ${db}, ${size || 100}-byte ICMP Echos to ${cel}, timeout is ${mp} second${mp === 1 ? '' : 's'}:`];
   if (forras) sorok.push(`Packet sent with a source address of ${forras}`);
-  ctx.kiir(...sorok, pingFolyamat(r, cel, forras));
+  ctx.kiir(...sorok, pingFolyamat(r, cel, forras, { db, ttl, varakozas: mp }));
 }
 
 // ---------------------------------------------------------------------------
@@ -197,6 +199,26 @@ const CIM4 = { param: 'ipv4', kulcs: 'cim', sugo: 'A cél IPv4-címe' };
 const CIM6 = { param: 'ipv6', kulcs: 'cim', sugo: 'A cél IPv6-címe' };
 const PING = { szo: 'ping', sugo: 'Elérhető-e egy cím (ICMP echo)' };
 const FORRAS = { szo: 'source', sugo: 'A ping forráscíme (pl. a LAN-interfészé – így a visszautat is próbálja)' };
+const OPCIOK = [
+  { szo: 'repeat', sugo: 'Hány echo-t küldjön (alapból 5)', p: { param: 'szam', kulcs: 'repeat', min: 1, max: 100, sugo: 'Az echók száma' } },
+  { szo: 'size', sugo: 'A csomag mérete bájtban (alapból 100)', p: { param: 'szam', kulcs: 'size', min: 36, max: 18024, sugo: 'Méret (bájt)' } },
+  { szo: 'timeout', sugo: 'Meddig vár egy válaszra (másodperc, alapból 2)', p: { param: 'szam', kulcs: 'timeout', min: 0, max: 3600, sugo: 'Másodperc' } },
+  { szo: 'ttl', sugo: 'Az echo TTL-je (alapból 255): a TTL-lejárat kipróbálásához', p: { param: 'szam', kulcs: 'ttl', min: 1, max: 255, sugo: 'A kezdő TTL' } },
+];
+
+/** A ping kapcsolói rögzített sorrendben: minden nem üres részhalmaz külön parancs (repeat, size, timeout, ttl). */
+function pingKapcsolok() {
+  const lista = [];
+  for (let m = 1; m < 1 << OPCIOK.length; m++) {
+    const szavak = [PING, CIM4];
+    OPCIOK.forEach((o, i) => {
+      if (m & (1 << i)) szavak.push({ szo: o.szo, sugo: o.sugo }, o.p);
+    });
+    lista.push({ modok: EXEC, szavak, vegrehajt: ping });
+  }
+  return lista;
+}
+
 const TRACE = { szo: 'traceroute', sugo: 'Merre jutnak el a csomagok a célig (ugrásonként)' };
 
 // ---------------------------------------------------------------------------
@@ -220,6 +242,7 @@ function mindKi(ctx) {
 
 const egyebParancsok = [
   { modok: EXEC, szavak: [PING, CIM4], vegrehajt: ping },
+  ...pingKapcsolok(),
   { modok: EXEC, szavak: [PING, CIM6], vegrehajt: ping },
   ...[CIM4, CIM6].flatMap((cim) => [
     { modok: EXEC, szavak: [PING, cim, FORRAS, { param: 'interfesz', kulcs: 'forrasIf', sugo: 'Erről az interfészről (annak címével) induljon' }], vegrehajt: ping },

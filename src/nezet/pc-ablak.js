@@ -7,7 +7,7 @@
 import { Terminal } from './terminal.js';
 import { PcMunkamenet } from '../cli/pc-munkamenet.js';
 import { gepcimHiba, ervenyesIp, egyHalozat, ipSzoveg } from '../mag/ip.js';
-import { ipBeallit } from '../mag/vegpont.js';
+import { ipBeallit, gratuitousArp } from '../mag/vegpont.js';
 import { ipv6Elemez, ipv6Normal, linkLocalE, csoportcimE } from '../mag/ipv6.js';
 
 function elem(tag, osztaly, szoveg) {
@@ -148,6 +148,7 @@ export class PcAblak {
     if (atjaro !== '' && !ervenyesIp(atjaro)) return this.jelez('Érvénytelen átjárócím.', true, this.mezok.atjaro);
 
     ipBeallit(this.pc, { ip, maszk, atjaro, ...v6 });
+    gratuitousArp(this.munkamenet.halozat, this.pc);
     if (atjaro !== '' && !egyHalozat(ip, atjaro, maszk)) {
       this.jelez('Mentve – de figyelem: az átjáró nincs a gép hálózatában, így nem használható.');
     } else {

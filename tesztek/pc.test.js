@@ -61,7 +61,7 @@ test('ping IP-cím nélkül, másik hálózatba, ARP-válasz nélkül, -n kapcso
 test('ping hibás címre és paraméter nélkül', () => {
   const f = vlanFeladat();
   assert.deepEqual(pc(f, 'PC1', 'ping abc'), ['Ping request could not find host abc. Please check the name and try again.', '']);
-  assert.equal(pc(f, 'PC1', 'ping')[1], 'Usage: ping [-n count] target_name');
+  assert.equal(pc(f, 'PC1', 'ping')[1], 'Usage: ping [-n count] [-l size] [-i TTL] target_name');
   assert.equal(pc(f, 'PC1', 'pong')[0], "'pong' is not recognized as an internal or external command,");
 });
 

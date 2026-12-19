@@ -53,7 +53,7 @@ export const routerMegNincsParancsok = megNincsBol({
     'show ipv6 neighbors'],
   priv: ['clock', 'connect', 'copy', 'delete', 'dir', 'disconnect', 'erase', 'more', 'reload', 'setup', 'ssh', 'telnet', 'terminal',
     'show version', 'show clock', 'show cdp', 'show startup-config', 'show ipv6 neighbors',
-    'debug ip icmp', 'debug ip ospf events', 'debug ip ospf packet', 'clear arp-cache', 'clear ip ospf counters'],
+    'debug ip ospf events', 'debug ip ospf packet', 'clear ip ospf counters'],
   konfig: ['aaa', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'enable', 'line', 'logging', 'ntp', 'service',
     'snmp-server', 'username', 'ip dhcp', 'ip domain-name', 'ip ssh', 'ip name-server',
     'ipv6 dhcp', 'ipv6 access-list', 'parameter-map'],

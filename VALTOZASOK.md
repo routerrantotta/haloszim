@@ -2,6 +2,20 @@
 
 A legújabb van felül.
 
+## v0.24 – 2026-12-19 – Hálózati réteg: ARP, ICMP, ping, TTL, traceroute
+
+- **Új feladatok („Hálózati réteg”, Cisco és MikroTik, bemutatóval):** `retegek-1` (ARP és ping: ARP-tábla a PC-n és a routeren, statikus ARP, hibás statikus sor, ARP-időkorlát, proxy ARP),
+  `retegek-2` (TTL, traceroute, ICMP: hiányzó visszaút, `tracert` / `traceroute` / `/tool traceroute`, lejáró csomag, ping-kapcsolók), `retegek-gyak` (hibakeresés: routing-hurok és hibás statikus ARP-sor).
+- **ARP (motor):** statikus sor (nem évül el, nem írható felül), dinamikus sor öregedése interfészenként (Cisco gyári 4 óra), proxy ARP, gratuitous ARP (a tanult sor frissítése, DUPADDR napló), `reply-only` és `disabled` mód.
+- **IOS:** `arp <ip> <mac> arpa`, `no arp`, `arp timeout`, `ip proxy-arp`, `show arp`, `show ip arp [ip|interfész]`, `clear arp-cache`, `clear ip arp`, `debug arp`, `debug ip icmp`;
+  `ping … repeat N size N timeout N ttl N` (`&` = lejárt TTL); a running-config és a `show interfaces` kiírja az ARP-beállításokat.
+- **RouterOS:** `/ip arp` (statikus sor felvétele, módosítása, törlése; a tanult sor D jelzővel, csak olvasható), `/interface ethernet` (`arp=`, `arp-timeout=`), `/ping … ttl= size=`, új `/tool traceroute`; az export kiírja.
+- **PC:** `ping -i TTL`, `ping -l méret`, `arp -a`, `arp -s`, `arp -d`; a gép IP-címének mentésekor gratuitous ARP megy.
+- **Céltípusok:** `arp-statikus`, `arp-idokorlat`, `proxy-arp` (src/feladat/ellenorzo-arp.js).
+- Egyszerűsítések: a MikroTik „auto” ARP-időkorlát nem évül el; a traceroute 3 próbát küld ugrásonként; az L3 switch (3560) ARP-parancsai még nincsenek.
+- A leckékhez a weboldalon még nincs link (a feladatok: ?feladat=retegek-1, retegek-2, retegek-gyak, MikroTiknél &gyarto=mikrotik).
+- Tesztek: új tesztek/arp.test.js; a bemutatók 6 új esettel; 485 teszt.
+
 ## v0.23 – 2026-12-19 – Ethernet, MAC-tábla, DTP
 
 - **Új feladatok („Kapcsolás”, Cisco és MikroTik, bemutatóval):** `switching-1` (Ethernet és MAC-tábla: tanulás, törlés, statikus sor, öregedés; Cisco: kézi sebesség és duplex),

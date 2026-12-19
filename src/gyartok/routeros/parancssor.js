@@ -19,7 +19,7 @@ import { ipv6Elemez, ipv6Szoveg } from '../../mag/ipv6.js';
 import { gyoker } from './fa.js';
 import { vlanListaElemez, interfeszKeres, hidKeres } from '../../modell/mikrotik.js';
 import { ipSzam, ipSzoveg } from '../../mag/ip.js';
-import { tablaKiir, reszletesKiir, exportKiir, identityKiir, routerPingFolyamat, sorszamok } from './kimenetek.js';
+import { tablaKiir, reszletesKiir, exportKiir, identityKiir, routerPingFolyamat, routerTraceFolyamat, sorszamok } from './kimenetek.js';
 import { l3Portok } from '../../mag/l3.js';
 
 // ---------------------------------------------------------------------------
@@ -82,6 +82,7 @@ const PARANCS_SUGO = {
   monitor: 'Az elem működés közbeni állapota (STP: gyökérhíd, port szerepe)',
   export: 'A beállítások kiírása parancsként (ebből a menüből és az almenükből)',
   ping: 'Ping egy IP-címre (az eszköz saját címéről)',
+  traceroute: 'Útvonalkövetés: melyik routereken át jut el a csomag a célig (ugrásonként 3 próba)',
   move: 'Elem áthelyezése a listában (move <melyiket> <ez elé>)',
   'reset-counters': 'A számlálók nullázása',
 };
@@ -89,6 +90,7 @@ const PARANCS_SUGO = {
 /** Egy menüben elérhető parancsok. */
 export function parancsok(menu) {
   if (!menu.szulo) return ['export', 'ping'];
+  if (menu.nev === 'tool' && !menu.adat) return ['export', 'traceroute'];
   const a = menu.adat;
   if (!a) return ['export'];
   if (!a.lista) return ['export', 'print', 'set'];
@@ -111,7 +113,13 @@ function nevesParameterek(parancs, menu) {
     return [
       { nev: 'count', tipus: 'szam', min: 1, max: 100, sugo: 'Hány pinget küldjön (alapból 4)' },
       { nev: 'src-address', tipus: 'ipv4', sugo: 'A ping forráscíme (az eszköz egyik saját címe; alapból a kimenő interfészé)' },
+      { nev: 'ttl', tipus: 'szam', min: 1, max: 255, sugo: 'A csomag TTL-je (alapból 64): a TTL-lejárat kipróbálásához' },
+      { nev: 'size', tipus: 'szam', min: 28, max: 65535, sugo: 'A csomag mérete bájtban (alapból 56 bájt adat)' },
+      { nev: 'interval', tipus: 'szoveg', sugo: 'A csomagok közti idő (a szimulátor 1 másodpercet használ)' },
     ];
+  }
+  if (parancs === 'traceroute') {
+    return [{ nev: 'src-address', tipus: 'ipv4', sugo: 'A próbák forráscíme (az eszköz egyik saját címe)' }];
   }
   if (parancs !== 'add' && parancs !== 'set') return [];
   return (menu.adat.tulajdonsagok || []).filter((t) => !t.csakOlvas);
@@ -410,7 +418,7 @@ function parancsFuttat(menu, parancs, tokenek, k) {
       numbers = t.szoveg;
       continue;
     }
-    if (parancs === 'ping' && cim === null) {
+    if ((parancs === 'ping' || parancs === 'traceroute') && cim === null) {
       cim = t.szoveg;
       continue;
     }
@@ -462,8 +470,11 @@ function parancsFuttat(menu, parancs, tokenek, k) {
       return run(numbers);
     }
     case 'ping':
-      if (cim === null) return kerdez('address: ', (v) => pingInditas(sw, v, ertekek.count, ertekek['src-address']));
-      return pingInditas(sw, cim, ertekek.count, ertekek['src-address']);
+      if (cim === null) return kerdez('address: ', (v) => pingInditas(sw, v, ertekek.count, ertekek['src-address'], ertekek));
+      return pingInditas(sw, cim, ertekek.count, ertekek['src-address'], ertekek);
+    case 'traceroute':
+      if (cim === null) return kerdez('address: ', (v) => traceInditas(sw, v, ertekek['src-address']));
+      return traceInditas(sw, cim, ertekek['src-address']);
     case 'add':
       return hozzaad(menu, ertekek, k);
     case 'set':
@@ -545,16 +556,23 @@ function kerdez(prompt, folytat) {
   return { kimenet: [], kerdes: { prompt, folytat } };
 }
 
-function pingInditas(sw, cim, db, forras) {
+function traceInditas(sw, cim, forras) {
+  const n = ipSzam(cim);
+  if (n === null || cim.includes(':')) return { kimenet: ['invalid value for argument address'] };
+  if (forras && !l3Portok(sw).some((p) => p.ip === forras)) return { kimenet: ['failure: src-address is not local'] };
+  return { kimenet: [routerTraceFolyamat(sw, ipSzoveg(n), forras || null)] };
+}
+
+function pingInditas(sw, cim, db, forras, opciok = {}) {
   if (cim.includes(':')) {
     const c = ipv6Elemez(cim.split('%')[0]);
     if (!c) return { kimenet: ['invalid value for argument address'] };
-    return { kimenet: [routerPingFolyamat(sw, ipv6Szoveg(c).toLowerCase(), db || 4, null)] };
+    return { kimenet: [routerPingFolyamat(sw, ipv6Szoveg(c).toLowerCase(), db || 4, null, { ttl: opciok.ttl, meret: opciok.size })] };
   }
   const n = ipSzam(cim);
   if (n === null) return { kimenet: ['invalid value for argument address'] };
   if (forras && !l3Portok(sw).some((p) => p.ip === forras)) return { kimenet: ['failure: src-address is not local'] };
-  return { kimenet: [routerPingFolyamat(sw, ipSzoveg(n), db || 4, forras)] };
+  return { kimenet: [routerPingFolyamat(sw, ipSzoveg(n), db || 4, forras, { ttl: opciok.ttl, meret: opciok.size })] };
 }
 
 /** add: a kötelező, de meg nem adott tulajdonságokat egyenként megkérdezi (mint a valódi eszköz). */
@@ -701,7 +719,7 @@ export function sugo(sor, k) {
   }
   const POZ_SUGO = { detail: 'részletes lista, minden beállítással', stats: 'a szabályok számlálói (bájt, csomag)', where: 'csak a feltételnek megfelelő elemek (pl. where chain=forward)', once: 'egyszeri kiírás' };
   for (const p of pozicios(u.parancs, u.menu)) if (p.startsWith(resz)) elemek.push({ nev: p, sugo: POZ_SUGO[p] || '' });
-  if (u.parancs === 'ping' && !vanPozicios) elemek.unshift({ nev: '<address>', sugo: 'a pingelendő IP-cím' });
+  if ((u.parancs === 'ping' || u.parancs === 'traceroute') && !vanPozicios) elemek.unshift({ nev: '<address>', sugo: u.parancs === 'ping' ? 'a pingelendő IP-cím' : 'a cél IP-címe' });
   return sugoSorok(PARANCS_SUGO[u.parancs], elemek);
 }
 

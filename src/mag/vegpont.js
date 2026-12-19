@@ -154,7 +154,7 @@ function ndFelold(h, pc, cim, cb) {
 
 /** Az ARP-gyorstár bővítése; a rá várakozók megkapják a választ. */
 function arpTanul(h, pc, ip, mac) {
-  pc.arpTabla[ip] = { mac, ido: h.ora.ido };
+  if (!(pc.arpTabla[ip] && pc.arpTabla[ip].statikus)) pc.arpTabla[ip] = { mac, ido: h.ora.ido };
   const a = allapot(pc);
   const var_ = a.arpVarok.get(ip);
   if (var_) {
@@ -474,6 +474,15 @@ export function vegpontFogad(h, pc, port, keret) {
   if (keret.tipus === 'arp') {
     const arp = keret.adat;
     if (!vanIp(pc) || arp.kuldoIp === '0.0.0.0') return;
+    // Gratuitous ARP: a feladó a saját címét hirdeti. Csak a meglévő bejegyzést frissítjük, újat nem tanulunk, nem válaszolunk.
+    if (arp.kuldoIp === arp.celIp) {
+      const b = pc.arpTabla[arp.kuldoIp];
+      if (b && !b.statikus) {
+        b.mac = arp.kuldoMac;
+        b.ido = h.ora.ido;
+      }
+      return;
+    }
     if (arp.celIp !== pc.ip) return;
     arpTanul(h, pc, arp.kuldoIp, arp.kuldoMac);
     if (arp.muvelet === 'keres') {
@@ -531,6 +540,25 @@ function ipv6Fogad(h, pc, port, keret) {
     return;
   }
   pingnek(pc, cs.icmp, cs.forras, cs.hop, cs.keses || 0);
+}
+
+/**
+ * Gratuitous ARP: a gép szórással bejelenti a saját IP–MAC párját (a feladó és a cél IP-je ugyanaz).
+ * Akinek már van bejegyzése erről a címről, az frissíti; új bejegyzést senki nem tanul belőle.
+ * Az IP-cím mentésekor a Windows is küld ilyet (ARP announcement).
+ */
+export function gratuitousArp(h, pc) {
+  if (!vanIp(pc) || !nic(pc).fent) return;
+  kuld(h, pc, {
+    celMac: SZORAS,
+    tipus: 'arp',
+    adat: { muvelet: 'keres', kuldoMac: pc.mac, kuldoIp: pc.ip, celMac: '000000000000', celIp: pc.ip },
+  });
+}
+
+/** Statikus ARP-bejegyzés a gépen (arp -s). */
+export function arpStatikus(pc, ip, mac) {
+  pc.arpTabla[ip] = { mac, ido: 0, statikus: true };
 }
 
 /**

@@ -8,10 +8,11 @@
  * válaszok megérkeznek): ezt egy { folyamat } elem jelzi a kimenetben.
  */
 
-import { egyPing, vanIp, vanIpv6, kovetkezoUgras, pcLinkLocal, tcpKapcsolodik, dnsKerdez, TCP_NYITVA } from '../mag/vegpont.js';
+import { arpStatikus, egyPing, vanIp, vanIpv6, kovetkezoUgras, pcLinkLocal, tcpKapcsolodik, dnsKerdez, TCP_NYITVA } from '../mag/vegpont.js';
 import { ervenyesIp } from '../mag/ip.js';
 import { ipv6Normal } from '../mag/ipv6.js';
 import { macKotojeles } from '../mag/ethernet.js';
+import { ALAP_TTL } from '../mag/vegpont.js';
 import { TORTENET_MERET } from './terminal-munkamenet.js';
 
 const PROMPT = 'C:\\>';
@@ -82,7 +83,7 @@ export class PcMunkamenet {
     else {
       kimenet.push(`'${szavak[0]}' is not recognized as an internal or external command,`,
         'operable program or batch file.', '',
-        '[Szimulátor] A gépen használható parancsok: ping, tracert, telnet, nslookup, ipconfig, arp -a, hostname, cls, help', '');
+        '[Szimulátor] A gépen használható parancsok: ping, tracert, telnet, nslookup, ipconfig, arp, hostname, cls, help', '');
     }
     for (const fn of this.figyelok) fn();
     return { kimenet, lapozhato: false };
@@ -92,9 +93,19 @@ export class PcMunkamenet {
   ping(arg) {
     let db = 4;
     let cel = null;
+    let ttl = ALAP_TTL;
+    let meret = 32;
     for (let i = 0; i < arg.length; i++) {
       const a = arg[i].toLowerCase();
-      if (a === '-n' || a === '/n') {
+      if (a === '-i' || a === '/i') {
+        const n = Number(arg[++i]);
+        if (!Number.isInteger(n) || n < 1 || n > 255) return ['Bad value for option -i, valid range is from 1 to 255.', ''];
+        ttl = n;
+      } else if (a === '-l' || a === '/l') {
+        const n = Number(arg[++i]);
+        if (!Number.isInteger(n) || n < 0 || n > 65500) return ['Bad value for option -l, valid range is from 0 to 65500.', ''];
+        meret = n;
+      } else if (a === '-n' || a === '/n') {
         const n = Number(arg[++i]);
         if (!Number.isInteger(n) || n < 1 || n > 100) {
           return ['Bad value for option -n, valid range is from 1 to 100.', ''];
@@ -112,11 +123,11 @@ export class PcMunkamenet {
     }
     const v6 = !ervenyesIp(cel);
     if (v6) cel = ipv6Normal(cel).toLowerCase();
-    return ['', `Pinging ${cel} with 32 bytes of data:`, { folyamat: (kiir, kesz) => this.pingFolyamat(cel, db, kiir, kesz) }];
+    return ['', `Pinging ${cel} with ${meret} bytes of data:`, { folyamat: (kiir, kesz) => this.pingFolyamat(cel, db, kiir, kesz, { ttl, meret }) }];
   }
 
   /** @private – a ping válaszai egyenként, ahogy megérkeznek */
-  pingFolyamat(cel, db, kiir, kesz) {
+  pingFolyamat(cel, db, kiir, kesz, { ttl = ALAP_TTL, meret = 32 } = {}) {
     const h = this.halozat;
     const pc = this.eszkoz;
     const v6 = cel.includes(':');
@@ -132,7 +143,7 @@ export class PcMunkamenet {
         fajtak.push(e);
         let szunet = 1000;
         if (e.fajta === 'valasz') {
-          kiir(v6 ? `Reply from ${cel}: time${ido(e.keses)}` : `Reply from ${cel}: bytes=32 time${ido(e.keses)} TTL=${e.ttl}`);
+          kiir(v6 ? `Reply from ${cel}: time${ido(e.keses)}` : `Reply from ${cel}: bytes=${meret} time${ido(e.keses)} TTL=${e.ttl}`);
           fogadva++;
           idok.push(e.keses || 0);
         } else if (e.fajta === 'idotullepes') {
@@ -156,7 +167,7 @@ export class PcMunkamenet {
         }
         if (elkuldve >= db) return vege();
         h.ora.utemez(szunet, egy);
-      });
+      }, { ttl });
     };
     const vege = () => {
       const elveszett = elkuldve - fogadva;
@@ -451,23 +462,38 @@ export class PcMunkamenet {
     return s;
   }
 
-  /** @private */
+  /** @private – arp -a [cím], arp -d [cím|*], arp -s <cím> <MAC> (statikus bejegyzés; a MAC-cím 00-11-22-33-44-55 alakú) */
   arp(arg) {
     const pc = this.eszkoz;
     const kapcsolo = (arg[0] || '').toLowerCase();
     if (kapcsolo === '-a' || kapcsolo === '-g') {
-      const sorok = Object.entries(pc.arpTabla);
+      const szuro = arg[1];
+      const sorok = Object.entries(pc.arpTabla).filter(([ip]) => !szuro || ip === szuro);
       if (sorok.length === 0) return ['No ARP Entries Found.', ''];
       const s = ['', `Interface: ${pc.ip || '0.0.0.0'} --- 0x2`, '  Internet Address      Physical Address      Type'];
-      for (const [ip, b] of sorok) s.push(`  ${ip.padEnd(22)}${macKotojeles(b.mac).toLowerCase().padEnd(22)}dynamic`);
+      for (const [ip, b] of sorok) s.push(`  ${ip.padEnd(22)}${macKotojeles(b.mac).toLowerCase().padEnd(22)}${b.statikus ? 'static' : 'dynamic'}`);
       s.push('');
       return s;
     }
     if (kapcsolo === '-d') {
-      pc.arpTabla = {};
+      const cel = arg[1];
+      if (!cel || cel === '*') {
+        pc.arpTabla = {};
+        return [''];
+      }
+      if (!ervenyesIp(cel)) return ['The parameter is incorrect.', ''];
+      if (!pc.arpTabla[cel]) return ['The specified entry was not found.', ''];
+      delete pc.arpTabla[cel];
       return [''];
     }
-    return ['', '[Szimulátor] Használat: arp -a (az ARP-gyorstár kiírása), arp -d (törlése)', ''];
+    if (kapcsolo === '-s') {
+      const [, cim, mac] = arg;
+      const hex = mac ? mac.replace(/[-:.]/g, '').toLowerCase() : '';
+      if (!cim || !ervenyesIp(cim) || !/^[0-9a-f]{12}$/.test(hex)) return ['The parameter is incorrect.', '', '[Szimulátor] Példa: arp -s 192.168.10.1 00-11-22-33-44-55', ''];
+      arpStatikus(pc, cim, hex);
+      return [''];
+    }
+    return ['', '[Szimulátor] Használat: arp -a [IP] (a gyorstár kiírása), arp -d [IP] (törlés), arp -s <IP> <MAC> (statikus bejegyzés, pl. 00-11-22-33-44-55)', ''];
   }
 }
 
@@ -478,8 +504,8 @@ function tuzfalasE(r) {
 }
 
 function pingHasznalat() {
-  return ['', 'Usage: ping [-n count] target_name', '',
-    '[Szimulátor] Példa: ping 192.168.10.13 (a -n után megadható, hány csomagot küldjön; alapból 4)', ''];
+  return ['', 'Usage: ping [-n count] [-l size] [-i TTL] target_name', '',
+    '[Szimulátor] Példa: ping 192.168.10.13 (a -n után megadható, hány csomagot küldjön; alapból 4; -i: a TTL; -l: az adatmező mérete)', ''];
 }
 
 function sugoSzoveg() {
@@ -492,7 +518,7 @@ function sugoSzoveg() {
     '[Szimulátor]   telnet <cím> <port> – TCP-kapcsolódás egy szolgáltatáshoz (pl. telnet 192.168.30.10 80 = webszerver)',
     '[Szimulátor]   nslookup <név> <szerver> – névfeloldás egy DNS-szervertől (UDP 53)',
     '[Szimulátor]   arp -a             – az ARP-gyorstár: melyik IP-címhez melyik MAC tartozik',
-    '[Szimulátor]   arp -d             – az ARP-gyorstár törlése',
+    '[Szimulátor]   arp -d             – az ARP-gyorstár törlése (arp -d <IP>: egy bejegyzés; arp -s <IP> <MAC>: statikus)',
     '[Szimulátor]   hostname           – a gép neve',
     '[Szimulátor]   cls                – a képernyő törlése',
     '',

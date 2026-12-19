@@ -34,6 +34,7 @@ import { STP_CELOK } from './ellenorzo-stp.js';
 import { CSATORNA_CELOK } from './ellenorzo-csatorna.js';
 import { KAPCSOLAS_CELOK } from './ellenorzo-kapcsolas.js';
 import { NAT_CELOK } from './ellenorzo-nat.js';
+import { ARP_CELOK } from './ellenorzo-arp.js';
 import { alinterfeszek } from '../mag/alinterfesz.js';
 import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
 import { FHRP_CELOK, FHRP_PROBA_CELOK } from './ellenorzo-fhrp.js';
@@ -69,6 +70,8 @@ const ALLAPOT_CELOK = {
   ...KAPCSOLAS_CELOK,
   /** Címfordítás (NAT / PAT) – lásd ellenorzo-nat.js. */
   ...NAT_CELOK,
+  /** ARP, proxy ARP – lásd ellenorzo-arp.js. */
+  ...ARP_CELOK,
   /** Csomagszűrés (ACL, ZBF, MikroTik tűzfal) – lásd ellenorzo-tuzfal.js. */
   ...TUZFAL_ALLAPOT_CELOK,
   /** Első ugrás redundancia (HSRP, VRRP, GLBP) – lásd ellenorzo-fhrp.js. */

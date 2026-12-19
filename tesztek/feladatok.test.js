@@ -14,7 +14,7 @@ const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'alinterfesz',
   'eigrp', 'eigrp-szomszed', 'eigrp-topologia', 'bgp', 'bgp-szomszed', 'bgp-ut', 'bgp-nem-hirdet', 'svi', 'routed-port', 'ip-routing',
   'stp-mod', 'stp-gyoker', 'stp-szerep', 'stp-edge', 'stp-guard', 'stp-regio', 'stp-hibaport', 'stp-prioritas', 'stp-koltseg',
   'tcp', 'dns', 'szures', 'acl-interfesz', 'acl-nincs', 'zona', 'zona-letezik', 'zbf-osztaly', 'zbf-szabalyzat', 'zbf-par', 'mt-cimlista', 'mt-lanc',
-  'mt-szabaly', 'mt-zaro', 'ec-csatorna', 'ec-hiba', 'ec-hash', 'ec-trunk', 'ec-l3', 'nat', 'nat-oldal',
+  'mt-szabaly', 'mt-zaro', 'ec-csatorna', 'ec-hiba', 'ec-hash', 'ec-trunk', 'ec-l3', 'nat', 'nat-oldal', 'arp-statikus', 'arp-idokorlat', 'proxy-arp',
   'fhrp', 'fhrp-szerep', 'glbp-fwd', 'track-obj', 'glbp-terheles',
   'mac-statikus', 'mac-tanult', 'mac-oregedes', 'link', 'port-mod'];
 

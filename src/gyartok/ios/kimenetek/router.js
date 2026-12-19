@@ -25,12 +25,20 @@ import { l3Portok } from '../../../mag/l3.js';
 import { aclKonfigSorok, vtyKonfigSorok } from '../parancsok/acl.js';
 import { zbfKonfigSorok } from '../parancsok/zbf.js';
 import { natKonfigSorok } from '../parancsok/nat.js';
+import { arpGlobalisSorok, arpInterfeszSorok } from '../parancsok/arp.js';
+import { portHalozataban, arpIdoHatar } from '../../../mag/router.js';
 
 /** Eltelt idő hh:mm:ss alakban (a routing táblában a RIP-útvonal kora). */
 export function kor(ms) {
   const s = Math.max(0, Math.floor(ms / 1000));
   const p = (x) => String(x).padStart(2, '0');
   return `${p(Math.floor(s / 3600))}:${p(Math.floor(s / 60) % 60)}:${p(s % 60)}`;
+}
+
+/** Másodperc → hh:mm:ss (az „ARP Timeout” sorhoz). */
+function arpIdoSzoveg(mp) {
+  const k = (n) => String(n).padStart(2, '0');
+  return `${k(Math.floor(mp / 3600))}:${k(Math.floor(mp / 60) % 60)}:${k(mp % 60)}`;
 }
 
 function most(r) {
@@ -341,19 +349,29 @@ export function showIpv6RipDatabase(r) {
 // show ip arp
 // ---------------------------------------------------------------------------
 
-export function showIpArp(r) {
+export function showIpArp(r, szuro = {}) {
   const s = ['Protocol  Address          Age (min)  Hardware Addr   Type   Interface'];
   const sorok = [];
   for (const p of l3Portok(r)) {
     if (p.ip && portFent(p) && p.tipus !== 'Serial') sorok.push([p.ip, '-', p.mac, p.nev]);
   }
   for (const [ip, b] of Object.entries(r.arpTabla)) {
+    if (b.statikus) {
+      const sp = l3Portok(r).find((p) => p.ip && portHalozataban(p, ip));
+      sorok.push([ip, '-', b.mac, sp ? sp.nev : '']);
+      continue;
+    }
     const port = l3Portok(r).find((p) => p.nev === b.port);
-    if (port && port.tipus !== 'Serial') sorok.push([ip, String(Math.floor((most(r) - b.ido) / 60000)), b.mac, b.port]);
+    if (!port || port.tipus === 'Serial') continue;
+    const hatar = arpIdoHatar(r, port);
+    if (hatar && most(r) - b.ido >= hatar) continue; // lejárt, a következő használatkor törlődik
+    sorok.push([ip, String(Math.floor((most(r) - b.ido) / 60000)), b.mac, b.port]);
   }
   sorok.sort((a, b) => ipSzam(a[0]) - ipSzam(b[0]));
   for (const [ip, kor_, mac, port] of sorok) {
-    s.push(`Internet  ${ip.padEnd(17)}${kor_.padStart(9)}   ${macPontos(mac)}  ARPA   ${port}`);
+    if (szuro.cim && ip !== szuro.cim) continue;
+    if (szuro.interfesz && port !== szuro.interfesz) continue;
+    s.push(`Internet  ${ip.padEnd(17)}${kor_.padStart(9)}   ${macPontos(mac)}  ARPA${port ? `   ${port}` : ''}`);
   }
   return s;
 }
@@ -394,7 +412,7 @@ export function showInterfaces(r, nev = null) {
       s.push('  Encapsulation ARPA, loopback not set', '  Keepalive not supported',
         '  Full Duplex, 1000Mbps, link type is auto, media type is RJ45');
     }
-    s.push('  ARP type: ARPA, ARP Timeout 04:00:00', '  Last input never, output never, output hang never',
+    s.push(`  ARP type: ARPA, ARP Timeout ${arpIdoSzoveg(p.arpIdo != null ? p.arpIdo : 14400)}`, '  Last input never, output never, output hang never',
       '  Last clearing of "show interface" counters never',
       '  Input queue: 0/375/0/0 (size/max/drops/flushes); Total output drops: 0',
       '  Queueing strategy: fifo', '  Output queue: 0/40 (size/max)',
@@ -419,6 +437,7 @@ export function routerKonfiguracio(r) {
   s.push(...trackKonfigSorok(r));
   s.push('!', '!', '!', '!');
   s.push(...zbfKonfigSorok(r));
+  s.push(...arpGlobalisSorok(r));
   for (const p of r.portok) {
     s.push(`interface ${p.nev}`);
     if (p.leiras) s.push(` description ${p.leiras}`);
@@ -430,6 +449,7 @@ export function routerKonfiguracio(r) {
     if (p.aclKi) s.push(` ip access-group ${p.aclKi} out`);
     if (p.mtu) s.push(` ip mtu ${p.mtu}`);
     if (p.natOldal) s.push(` ip nat ${p.natOldal}`);
+    s.push(...arpInterfeszSorok(p));
     if (p.zona) s.push(` zone-member security ${p.zona}`);
     s.push(...ospfInterfeszSorok(p.ospf, 'ip'));
     if (p.leallitva) s.push(' shutdown');

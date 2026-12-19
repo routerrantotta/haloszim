@@ -191,8 +191,10 @@ function elemExport(adat, e, sw) {
 /** Egy szekció sorai (fejléccel), vagy üres lista. */
 function szekcio(ut, sw) {
   if (ut.join(' ') === 'interface ethernet') {
-    const sorok = sw.portok.filter((p) => p.leallitva || p.komment).map((p) => {
+    const sorok = sw.portok.filter((p) => p.leallitva || p.komment || p.arp || p.arpIdo != null).map((p) => {
       const parok = [];
+      if (p.arp) parok.push(`arp=${p.arp}`);
+      if (p.arpIdo != null) parok.push(`arp-timeout=${p.arpIdo % 3600 === 0 ? `${p.arpIdo / 3600}h` : p.arpIdo % 60 === 0 ? `${p.arpIdo / 60}m` : `${p.arpIdo}s`}`);
       if (p.komment) parok.push(`comment=${ertekIr(p.komment)}`);
       if (p.leallitva) parok.push('disabled=yes');
       return `set [ find default-name=${p.nev} ] ${parok.join(' ')}`;
@@ -241,9 +243,9 @@ export function exportKiir(sw, menu, ora) {
 const PING_FEJ = '  SEQ HOST                                     SIZE TTL TIME       STATUS';
 
 /** Egy ping-sor a valódi kimenet oszlopaiban. */
-function pingSor(seq, cim, e) {
+function pingSor(seq, cim, e, meret = 56) {
   const eleje = `${String(seq).padStart(5)} ${cim.padEnd(40)}`;
-  if (e.fajta === 'valasz') return `${eleje} ${'56'.padStart(4)} ${String(e.ttl).padStart(3)} ${`${Math.round(e.keses || 0)}ms`.padEnd(10)}`.replace(/\s+$/, '');
+  if (e.fajta === 'valasz') return `${eleje} ${String(meret).padStart(4)} ${String(e.ttl).padStart(3)} ${`${Math.round(e.keses || 0)}ms`.padEnd(10)}`.replace(/\s+$/, '');
   return `${eleje}${' '.repeat(20)}timeout`;
 }
 
@@ -251,7 +253,7 @@ function pingSor(seq, cim, e) {
  * A ping (router és switch is): a mag routerPing-jével (útvonal-kereséssel, a kimenő interfész címéről).
  * A valódi eszközön a ping Ctrl+C-ig fut; itt a count (alapból 4) után megáll.
  */
-export function routerPingFolyamat(r, cel, db, forras = null) {
+export function routerPingFolyamat(r, cel, db, forras = null, { ttl = null, meret = 56 } = {}) {
   return {
     folyamat: (kiir, kesz) => {
       kiir(PING_FEJ);
@@ -274,16 +276,78 @@ export function routerPingFolyamat(r, cel, db, forras = null) {
         routerPing(h, r, cel, (e) => {
           if (e.fajta === 'valasz') {
             idok.push(Math.round(e.keses || 0));
-            kiir(pingSor(seq, cel, { ...e, ttl: e.ttl || 64 }));
+            kiir(pingSor(seq, cel, { ...e, ttl: e.ttl || 64 }, meret));
           } else if (e.fajta === 'elerhetetlen') {
             kiir(`${String(seq).padStart(5)} ${cel.padEnd(40)}${' '.repeat(20)}no route to host`);
           } else if (e.fajta === 'ido-lejart') {
             kiir(`${String(seq).padStart(5)} ${(e.kitol || cel).padEnd(40)}${' '.repeat(20)}TTL exceeded`);
           } else kiir(pingSor(seq, cel, e));
           h.ora.utemez(e.fajta === 'valasz' ? 1000 : 1, egy);
-        }, { varakozas: 1000, forras });
+        }, { varakozas: 1000, forras, ttl: ttl || undefined });
       };
       egy();
+    },
+  };
+}
+
+/** Ennyi egymás utáni, válasz nélküli ugrás után a szimulátor abbahagyja a nyomkövetést. */
+const TRACE_TURELEM = 5;
+
+const TRACE_FEJ = '# ADDRESS                          LOSS SENT    LAST     AVG    BEST   WORST STD-DEV STATUS';
+
+function ms1(n) {
+  return `${n.toFixed(1)}ms`;
+}
+
+/**
+ * /tool traceroute <cím>: ugrásonként 3 próba, egyre nagyobb TTL-lel; a sorok ugrásonként jelennek meg
+ * (a valódi eszköz folyamatosan frissíti a táblát, Ctrl+C-ig).
+ */
+export function routerTraceFolyamat(r, cel, forras = null) {
+  return {
+    folyamat: (kiir, kesz) => {
+      const h = r.halozat;
+      kiir('Columns: ADDRESS, LOSS, SENT, LAST, AVG, BEST, WORST, STD-DEV, STATUS', TRACE_FEJ);
+      let ttl = 1;
+      let ures = 0;
+      const ugras = () => {
+        if (!h || ttl > 30) return kesz();
+        const valaszok = [];
+        const egy = () => {
+          routerPing(h, r, cel, (e) => {
+            valaszok.push(e);
+            if (valaszok.length < 3) return h.ora.utemez(1, egy);
+            return sorKesz();
+          }, { ttl, varakozas: 1000, forras });
+        };
+        const sorKesz = () => {
+          const jok = valaszok.filter((v) => v.fajta !== 'idotullepes');
+          const kitol = jok.length ? jok[0].kitol : '';
+          const idok = jok.map((v) => Math.max(0.3, v.keses || 0));
+          const atl = idok.length ? idok.reduce((a, b) => a + b, 0) / idok.length : 0;
+          const szoras = idok.length ? Math.sqrt(idok.reduce((a, b) => a + (b - atl) ** 2, 0) / idok.length) : 0;
+          const veszt = Math.round(((3 - jok.length) / 3) * 100);
+          const elerhetetlen = jok.some((v) => v.fajta === 'elerhetetlen');
+          const cellaba = jok.some((v) => v.fajta === 'valasz');
+          const sor = [
+            String(ttl).padEnd(2), (kitol || '').padEnd(32), `${veszt}%`.padStart(4), '3'.padStart(5),
+            (idok.length ? ms1(idok[idok.length - 1]) : '').padStart(8), (idok.length ? ms1(atl) : '').padStart(8),
+            (idok.length ? ms1(Math.min(...idok)) : '').padStart(7), (idok.length ? ms1(Math.max(...idok)) : '').padStart(7),
+            (idok.length ? ms1(szoras) : '').padStart(7), jok.length ? (elerhetetlen ? 'host unreachable' : '') : 'timeout',
+          ].join(' ').replace(/\s+$/, '');
+          kiir(sor);
+          ures = jok.length ? 0 : ures + 1;
+          if (cellaba || elerhetetlen) return kesz();
+          if (ures >= TRACE_TURELEM) {
+            kiir('[Szimulátor] Több ugrás óta nem jön válasz – a valódi eszköz 30 ugrásig próbálkozna (megszakítás: Ctrl+C).');
+            return kesz();
+          }
+          ttl++;
+          return ugras();
+        };
+        egy();
+      };
+      ugras();
     },
   };
 }

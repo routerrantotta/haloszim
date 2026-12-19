@@ -102,7 +102,51 @@ export function portForras6(p) {
 // ---------------------------------------------------------------------------
 
 function arpKerdez(h, r, p, celIp) {
+  // MikroTik: arp=disabled | reply-only – az interfész nem kérdez (csak a statikus /ip arp sorok használhatók).
+  if (p.arp === 'disabled' || p.arp === 'reply-only') return;
   keretKuld(h, r, p, SZORAS, 'arp', { muvelet: 'keres', kuldoMac: p.mac, kuldoIp: p.ip, celMac: '000000000000', celIp });
+  arpNaplo(r, `IP ARP: creating incomplete entry for IP address: ${celIp} interface ${p.nev}`, `IP ARP: sent req src ${p.ip} ${macPontos(p.mac)}, dst ${celIp} 0000.0000.0000 ${p.nev}`);
+}
+
+/** Cisco gyári ARP-időkorlát: 4 óra (az „arp timeout” parancs másodpercben állítja). */
+export const ARP_IDOKORLAT_CISCO = 14400;
+
+/** Meddig érvényes egy dinamikus ARP-bejegyzés (ms; 0 = nem évül el). MikroTiken a gyári „auto” itt nem évül el. */
+export function arpIdoHatar(r, p) {
+  if (p && p.arpIdo != null) return p.arpIdo * 1000;
+  return r.gyarto === 'mikrotik' ? 0 : ARP_IDOKORLAT_CISCO * 1000;
+}
+
+/**
+ * Egy következő ugrás MAC-címe az ARP-táblából, a porton. A dinamikus bejegyzés a lejárat után törlődik,
+ * a statikus (arp … arpa, /ip arp add) a port hálózatában mindig érvényes.
+ */
+export function arpKeres(h, r, p, ip) {
+  const b = r.arpTabla[ip];
+  if (!b) return null;
+  if (b.statikus) return portHalozataban(p, ip) ? b : null;
+  if (b.port !== p.nev) return null;
+  const hatar = arpIdoHatar(r, p);
+  if (hatar && h.ora.ido - b.ido >= hatar) {
+    delete r.arpTabla[ip];
+    return null;
+  }
+  return b;
+}
+
+function macPontos(mac) {
+  return `${mac.slice(0, 4)}.${mac.slice(4, 8)}.${mac.slice(8, 12)}`;
+}
+
+/** A „debug arp” és a „debug ip icmp” sorai (Cisco; a MikroTik log-ja külön). */
+function arpNaplo(r, ...sorok) {
+  if (r.gyarto === 'mikrotik' || !r.debug || !r.debug.arp || !r.halozat) return;
+  for (const s of sorok) r.halozat.naplo(r, s);
+}
+
+function icmpNaplo(r, szoveg) {
+  if (r.gyarto === 'mikrotik' || !r.debug || !r.debug.icmp || !r.halozat) return;
+  r.halozat.naplo(r, szoveg);
 }
 
 function ndKerdez(h, r, p, cel) {
@@ -119,8 +163,8 @@ function ndKerdez(h, r, p, cel) {
  * küld, és a csomagot eldobja (mint a valódi router). Igazat ad, ha a csomag elment.
  */
 function kuld4Porton(h, r, p, kovetkezo, csomag) {
-  const b = r.arpTabla[kovetkezo];
-  if (b && b.port === p.nev) {
+  const b = arpKeres(h, r, p, kovetkezo);
+  if (b) {
     keretKuld(h, r, p, b.mac, 'ipv4', csomag);
     return true;
   }
@@ -237,8 +281,12 @@ function icmpHiba4(h, r, bePort, csomag, tipus, kod = 0, forrasIp = null) {
   }
   const icmp = { tipus, eredeti: eredetiFejlec(csomag) };
   if (kod) icmp.kod = kod;
+  if (tipus === 'ido-lejart') icmpNaplo(r, `ICMP: time exceeded (time to live) sent to ${csomag.forrasIp} (dest was ${csomag.celIp})`);
+  else icmpNaplo(r, `ICMP: dst (${csomag.celIp}) ${ELERHETETLEN_SZOVEG[kod] || 'unreachable'} sent to ${csomag.forrasIp}`);
   routerKuld4(h, r, csomag.forrasIp, { protokoll: 'icmp', icmp, keses: csomag.keses || 0 }, { forrasIp: forrasIp || bePort.ip });
 }
+
+const ELERHETETLEN_SZOVEG = { 0: 'net unreachable', 1: 'host unreachable', 3: 'port unreachable', 13: 'administratively prohibited' };
 
 function icmpHiba6(h, r, bePort, csomag, tipus) {
   if (hibaUzenet(csomag)) return;
@@ -282,13 +330,43 @@ export function routerFogad(h, r, p, keret) {
   return undefined;
 }
 
+/** Proxy ARP: a router a saját MAC-jével felel egy másik hálózatba tartozó cím kérdésére, ha tud oda útvonalat. */
+function proxyArpE(r, p, arp) {
+  if (arp.muvelet !== 'keres' || arp.celIp === p.ip || !tovabbitE(r)) return false;
+  if (r.gyarto === 'mikrotik' ? p.arp !== 'proxy-arp' : p.proxyArp === false) return false;
+  if (portHalozataban(p, arp.celIp)) return false; // a saját hálózat címére nem „proxizik”
+  const ut = keres4(r, ipSzam(arp.celIp));
+  return !!ut && ut.port !== NULL0 && ut.port !== p.nev;
+}
+
 function arpFogad(h, r, p, arp) {
   if (!p.ip || arp.kuldoIp === '0.0.0.0') return;
+  if (p.arp === 'disabled') return;
+  arpNaplo(r, `IP ARP: rcvd ${arp.muvelet === 'keres' ? 'req' : 'rep'} src ${arp.kuldoIp} ${macPontos(arp.kuldoMac)}, dst ${arp.celIp} ${p.nev}`);
+  // Gratuitous ARP: a feladó a saját címét hirdeti (kuldoIp = celIp). Csak a meglévő bejegyzést frissíti,
+  // újat nem tanul és nem válaszol rá. Ha a router saját címét hirdeti valaki más: címütközés.
+  if (arp.kuldoIp === arp.celIp) {
+    if (arp.kuldoIp === p.ip && arp.kuldoMac !== p.mac) {
+      h.naplo(r, `%IP-4-DUPADDR: Duplicate address ${p.ip} on ${p.nev}, sourced by ${macPontos(arp.kuldoMac)}`);
+      return;
+    }
+    const b = r.arpTabla[arp.kuldoIp];
+    if (b && !b.statikus && b.port === p.nev) {
+      b.mac = arp.kuldoMac;
+      b.ido = h.ora.ido;
+    }
+    return;
+  }
   // Cisco NAT: a kimenő oldali alhálózatba eső nyilvános (statikus / pool) címekre is a router válaszol.
   // FHRP: a virtuális IP-címre csak az aktív (master, AVG) router válaszol – a virtuális MAC-címmel.
   const virt = arp.muvelet === 'keres' && arp.celIp !== p.ip ? fhrpArp(r, p, arp.celIp, arp.kuldoMac) : null;
-  if (arp.celIp !== p.ip && !virt && !natArpCim(r, p, arp.celIp)) return;
-  r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
+  const proxy = !virt && proxyArpE(r, p, arp);
+  if (arp.celIp !== p.ip && !virt && !proxy && !natArpCim(r, p, arp.celIp)) return;
+  const regi = r.arpTabla[arp.kuldoIp];
+  // Statikus sort a dinamikus tanulás nem írja felül; reply-only interfészen a router nem tanul a kérdésekből.
+  if (!(regi && regi.statikus) && !(p.arp === 'reply-only' && arp.muvelet === 'keres')) {
+    r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
+  }
   const sor = allapot(r).arpSor.get(`${p.nev}|${arp.kuldoIp}`);
   if (sor) {
     allapot(r).arpSor.delete(`${p.nev}|${arp.kuldoIp}`);
@@ -297,6 +375,7 @@ function arpFogad(h, r, p, arp) {
   }
   if (arp.muvelet === 'keres') {
     const adat = { muvelet: 'valasz', kuldoMac: virt ? virt.mac : p.mac, kuldoIp: arp.celIp, celMac: arp.kuldoMac, celIp: arp.kuldoIp };
+    arpNaplo(r, `IP ARP: sent rep src ${arp.celIp} ${macPontos(adat.kuldoMac)}, dst ${arp.kuldoIp} ${macPontos(arp.kuldoMac)} ${p.nev}${proxy ? ' (proxy)' : ''}`);
     if (virt) h.kuld(r, p, { azon: ujKeretAzon(), forrasMac: virt.forrasMac, celMac: arp.kuldoMac, tipus: 'arp', adat });
     else keretKuld(h, r, p, arp.kuldoMac, 'arp', adat);
   }
@@ -349,11 +428,15 @@ function helyi4(h, r, p, cs, keret) {
   if (cs.protokoll === 'icmp') {
     const t = cs.icmp.tipus;
     if (t === 'echo-keres') {
+      icmpNaplo(r, `ICMP: echo reply sent, src ${cs.celIp}, dst ${cs.forrasIp}, topology BASE, dscp 0 topoid 0`);
       routerKuld4(h, r, cs.forrasIp, { protokoll: 'icmp', icmp: { tipus: 'echo-valasz', sorszam: cs.icmp.sorszam }, keses: cs.keses || 0 },
         { forrasIp: cs.celIp });
       return;
     }
     const sorszam = t === 'echo-valasz' ? cs.icmp.sorszam : cs.icmp.eredeti && cs.icmp.eredeti.sorszam;
+    if (t === 'echo-valasz') icmpNaplo(r, `ICMP: echo reply rcvd, src ${cs.forrasIp}, dst ${cs.celIp}, topology BASE, dscp 0 topoid 0`);
+    else if (t === 'ido-lejart') icmpNaplo(r, `ICMP: time exceeded rcvd from ${cs.forrasIp}`);
+    else if (t === 'elerhetetlen') icmpNaplo(r, `ICMP: dst (${cs.celIp}) ${ELERHETETLEN_SZOVEG[cs.icmp.kod || 0] || 'unreachable'} rcv from ${cs.forrasIp}`);
     const v = allapot(r).varok.get(sorszam);
     if (v) v({ tipus: t, kitol: cs.forrasIp, ttl: cs.ttl, keses: cs.keses || 0 });
     return;
@@ -422,6 +505,9 @@ function helyi6(h, r, p, cs, keret) {
       return;
     }
     const sorszam = t === 'echo-valasz' ? cs.icmp.sorszam : cs.icmp.eredeti && cs.icmp.eredeti.sorszam;
+    if (t === 'echo-valasz') icmpNaplo(r, `ICMP: echo reply rcvd, src ${cs.forrasIp}, dst ${cs.celIp}, topology BASE, dscp 0 topoid 0`);
+    else if (t === 'ido-lejart') icmpNaplo(r, `ICMP: time exceeded rcvd from ${cs.forrasIp}`);
+    else if (t === 'elerhetetlen') icmpNaplo(r, `ICMP: dst (${cs.celIp}) ${ELERHETETLEN_SZOVEG[cs.icmp.kod || 0] || 'unreachable'} rcv from ${cs.forrasIp}`);
     const v = allapot(r).varok.get(sorszam);
     if (v) v({ tipus: t, kitol: cs.forras, ttl: cs.hop, keses: cs.keses || 0 });
     return;
@@ -693,7 +779,7 @@ export function routerPing(h, r, cel, cb, { ttl, varakozas = ROUTER_PING_VARAKOZ
 /** Az ARP- és ND-bejegyzések törlése egy portról (pl. a link leesésekor). */
 export function szomszedTorol(r, portNev) {
   for (const t of [r.arpTabla, r.ndTabla]) {
-    for (const k of Object.keys(t)) if (t[k].port === portNev) delete t[k];
+    for (const k of Object.keys(t)) if (t[k].port === portNev && !t[k].statikus) delete t[k];
   }
 }
 

@@ -575,3 +575,16 @@ valamint a RouterOS `/interface bridge host print` oszlopai és a `ageing-time` 
 
 Az IEEE 802.3 automatikus egyeztetés (clause 28) és a párhuzamos felismerés egyszerűsítve van modellezve: a rögzített oldalú link automatikus párja half duplexre áll.
 A feladatok szövege saját megfogalmazás.
+
+## v0.24, Hálózati réteg: ARP, ICMP, ping, TTL, traceroute (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: a `show ip arp` (Protocol / Address / Age (min) / Hardware Addr / Type / Interface, a statikus sor „-” kora), a `show interfaces` „ARP type: ARPA, ARP Timeout 04:00:00” sora,
+az `arp timeout`, `ip proxy-arp`, `clear arp-cache` és az `arp <ip> <mac> arpa` parancsok, a `debug arp` és `debug ip icmp` sorai (IP ARP: rcvd/sent …, ICMP: time exceeded …),
+a Cisco `ping … repeat … size … ttl …` fejsora és a `&` (TTL lejárt) jel, a Cisco `traceroute` kimenete;
+a Windows `arp -a / -s / -d`, `ping -i -l` és `tracert` kimenete (a „TTL expired in transit” sor);
+a RouterOS `/ip arp print` (D, C, I jelzők, oszlopok), az `arp=` (enabled, disabled, proxy-arp, reply-only) és az `arp-timeout=` tulajdonság az `/interface ethernet` alatt,
+a `/ping … ttl= size=` (SIZE oszlop, „TTL exceeded” állapot) és a `/tool traceroute` oszlopai (ADDRESS, LOSS, SENT, LAST, AVG, BEST, WORST, STD-DEV, STATUS).
+
+Egyszerűsítések: a MikroTik gyári ARP-időkorlát (auto) itt „nem évül el”; a traceroute ugrásonként 3 próbát küld, 5 válasz nélküli ugrás után abbahagyja;
+az ARP-bejegyzés öregedése a használatkor derül ki, nem óramű törli; L3 switch (3560) ARP-parancsai még nincsenek.
+A feladatok szövege saját megfogalmazás.
