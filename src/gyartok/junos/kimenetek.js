@@ -6,7 +6,7 @@ import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
 const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'security-zone', 'rule-set', 'rule', 'from-zone', 'to-zone', 'pool', 'range', 'host', 'probe', 'test', 'policy',
-  'vrrp-group', 'vrrp-inet6-group', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
+  'vrrp-group', 'vrrp-inet6-group', 'static-ip', 'interface-mac-limit', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
 
 /** Több értéknél: „members [ A B ];”. */
 const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',
@@ -63,7 +63,7 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'encrypted-password', 'message', 'class', 'mac', 'aging-timer', 'root-login', 'protocol-version', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
   'virtual-address', 'virtual-inet6-address', 'virtual-link-local-address', 'authentication-type', 'authentication-key', 'advertise-interval',
-  'static-mac', 'speed', 'link-mode', 'global-mac-table-aging-time',
+  'packet-action', 'recovery-timeout', 'static-mac', 'speed', 'link-mode', 'global-mac-table-aging-time',
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
   'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group',
@@ -159,7 +159,7 @@ export function showMacTabla(sw, tabla, mac) {
     '   name                address             flags            interface'];
   for (const b of tabla) {
     const nev = sw.vlanok[b.vlan] ? sw.vlanok[b.vlan].nev : String(b.vlan);
-    ki.push(`   ${nev.padEnd(20)}${mac(b.mac).padEnd(20)}${(b.statikus ? 'S' : 'D').padEnd(10)}-      ${b.port}.0`);
+    ki.push(`   ${nev.padEnd(20)}${mac(b.mac).padEnd(20)}${(b.ps ? (sw.portok.some((p) => p.nev === b.port && p.ps && p.ps.sticky) ? 'P' : 'D') : b.statikus ? 'S' : 'D').padEnd(10)}-      ${b.port}.0`);
   }
   return ki;
 }

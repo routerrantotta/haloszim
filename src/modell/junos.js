@@ -18,6 +18,8 @@ import { csatornaValtozott } from '../mag/etherchannel.js';
 import { szomszedTorol } from '../mag/router.js';
 import { maszkSzoveg } from '../mag/ip.js';
 import { statikusUtak } from './junos-router.js';
+import { ps, psSzinkron, psHelyreallitasUtemez } from '../mag/portbiztonsag.js';
+import { snoop, dai } from '../mag/snooping.js';
 
 function ujPort(tipus, szam, hostname) {
   const nev = `${tipus}-${szam}`;
@@ -294,6 +296,88 @@ function macBeallitas(sw, c) {
   }
 }
 
+const SERTES = { drop: 'protect', 'drop-and-log': 'restrict', shutdown: 'shutdown', log: 'restrict' };
+
+/** switch-options … interface-mac-limit / persistent-learning → a motor port security-je. */
+function macKorlat(sw, c) {
+  let helyreall = null;
+  for (const p of sw.portok) {
+    const ut = ['switch-options', 'interface', `${p.nev}.0`];
+    const max = nevek(c, ...ut, 'interface-mac-limit')[0];
+    const ido = ertek(c, 'interfaces', p.nev, ...ESW, 'recovery-timeout');
+    if (ido !== undefined) helyreall = Number(ido);
+    if (max === undefined) {
+      if (p.ps) {
+        delete p.ps;
+        psSzinkron(sw, p);
+      }
+      continue;
+    }
+    const x = ps(p);
+    x.be = true;
+    x.max = Number(max);
+    x.mod = SERTES[ertek(c, ...ut, 'interface-mac-limit', max, 'packet-action')] || 'protect';
+    x.sticky = van(c, ...ut, 'persistent-learning');
+    const kezi = alatta(c, ['vlans']).filter((s) => s[2] === 'switch-options' && egysegNelkul(s[4] || '') === p.nev && s[5] === 'static-mac')
+      .map((s) => ({ mac: macBelso(s[6]), vlan: vlanSzam(c, s[1]), tipus: 'configured', ido: 0, latott: 0 }));
+    const tanult = x.cimek.filter((a) => a.tipus !== 'configured' && !kezi.some((k) => k.mac === a.mac))
+      .map((a) => ({ ...a, tipus: x.sticky ? 'sticky' : 'dynamic' }));
+    x.cimek = [...kezi, ...tanult].slice(0, x.max);
+    psSzinkron(sw, p);
+  }
+  sw.psRecovery = helyreall !== null;
+  if (helyreall !== null) sw.stp.errdisable.idokoz = helyreall;
+  for (const p of sw.portok) psHelyreallitasUtemez(sw, p);
+}
+
+/** vlans … forwarding-options dhcp-security → DHCP snooping és ARP inspection. */
+function dhcpVedelem(sw, c) {
+  const snoopVlanok = [];
+  const daiVlanok = [];
+  const felulir = new Map(); // port → megbízható-e
+  const engedett = {}; // vlan → statikus IP–MAC párok
+  let opt82 = false;
+  for (const n of nevek(c, 'vlans')) {
+    const ut = ['vlans', n, 'forwarding-options', 'dhcp-security'];
+    const vlan = vlanSzam(c, n);
+    if (vlan === null || !van(c, ...ut)) continue;
+    snoopVlanok.push(vlan);
+    if (van(c, ...ut, 'arp-inspection')) daiVlanok.push(vlan);
+    if (van(c, ...ut, 'option-82')) opt82 = true;
+    for (const g of nevek(c, ...ut, 'group')) {
+      const gu = [...ut, 'group', g];
+      const mod = van(c, ...gu, 'overrides', 'trusted') ? true : van(c, ...gu, 'overrides', 'untrusted') ? false : null;
+      for (const port of nevek(c, ...gu, 'interface')) {
+        if (mod !== null) felulir.set(egysegNelkul(port), mod);
+        for (const ip of nevek(c, ...gu, 'interface', port, 'static-ip')) {
+          const mac = ertek(c, ...gu, 'interface', port, 'static-ip', ip, 'mac');
+          if (mac) (engedett[vlan] = engedett[vlan] || []).push({ muvelet: 'permit', ip, mac: macBelso(mac) });
+        }
+      }
+    }
+  }
+  if (!sw.snoop && !snoopVlanok.length) return;
+  const s = snoop(sw);
+  s.be = snoopVlanok.length > 0;
+  s.vlanok = snoopVlanok;
+  s.opt82 = opt82;
+  const d = dai(sw);
+  d.vlanok = daiVlanok;
+  d.szurok = {};
+  sw.arpAclek = {};
+  for (const [vlan, sorok] of Object.entries(engedett)) {
+    sw.arpAclek[`static-ip-${vlan}`] = sorok;
+    d.szurok[vlan] = { nev: `static-ip-${vlan}`, statikus: false };
+  }
+  for (const p of sw.portok) {
+    // Junoson a trönk port alapból megbízható, az access port nem.
+    const megbizhato = s.be && (felulir.has(p.nev) ? felulir.get(p.nev) : p.mod === 'trunk');
+    p.snoopTrust = megbizhato;
+    p.daiTrust = megbizhato;
+    p.daiLimit = 0;
+  }
+}
+
 /** Az érvényes konfiguráció alkalmazása a switchre (csak ami változott, az hat a hálózatra). */
 export function alkalmaz(sw) {
   const c = sw.junos.ervenyes;
@@ -316,6 +400,7 @@ export function alkalmaz(sw) {
     const kapcsolt = p.leallitva !== uj.leallitva;
     if (p.ip !== uj.ip || p.routed !== uj.routed) szomszedTorol(sw, p.nev);
     if (p.routed !== uj.routed) stpKell = true;
+    if (van(c, 'interfaces', p.nev, 'disable')) p.errdisabled = null;
     Object.assign(p, uj);
     if (valtozott || vlanValtozott) macTorolPort(sw, p.nev);
     const linkValtozott = !p.logikai && linkBeallitas(c, p);
@@ -325,6 +410,8 @@ export function alkalmaz(sw) {
   irbk(sw, c);
   statikusUtak(sw, c);
   if (feszitofa(sw, c)) stpKell = true;
+  macKorlat(sw, c);
+  dhcpVedelem(sw, c);
   if (sw.portok.some((p) => p.logikai) || kotegValtozott) csatornaValtozott(sw);
   if (stpKell) stpValtozott(sw);
   if (sw.halozat) sw.halozat.esemeny({ tipus: 'allapot' });
@@ -340,6 +427,15 @@ export function bpduHibaTorol(sw, p) {
 
 const masol = (sorok) => sorok.map((s) => [...s]);
 export const egyezik = (a, b) => JSON.stringify(a.map((s) => s.join(' ')).sort()) === JSON.stringify(b.map((s) => s.join(' ')).sort());
+
+/** clear ethernet-switching recovery-timeout: a MAC-korlát miatt lezárt port visszakapcsolása. */
+export function portHibaTorol(sw, p) {
+  if (!p.errdisabled) return;
+  p.errdisabled = null;
+  if (p.ps) p.ps.sertes = 0;
+  p.leallitva = van(sw.junos.ervenyes, 'interfaces', p.nev, 'disable');
+  if (!p.leallitva) portValtozott(sw, p);
+}
 
 /** A jelölt konfiguráció érvényesítése. Visszaadja a hibákat (üres = sikerült). */
 export function commit(sw) {

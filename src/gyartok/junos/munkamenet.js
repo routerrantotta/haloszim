@@ -6,9 +6,9 @@
  */
 
 import { junosBelepo, junosHash } from '../../modell/junos-hitelesites.js';
-import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol } from '../../modell/junos.js';
+import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol, portHibaTorol } from '../../modell/junos.js';
 import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
-import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces, showInterfesz } from './kimenetek-switch.js';
+import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces, showInterfesz, showKotesek, showArpStat } from './kimenetek-switch.js';
 import { macTabla, macTorolDinamikus } from '../../mag/kapcsolas.js';
 import { macPontos, konfigSzoveg, setSorok, osszevetes, showVlans, showMacTabla, showInterfacesTerse } from './kimenetek.js';
 
@@ -27,6 +27,8 @@ function sema(sw) {
   const stpPort = (s) => { const n = s.replace(/\.0$/, ''); return fizikai(n) || ae(n) || s === 'all'; };
   const logikai = (s) => /^(irb\.\d+|(ge-0\/0\/\d+|xe-0\/1\/\d+|ae\d+)(\.0)?)$/.test(s);
   const logikaiAlak = (s) => (s.includes('.') ? s : `${s}.0`);
+  const logikaiPort = (s) => fizikai(s.replace(/\.0$/, '')) || ae(s.replace(/\.0$/, ''));
+  const macAlak = (s) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s);
   const irbNev = (s) => /^irb\.\d+$/.test(s);
   const cim = K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {}, { vege: true }) }, { lista: true });
   return K('', {
@@ -40,13 +42,43 @@ function sema(sw) {
       '*': V('<vlan-name>', 'A VLAN neve', nevJo, {
         'vlan-id': E('A VLAN száma (802.1Q)', '<1–4094>', vlanId),
         'l3-interface': E('A VLAN átjárója (IRB interfész)', '<irb.N>', irbNev),
+        'forwarding-options': K('A VLAN továbbítási beállításai', {
+          'dhcp-security': K('DHCP snooping', {
+            'arp-inspection': F('Hamis ARP kiszűrése (DAI)'),
+            'option-82': F('Option 82 beszúrása'),
+            group: K('Portcsoport saját beállításokkal', {
+              '*': V('<group-name>', 'A csoport neve', nevJo, {
+                overrides: K('Felülírás', { trusted: F('Megbízható port'), untrusted: F('Nem megbízható port') }, { egyErtek: true }),
+                interface: K('A csoport portjai', {
+                  '*': V('<interface-name>', 'Logikai port, pl. ge-0/0/23.0', logikaiPort, {
+                    'static-ip': K('Kézi IP–MAC pár', { '*': V('<cím>', 'IPv4-cím', ip4, { mac: E('A MAC-címe', '<mac>', macAlak) }, { hianyos: true }) }),
+                  }, { vege: true, alak: logikaiAlak }),
+                }, { lista: true }),
+              }, { hianyos: true }),
+            }),
+          }, { vege: true }),
+        }),
         'switch-options': K('Kapcsolási beállítások', {
           interface: K('Porthoz kötött beállítás', {
             '*': V('<interface-name>', 'Logikai port, pl. ge-0/0/0.0', (s) => fizikai(s.replace(/\.0$/, '')) || ae(s.replace(/\.0$/, '')), {
-              'static-mac': E('Kézzel felvett (statikus) MAC-cím', '<mac>', (s) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s)),
+              'static-mac': E('Kézzel felvett (statikus) MAC-cím', '<mac>', macAlak),
             }, { hianyos: true }),
           }),
         }),
+      }),
+    }),
+    'switch-options': K('Portonkénti kapcsolási védelmek', {
+      interface: K('Port', {
+        '*': V('<interface-name>', 'Logikai port, pl. ge-0/0/0.0', logikaiPort, {
+          'interface-mac-limit': K('Legfeljebb ennyi MAC-cím a porton', {
+            '*': V('<db>', '1–1000', szam(1, 1000), {
+              'packet-action': K('Mi történjen a korlát fölött', {
+                drop: F('Eldobja'), 'drop-and-log': F('Eldobja és naplózza'), shutdown: F('Lezárja a portot'),
+              }, { egyErtek: true }),
+            }, { vege: true }),
+          }, { egyErtek: true }),
+          'persistent-learning': F('A tanult címek megmaradnak'),
+        }, { alak: logikaiAlak }),
       }),
     }),
     interfaces: K('Interfészek', {
@@ -75,6 +107,7 @@ function sema(sw) {
                 vlan: K('VLAN-tagság', {
                   members: K('Mely VLAN(ok) tagja a port', { '*': V('<vlan>', 'VLAN neve, száma vagy all', tagJo, {}, { vege: true }) }, { lista: true }),
                 }),
+                'recovery-timeout': E('Lezárás után ennyi mp múlva visszakapcsol', '<10–3600>', szam(10, 3600)),
               }, { vege: true }),
               inet: K('IPv4 (routolt port vagy irb)', { address: cim }, { vege: true }),
             }),
@@ -167,6 +200,10 @@ const EXEC = {
       terse: K('Rövid összefoglaló', {}, { vege: true }),
       '*': V('<interface-name>', 'Egy port részletei', (x) => /^(ge|xe)-0\/[01]\/\d+$/.test(x), {}, { vege: true }),
     }),
+    'dhcp-security': K('DHCP snooping és ARP inspection', {
+      binding: F('A megtanult kötések'),
+      arp: K('ARP inspection', { inspection: K('ARP inspection', { statistics: F('Számlálók') }) }),
+    }),
     'spanning-tree': K('Feszítőfa', { bridge: F('A híd és a gyökér adatai'), interface: F('Portszerepek és állapotok') }),
     lacp: K('LACP', { interfaces: F('A kötegek tagjai') }),
     route: ROUTER_EXEC.show.gyerekek.route,
@@ -175,7 +212,12 @@ const EXEC = {
   ping: ROUTER_EXEC.ping,
   traceroute: ROUTER_EXEC.traceroute,
   clear: K('Törlés', {
-    'ethernet-switching': K('Kapcsolási adatok', { table: K('A tanult MAC-címek törlése', {}, { vege: true }) }),
+    'ethernet-switching': K('Kapcsolási adatok', {
+      table: K('A tanult MAC-címek törlése', {}, { vege: true }),
+      'recovery-timeout': K('MAC-korlát miatt lezárt port visszakapcsolása', {
+        interface: K('Melyik port', { '*': V('<interface-name>', 'Port, pl. ge-0/0/0.0', (x) => /^(ge|xe)-0\/[01]\/\d+(\.0)?$/.test(x), {}, { vege: true }) }),
+      }),
+    }),
     error: K('Hibaállapot törlése', {
       bpdu: K('BPDU-blokkolás', {
         interface: K('Port visszakapcsolása', { '*': V('<interface-name>', 'Port, pl. ge-0/0/10', (x) => /^(ge|xe)-0\/[01]\/\d+(\.0)?$/.test(x), {}, { vege: true }) }),
@@ -416,6 +458,13 @@ export class JunosMunkamenet {
       bpduHibaTorol(sw, p);
       return [];
     }
+    if (ut[0] === 'clear' && ut[2] === 'recovery-timeout') {
+      const p = sw.portok.find((x) => x.nev === ut[4].replace(/\.0$/, ''));
+      if (!p) return ['error: interface not found'];
+      portHibaTorol(sw, p);
+      return [];
+    }
+    if (ut[1] === 'dhcp-security') return ut[2] === 'binding' ? showKotesek(sw) : showArpStat(sw);
     if (ut[0] === 'show' && ut[1] === 'interfaces' && ut.length === 3 && ut[2] !== 'terse') return showInterfesz(sw, ut[2]);
     switch (k) {
       case 'show spanning-tree bridge':

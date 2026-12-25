@@ -20,7 +20,7 @@ export const SNOOPING_CELOK = {
   },
   snooping(f, c) {
     const s = f.eszkoz(c.eszkoz).snoop;
-    if (!s || !s.be) return nem(`${c.eszkoz}: a DHCP snooping nincs bekapcsolva (ip dhcp snooping).`);
+    if (!s || !s.be) return nem(`${c.eszkoz}: a DHCP snooping nincs bekapcsolva (${f.eszkoz(c.eszkoz).gyarto === 'juniper' ? 'vlans … forwarding-options dhcp-security' : 'ip dhcp snooping'}).`);
     return dontes(s.vlanok.includes(Number(c.vlan)), `${c.eszkoz}: DHCP snooping fut a ${c.vlan}. VLAN-ban.`, `${c.eszkoz}: a ${c.vlan}. VLAN nincs a snooping VLAN-jai között.`);
   },
   /** portok: a megbízható portok; nem: amelyek nem lehetnek azok. mezo: snoopTrust | daiTrust */

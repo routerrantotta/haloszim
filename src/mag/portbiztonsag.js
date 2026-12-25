@@ -85,7 +85,8 @@ export function psFogad(h, sw, port, vlan, keret) {
 
 function sertes(h, sw, port, keret) {
   const c = port.ps;
-  const uzenet = `%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address ${macPontos(keret.forrasMac)} on port ${port.nev}.`;
+  const junos = sw.gyarto === 'juniper';
+  const uzenet = junos ? `[Szimulátor] MAC-korlát átlépve a(z) ${port.nev} porton (idegen cím: ${macPontos(keret.forrasMac)}).` : `%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address ${macPontos(keret.forrasMac)} on port ${port.nev}.`;
   c.volt = true;
   if (c.mod === 'protect') {
     h.eldob(sw, port, keret, `Port security (protect): a(z) ${port.rovid} porton ismeretlen MAC-cím – a keretet csendben eldobta.`);
@@ -102,7 +103,7 @@ function sertes(h, sw, port, keret) {
     return;
   }
   h.eldob(sw, port, keret, `Port security (shutdown): a(z) ${port.rovid} porton ismeretlen MAC-cím – a port err-disabled lett.`);
-  h.naplo(sw, `%PM-4-ERR_DISABLE: psecure-violation error detected on ${port.rovid}, putting ${port.rovid} in err-disable state`);
+  if (!junos) h.naplo(sw, `%PM-4-ERR_DISABLE: psecure-violation error detected on ${port.rovid}, putting ${port.rovid} in err-disable state`);
   h.naplo(sw, uzenet);
   port.errdisabled = 'psecure-violation';
   port.errdisIdo = h.ora.ido;
@@ -129,7 +130,8 @@ export function psHelyreallitasUtemez(sw, port) {
     if (h.ora.ido - kezdet < sw.stp.errdisable.idokoz * 1000) return psHelyreallitasUtemez(sw, port);
     port.errdisabled = null;
     port.ps.sertes = 0;
-    h.naplo(sw, `%PM-4-ERR_RECOVER: Attempting to recover from psecure-violation err-disable state on ${port.rovid}`);
+    h.naplo(sw, sw.gyarto === 'juniper' ? `[Szimulátor] ${port.nev}: a recovery-timeout lejárt, a port visszakapcsolt.`
+      : `%PM-4-ERR_RECOVER: Attempting to recover from psecure-violation err-disable state on ${port.rovid}`);
     h.portValtozott(sw, port);
   });
 }

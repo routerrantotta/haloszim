@@ -312,3 +312,9 @@ test('Juniper VRRP bemutatók végigjátszhatók', () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
 });
+
+test('Juniper port security, DHCP snooping és DAI bemutatók végigjátszhatók', () => {
+  for (const azon of ['portsec-1', 'portsec-2', 'portsec-gyak', 'snoop-1', 'dai-1', 'snoop-gyak']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

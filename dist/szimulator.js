@@ -1,4 +1,4 @@
-/* Haloszim v0.42.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.43.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -4439,7 +4439,8 @@
   }
   function sertes(h, sw, port6, keret2) {
     const c = port6.ps;
-    const uzenet = `%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address ${macPontos(keret2.forrasMac)} on port ${port6.nev}.`;
+    const junos = sw.gyarto === "juniper";
+    const uzenet = junos ? `[Szimulátor] MAC-korlát átlépve a(z) ${port6.nev} porton (idegen cím: ${macPontos(keret2.forrasMac)}).` : `%PORT_SECURITY-2-PSECURE_VIOLATION: Security violation occurred, caused by MAC address ${macPontos(keret2.forrasMac)} on port ${port6.nev}.`;
     c.volt = true;
     if (c.mod === "protect") {
       h.eldob(sw, port6, keret2, `Port security (protect): a(z) ${port6.rovid} porton ismeretlen MAC-cím – a keretet csendben eldobta.`);
@@ -4455,7 +4456,7 @@
       return;
     }
     h.eldob(sw, port6, keret2, `Port security (shutdown): a(z) ${port6.rovid} porton ismeretlen MAC-cím – a port err-disabled lett.`);
-    h.naplo(sw, `%PM-4-ERR_DISABLE: psecure-violation error detected on ${port6.rovid}, putting ${port6.rovid} in err-disable state`);
+    if (!junos) h.naplo(sw, `%PM-4-ERR_DISABLE: psecure-violation error detected on ${port6.rovid}, putting ${port6.rovid} in err-disable state`);
     h.naplo(sw, uzenet);
     port6.errdisabled = "psecure-violation";
     port6.errdisIdo = h.ora.ido;
@@ -4477,7 +4478,7 @@
       if (h.ora.ido - kezdet < sw.stp.errdisable.idokoz * 1e3) return psHelyreallitasUtemez(sw, port6);
       port6.errdisabled = null;
       port6.ps.sertes = 0;
-      h.naplo(sw, `%PM-4-ERR_RECOVER: Attempting to recover from psecure-violation err-disable state on ${port6.rovid}`);
+      h.naplo(sw, sw.gyarto === "juniper" ? `[Szimulátor] ${port6.nev}: a recovery-timeout lejárt, a port visszakapcsolt.` : `%PM-4-ERR_RECOVER: Attempting to recover from psecure-violation err-disable state on ${port6.rovid}`);
       h.portValtozott(sw, port6);
     });
   }
@@ -4518,6 +4519,7 @@
     h.portValtozott(sw, port6);
     snoopHelyreallitasUtemez(sw, port6);
   }
+  var naplo5 = (h, sw, cisco2, junos) => h.naplo(sw, sw.gyarto === "juniper" ? `[Szimulátor] ${junos}` : cisco2);
   function snoopHelyreallitasUtemez(sw, port6) {
     const h = sw.halozat;
     const ok = port6.errdisabled;
@@ -4548,7 +4550,12 @@
       if (!megbizhato) {
         if (s2.verifyMac && keret2.forrasMac !== m.mac) {
           s2.eldobott += 1;
-          h.naplo(sw, `%DHCP_SNOOPING-5-DHCP_SNOOPING_MATCH_MAC_FAIL: DHCP_SNOOPING drop message because the chaddr doesn't match source mac, message type: DHCP${m.tipus.toUpperCase()}, chaddr: ${macPontos(m.mac)}, MAC sa: ${macPontos(keret2.forrasMac)}`);
+          naplo5(
+            h,
+            sw,
+            `%DHCP_SNOOPING-5-DHCP_SNOOPING_MATCH_MAC_FAIL: DHCP_SNOOPING drop message because the chaddr doesn't match source mac, message type: DHCP${m.tipus.toUpperCase()}, chaddr: ${macPontos(m.mac)}, MAC sa: ${macPontos(keret2.forrasMac)}`,
+            `DHCP-kérés eldobva (${port6.nev}): a kliens MAC-címe nem egyezik a keretével.`
+          );
           h.eldob(sw, port6, keret2, "DHCP snooping: a DHCP-üzenetben lévő MAC nem egyezik a keret forrás-MAC-címével.");
           return null;
         }
@@ -4559,7 +4566,12 @@
     }
     if (!megbizhato) {
       s2.eldobott += 1;
-      h.naplo(sw, `%DHCP_SNOOPING-5-DHCP_SNOOPING_UNTRUSTED_PORT: DHCP_SNOOPING drop message on untrusted port, message type: DHCP${m.tipus.toUpperCase()}, MAC sa: ${macPontos(keret2.forrasMac)}`);
+      naplo5(
+        h,
+        sw,
+        `%DHCP_SNOOPING-5-DHCP_SNOOPING_UNTRUSTED_PORT: DHCP_SNOOPING drop message on untrusted port, message type: DHCP${m.tipus.toUpperCase()}, MAC sa: ${macPontos(keret2.forrasMac)}`,
+        `DHCP-szerver üzenet (${m.tipus.toUpperCase()}) eldobva a nem megbízható ${port6.nev} porton.`
+      );
       h.eldob(sw, port6, keret2, `DHCP snooping: a(z) ${port6.rovid} nem megbízható port, ezért az innen jövő DHCP-szerver üzenetet (${m.tipus.toUpperCase()}) eldobta.`);
       return null;
     }
@@ -4592,7 +4604,7 @@
     const reszlet = `([${macPontos(a.kuldoMac)}/${a.kuldoIp}/${macPontos(a.celMac)}/${a.celIp}])`;
     const tilt = (kod, miert) => {
       st.eldobott += 1;
-      h.naplo(sw, `%SW_DAI-4-${kod}: 1 Invalid ARPs (${fajta2}) on ${port6.rovid}, vlan ${vlan}.${reszlet}`);
+      naplo5(h, sw, `%SW_DAI-4-${kod}: 1 Invalid ARPs (${fajta2}) on ${port6.rovid}, vlan ${vlan}.${reszlet}`, `ARP inspection: hamis ARP eldobva a(z) ${port6.nev} porton, VLAN ${vlan}.`);
       h.eldob(sw, port6, keret2, `ARP inspection: ${miert}`);
       return false;
     };
@@ -9164,7 +9176,7 @@
     return g.hitelesites ? `${g.hitelesites.mod}:${g.hitelesites.kulcs}` : "text:cisco";
   }
   var NEV = { init: "Init", listen: "Listen", speak: "Speak", standby: "Standby", active: "Active", backup: "Backup", master: "Master" };
-  function naplo5(h, r, uzenet, mtUzenet) {
+  function naplo6(h, r, uzenet, mtUzenet) {
     if (r.gyarto === "mikrotik") {
       if (!r.mtNaplo) r.mtNaplo = [];
       r.mtNaplo.push({ ido: h.ora.ido, temak: "system,info", uzenet: mtUzenet || uzenet });
@@ -9177,7 +9189,7 @@
     const cs = g.proto.toUpperCase();
     const szint = g.proto === "hsrp" ? "5" : "6";
     const hely = `${p2.nev} ${fam === 6 && g.proto !== "vrrp" ? "IPv6 " : ""}Grp ${g.szam}`;
-    naplo5(
+    naplo6(
       h,
       r,
       `%${cs}-${szint}-STATECHANGE: ${hely} state ${NEV[regi]} -> ${NEV[uj2]}`,
@@ -9266,7 +9278,7 @@
           if (ido4 === void 0 || h.ora.ido - ido4 > 6e4) {
             st.naplozott.set(forras, h.ora.ido);
             const nev4 = g.proto.toUpperCase();
-            naplo5(
+            naplo6(
               h,
               r,
               `%${nev4}-4-BADAUTH: Bad authentication from ${forras}, group ${g.szam}, remote state ${NEV[m.allapot] || m.allapot}`,
@@ -9492,7 +9504,7 @@
     const regi = st.sajatFwd;
     st.sajatFwd = sajat3 ? sajat3.n : null;
     if (st.sajatFwd && st.sajatFwd !== regi) {
-      naplo5(h, r, `%GLBP-6-FWDSTATECHANGE: ${p2.nev} Grp ${g.szam} Fwd ${st.sajatFwd} state Listen -> Active`, `glbp forwarder ${st.sajatFwd} active`);
+      naplo6(h, r, `%GLBP-6-FWDSTATECHANGE: ${p2.nev} Grp ${g.szam} Fwd ${st.sajatFwd} state Listen -> Active`, `glbp forwarder ${st.sajatFwd} active`);
       ingyenes(h, r, p2, g, fam, st.sajatFwd);
     }
   }
@@ -16395,7 +16407,7 @@
       naploz(c.eszkoz).localtime = helyi;
     };
   }
-  var naplo6 = [
+  var naplo7 = [
     ...par([LOGGING, HOST2, ip2("cim", "A naplószerver IP-címe")], (c, e2) => hostFel(c, e2.cim), (c, e2) => hostLe(c, e2.cim)),
     ...par([LOGGING, ip2("cim", "A naplószerver IP-címe")], (c, e2) => hostFel(c, e2.cim), (c, e2) => hostLe(c, e2.cim)),
     ...szintek,
@@ -16593,7 +16605,7 @@
       c.kiir(...snmp(c.eszkoz).trapHosztok.map((t) => `Notification host: ${t.cim}   udp-port: 162   type: trap   user: ${t.nev}   security model: v${t.verzio}`), "");
     })
   ];
-  var felugyeletParancsok = [...orak, ...naplo6, ...snmpParancsok];
+  var felugyeletParancsok = [...orak, ...naplo7, ...snmpParancsok];
   function felugyeletKonfigSorok(r) {
     const s2 = [];
     if (r.idozona) s2.push(`clock timezone ${r.idozona.nev} ${r.idozona.perc / 60}`);
@@ -30779,6 +30791,80 @@
       if (vlan !== null) macStatikusFelvesz(sw, vlan, macBelso(s2[6]), egysegNelkul(s2[4]));
     }
   }
+  var SERTES = { drop: "protect", "drop-and-log": "restrict", shutdown: "shutdown", log: "restrict" };
+  function macKorlat(sw, c) {
+    let helyreall = null;
+    for (const p2 of sw.portok) {
+      const ut = ["switch-options", "interface", `${p2.nev}.0`];
+      const max = nevek2(c, ...ut, "interface-mac-limit")[0];
+      const ido4 = ertek2(c, "interfaces", p2.nev, ...ESW, "recovery-timeout");
+      if (ido4 !== void 0) helyreall = Number(ido4);
+      if (max === void 0) {
+        if (p2.ps) {
+          delete p2.ps;
+          psSzinkron(sw, p2);
+        }
+        continue;
+      }
+      const x = ps(p2);
+      x.be = true;
+      x.max = Number(max);
+      x.mod = SERTES[ertek2(c, ...ut, "interface-mac-limit", max, "packet-action")] || "protect";
+      x.sticky = van3(c, ...ut, "persistent-learning");
+      const kezi2 = alatta(c, ["vlans"]).filter((s2) => s2[2] === "switch-options" && egysegNelkul(s2[4] || "") === p2.nev && s2[5] === "static-mac").map((s2) => ({ mac: macBelso(s2[6]), vlan: vlanSzam2(c, s2[1]), tipus: "configured", ido: 0, latott: 0 }));
+      const tanult = x.cimek.filter((a) => a.tipus !== "configured" && !kezi2.some((k7) => k7.mac === a.mac)).map((a) => ({ ...a, tipus: x.sticky ? "sticky" : "dynamic" }));
+      x.cimek = [...kezi2, ...tanult].slice(0, x.max);
+      psSzinkron(sw, p2);
+    }
+    sw.psRecovery = helyreall !== null;
+    if (helyreall !== null) sw.stp.errdisable.idokoz = helyreall;
+    for (const p2 of sw.portok) psHelyreallitasUtemez(sw, p2);
+  }
+  function dhcpVedelem(sw, c) {
+    const snoopVlanok = [];
+    const daiVlanok = [];
+    const felulir = /* @__PURE__ */ new Map();
+    const engedett = {};
+    let opt82 = false;
+    for (const n of nevek2(c, "vlans")) {
+      const ut = ["vlans", n, "forwarding-options", "dhcp-security"];
+      const vlan = vlanSzam2(c, n);
+      if (vlan === null || !van3(c, ...ut)) continue;
+      snoopVlanok.push(vlan);
+      if (van3(c, ...ut, "arp-inspection")) daiVlanok.push(vlan);
+      if (van3(c, ...ut, "option-82")) opt82 = true;
+      for (const g of nevek2(c, ...ut, "group")) {
+        const gu = [...ut, "group", g];
+        const mod = van3(c, ...gu, "overrides", "trusted") ? true : van3(c, ...gu, "overrides", "untrusted") ? false : null;
+        for (const port6 of nevek2(c, ...gu, "interface")) {
+          if (mod !== null) felulir.set(egysegNelkul(port6), mod);
+          for (const ip3 of nevek2(c, ...gu, "interface", port6, "static-ip")) {
+            const mac3 = ertek2(c, ...gu, "interface", port6, "static-ip", ip3, "mac");
+            if (mac3) (engedett[vlan] = engedett[vlan] || []).push({ muvelet: "permit", ip: ip3, mac: macBelso(mac3) });
+          }
+        }
+      }
+    }
+    if (!sw.snoop && !snoopVlanok.length) return;
+    const s2 = snoop(sw);
+    s2.be = snoopVlanok.length > 0;
+    s2.vlanok = snoopVlanok;
+    s2.opt82 = opt82;
+    const d = dai(sw);
+    d.vlanok = daiVlanok;
+    d.szurok = {};
+    sw.arpAclek = {};
+    for (const [vlan, sorok3] of Object.entries(engedett)) {
+      sw.arpAclek[`static-ip-${vlan}`] = sorok3;
+      d.szurok[vlan] = { nev: `static-ip-${vlan}`, statikus: false };
+    }
+    for (const p2 of sw.portok) {
+      const megbizhato = s2.be && (felulir.has(p2.nev) ? felulir.get(p2.nev) : p2.mod === "trunk");
+      p2.snoopTrust = megbizhato;
+      p2.daiTrust = megbizhato;
+      p2.daiLimit = 0;
+    }
+  }
   function alkalmaz(sw) {
     const c = sw.junos.ervenyes;
     sw.hostname = ertek2(c, "system", "host-name") || "switch";
@@ -30800,6 +30886,7 @@
       const kapcsolt = p2.leallitva !== uj2.leallitva;
       if (p2.ip !== uj2.ip || p2.routed !== uj2.routed) szomszedTorol(sw, p2.nev);
       if (p2.routed !== uj2.routed) stpKell = true;
+      if (van3(c, "interfaces", p2.nev, "disable")) p2.errdisabled = null;
       Object.assign(p2, uj2);
       if (valtozott13 || vlanValtozott) macTorolPort(sw, p2.nev);
       const linkValtozott = !p2.logikai && linkBeallitas(c, p2);
@@ -30809,6 +30896,8 @@
     irbk(sw, c);
     statikusUtak(sw, c);
     if (feszitofa(sw, c)) stpKell = true;
+    macKorlat(sw, c);
+    dhcpVedelem(sw, c);
     if (sw.portok.some((p2) => p2.logikai) || kotegValtozott) csatornaValtozott(sw);
     if (stpKell) stpValtozott(sw);
     if (sw.halozat) sw.halozat.esemeny({ tipus: "allapot" });
@@ -30821,6 +30910,13 @@
   }
   var masol2 = (sorok3) => sorok3.map((s2) => [...s2]);
   var egyezik = (a, b) => JSON.stringify(a.map((s2) => s2.join(" ")).sort()) === JSON.stringify(b.map((s2) => s2.join(" ")).sort());
+  function portHibaTorol(sw, p2) {
+    if (!p2.errdisabled) return;
+    p2.errdisabled = null;
+    if (p2.ps) p2.ps.sertes = 0;
+    p2.leallitva = van3(sw.junos.ervenyes, "interfaces", p2.nev, "disable");
+    if (!p2.leallitva) portValtozott(sw, p2);
+  }
   function commit(sw) {
     const j = sw.junos;
     const hibak = (j.ellenoriz || ellenorzes)(j.jelolt);
@@ -32003,6 +32099,22 @@
     );
     return ki2;
   }
+  function showKotesek(sw) {
+    const k7 = sw.snoop && sw.snoop.kotesek || [];
+    if (!k7.length) return ["[Szimulátor] Még nincs DHCP-kötés."];
+    return [
+      "IP address        MAC address         Vlan    State    Interface",
+      ...k7.map((x) => `${x.ip.padEnd(18)}${mac2(x.mac).padEnd(20)}${String(x.vlan).padEnd(8)}BOUND    ${x.port}.0`)
+    ];
+  }
+  function showArpStat(sw) {
+    const d = sw.dai;
+    if (!d || !d.vlanok.length) return ["[Szimulátor] ARP inspection egyik VLAN-ban sincs bekapcsolva."];
+    return ["VLAN    Forwarded    Dropped", ...d.vlanok.map((v) => {
+      const s2 = d.stat[v] || { tovabb: 0, eldobott: 0 };
+      return `${String(v).padEnd(8)}${String(s2.tovabb).padEnd(13)}${s2.eldobott}`;
+    })];
+  }
 
   // src/gyartok/junos/kimenetek.js
   var NEVES = /* @__PURE__ */ new Set([
@@ -32027,6 +32139,8 @@
     "policy",
     "vrrp-group",
     "vrrp-inet6-group",
+    "static-ip",
+    "interface-mac-limit",
     "area-range",
     "qualified-next-hop",
     "neighbor-id",
@@ -32138,6 +32252,8 @@
     "authentication-type",
     "authentication-key",
     "advertise-interval",
+    "packet-action",
+    "recovery-timeout",
     "static-mac",
     "speed",
     "link-mode",
@@ -32260,7 +32376,7 @@
     ];
     for (const b of tabla) {
       const nev4 = sw.vlanok[b.vlan] ? sw.vlanok[b.vlan].nev : String(b.vlan);
-      ki2.push(`   ${nev4.padEnd(20)}${mac3(b.mac).padEnd(20)}${(b.statikus ? "S" : "D").padEnd(10)}-      ${b.port}.0`);
+      ki2.push(`   ${nev4.padEnd(20)}${mac3(b.mac).padEnd(20)}${(b.ps ? sw.portok.some((p2) => p2.nev === b.port && p2.ps && p2.ps.sticky) ? "P" : "D" : b.statikus ? "S" : "D").padEnd(10)}-      ${b.port}.0`);
     }
     return ki2;
   }
@@ -32296,6 +32412,8 @@
     };
     const logikai = (s2) => /^(irb\.\d+|(ge-0\/0\/\d+|xe-0\/1\/\d+|ae\d+)(\.0)?)$/.test(s2);
     const logikaiAlak = (s2) => s2.includes(".") ? s2 : `${s2}.0`;
+    const logikaiPort2 = (s2) => fizikai2(s2.replace(/\.0$/, "")) || ae(s2.replace(/\.0$/, ""));
+    const macAlak = (s2) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s2);
     const irbNev = (s2) => /^irb\.\d+$/.test(s2);
     const cim3 = K2("IPv4-cím előtaghosszal", { "*": V2("<cím/hossz>", "pl. 192.168.1.1/24", elotag42, {}, { vege: true }) }, { lista: true });
     return K2("", {
@@ -32309,13 +32427,45 @@
         "*": V2("<vlan-name>", "A VLAN neve", nevJo, {
           "vlan-id": E("A VLAN száma (802.1Q)", "<1–4094>", vlanId),
           "l3-interface": E("A VLAN átjárója (IRB interfész)", "<irb.N>", irbNev),
+          "forwarding-options": K2("A VLAN továbbítási beállításai", {
+            "dhcp-security": K2("DHCP snooping", {
+              "arp-inspection": F("Hamis ARP kiszűrése (DAI)"),
+              "option-82": F("Option 82 beszúrása"),
+              group: K2("Portcsoport saját beállításokkal", {
+                "*": V2("<group-name>", "A csoport neve", nevJo, {
+                  overrides: K2("Felülírás", { trusted: F("Megbízható port"), untrusted: F("Nem megbízható port") }, { egyErtek: true }),
+                  interface: K2("A csoport portjai", {
+                    "*": V2("<interface-name>", "Logikai port, pl. ge-0/0/23.0", logikaiPort2, {
+                      "static-ip": K2("Kézi IP–MAC pár", { "*": V2("<cím>", "IPv4-cím", ip4, { mac: E("A MAC-címe", "<mac>", macAlak) }, { hianyos: true }) })
+                    }, { vege: true, alak: logikaiAlak })
+                  }, { lista: true })
+                }, { hianyos: true })
+              })
+            }, { vege: true })
+          }),
           "switch-options": K2("Kapcsolási beállítások", {
             interface: K2("Porthoz kötött beállítás", {
               "*": V2("<interface-name>", "Logikai port, pl. ge-0/0/0.0", (s2) => fizikai2(s2.replace(/\.0$/, "")) || ae(s2.replace(/\.0$/, "")), {
-                "static-mac": E("Kézzel felvett (statikus) MAC-cím", "<mac>", (s2) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s2))
+                "static-mac": E("Kézzel felvett (statikus) MAC-cím", "<mac>", macAlak)
               }, { hianyos: true })
             })
           })
+        })
+      }),
+      "switch-options": K2("Portonkénti kapcsolási védelmek", {
+        interface: K2("Port", {
+          "*": V2("<interface-name>", "Logikai port, pl. ge-0/0/0.0", logikaiPort2, {
+            "interface-mac-limit": K2("Legfeljebb ennyi MAC-cím a porton", {
+              "*": V2("<db>", "1–1000", szam6(1, 1e3), {
+                "packet-action": K2("Mi történjen a korlát fölött", {
+                  drop: F("Eldobja"),
+                  "drop-and-log": F("Eldobja és naplózza"),
+                  shutdown: F("Lezárja a portot")
+                }, { egyErtek: true })
+              }, { vege: true })
+            }, { egyErtek: true }),
+            "persistent-learning": F("A tanult címek megmaradnak")
+          }, { alak: logikaiAlak })
         })
       }),
       interfaces: K2("Interfészek", {
@@ -32343,7 +32493,8 @@
                   }, { egyErtek: true }),
                   vlan: K2("VLAN-tagság", {
                     members: K2("Mely VLAN(ok) tagja a port", { "*": V2("<vlan>", "VLAN neve, száma vagy all", tagJo, {}, { vege: true }) }, { lista: true })
-                  })
+                  }),
+                  "recovery-timeout": E("Lezárás után ennyi mp múlva visszakapcsol", "<10–3600>", szam6(10, 3600))
                 }, { vege: true }),
                 inet: K2("IPv4 (routolt port vagy irb)", { address: cim3 }, { vege: true })
               })
@@ -32427,6 +32578,10 @@
         terse: K2("Rövid összefoglaló", {}, { vege: true }),
         "*": V2("<interface-name>", "Egy port részletei", (x) => /^(ge|xe)-0\/[01]\/\d+$/.test(x), {}, { vege: true })
       }),
+      "dhcp-security": K2("DHCP snooping és ARP inspection", {
+        binding: F("A megtanult kötések"),
+        arp: K2("ARP inspection", { inspection: K2("ARP inspection", { statistics: F("Számlálók") }) })
+      }),
       "spanning-tree": K2("Feszítőfa", { bridge: F("A híd és a gyökér adatai"), interface: F("Portszerepek és állapotok") }),
       lacp: K2("LACP", { interfaces: F("A kötegek tagjai") }),
       route: ROUTER_EXEC.show.gyerekek.route,
@@ -32435,7 +32590,12 @@
     ping: ROUTER_EXEC.ping,
     traceroute: ROUTER_EXEC.traceroute,
     clear: K2("Törlés", {
-      "ethernet-switching": K2("Kapcsolási adatok", { table: K2("A tanult MAC-címek törlése", {}, { vege: true }) }),
+      "ethernet-switching": K2("Kapcsolási adatok", {
+        table: K2("A tanult MAC-címek törlése", {}, { vege: true }),
+        "recovery-timeout": K2("MAC-korlát miatt lezárt port visszakapcsolása", {
+          interface: K2("Melyik port", { "*": V2("<interface-name>", "Port, pl. ge-0/0/0.0", (x) => /^(ge|xe)-0\/[01]\/\d+(\.0)?$/.test(x), {}, { vege: true }) })
+        })
+      }),
       error: K2("Hibaállapot törlése", {
         bpdu: K2("BPDU-blokkolás", {
           interface: K2("Port visszakapcsolása", { "*": V2("<interface-name>", "Port, pl. ge-0/0/10", (x) => /^(ge|xe)-0\/[01]\/\d+(\.0)?$/.test(x), {}, { vege: true }) })
@@ -32659,6 +32819,13 @@
         bpduHibaTorol(sw, p2);
         return [];
       }
+      if (ut[0] === "clear" && ut[2] === "recovery-timeout") {
+        const p2 = sw.portok.find((x) => x.nev === ut[4].replace(/\.0$/, ""));
+        if (!p2) return ["error: interface not found"];
+        portHibaTorol(sw, p2);
+        return [];
+      }
+      if (ut[1] === "dhcp-security") return ut[2] === "binding" ? showKotesek(sw) : showArpStat(sw);
       if (ut[0] === "show" && ut[1] === "interfaces" && ut.length === 3 && ut[2] !== "terse") return showInterfesz(sw, ut[2]);
       switch (k7) {
         case "show spanning-tree bridge":
@@ -34745,6 +34912,7 @@
     portsec(f, c) {
       const { p: p2, ps: ps2, hol } = cisco(f, c);
       if (!ps2 || !ps2.be) {
+        if (f.eszkoz(c.eszkoz).gyarto === "juniper") return nem2(`${hol}: nincs MAC-korlát a porton (switch-options … interface-mac-limit).`);
         return nem2(`${hol}: nincs bekapcsolva a port security (${p2.mod === "access" || p2.mod === "trunk" ? "„switchport port-security”" : "előbb „switchport mode access”"}).`);
       }
       const hibak = [];
@@ -35222,7 +35390,7 @@
     },
     snooping(f, c) {
       const s2 = f.eszkoz(c.eszkoz).snoop;
-      if (!s2 || !s2.be) return nem4(`${c.eszkoz}: a DHCP snooping nincs bekapcsolva (ip dhcp snooping).`);
+      if (!s2 || !s2.be) return nem4(`${c.eszkoz}: a DHCP snooping nincs bekapcsolva (${f.eszkoz(c.eszkoz).gyarto === "juniper" ? "vlans … forwarding-options dhcp-security" : "ip dhcp snooping"}).`);
       return dontes(s2.vlanok.includes(Number(c.vlan)), `${c.eszkoz}: DHCP snooping fut a ${c.vlan}. VLAN-ban.`, `${c.eszkoz}: a ${c.vlan}. VLAN nincs a snooping VLAN-jai között.`);
     },
     /** portok: a megbízható portok; nem: amelyek nem lehetnek azok. mezo: snoopTrust | daiTrust */
@@ -38059,7 +38227,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.42.0" : "fejlesztői";
+  var VERZIO = true ? "0.43.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

@@ -708,3 +708,7 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 ## v0.42, Junos-szerű: Juniper: VRRP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
 
 - A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.
+
+## v0.43, Junos-szerű: Juniper: port security, DHCP snooping, DAI (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.

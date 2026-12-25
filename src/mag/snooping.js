@@ -59,6 +59,9 @@ function letilt(h, sw, port, ok, sorok) {
   snoopHelyreallitasUtemez(sw, port);
 }
 
+/** Naplósor a switchen: Juniperen rövid magyar jelzés a Cisco-üzenet helyett. */
+const naplo = (h, sw, cisco, junos) => h.naplo(sw, sw.gyarto === 'juniper' ? `[Szimulátor] ${junos}` : cisco);
+
 /** errdisable recovery cause dhcp-rate-limit | arp-inspection */
 export function snoopHelyreallitasUtemez(sw, port) {
   const h = sw.halozat;
@@ -94,7 +97,8 @@ function dhcpVizsgal(h, sw, port, vlan, keret, m) {
     if (!megbizhato) {
       if (s.verifyMac && keret.forrasMac !== m.mac) {
         s.eldobott += 1;
-        h.naplo(sw, `%DHCP_SNOOPING-5-DHCP_SNOOPING_MATCH_MAC_FAIL: DHCP_SNOOPING drop message because the chaddr doesn't match source mac, message type: DHCP${m.tipus.toUpperCase()}, chaddr: ${macPontos(m.mac)}, MAC sa: ${macPontos(keret.forrasMac)}`);
+        naplo(h, sw, `%DHCP_SNOOPING-5-DHCP_SNOOPING_MATCH_MAC_FAIL: DHCP_SNOOPING drop message because the chaddr doesn't match source mac, message type: DHCP${m.tipus.toUpperCase()}, chaddr: ${macPontos(m.mac)}, MAC sa: ${macPontos(keret.forrasMac)}`,
+          `DHCP-kérés eldobva (${port.nev}): a kliens MAC-címe nem egyezik a keretével.`);
         h.eldob(sw, port, keret, 'DHCP snooping: a DHCP-üzenetben lévő MAC nem egyezik a keret forrás-MAC-címével.');
         return null;
       }
@@ -105,7 +109,8 @@ function dhcpVizsgal(h, sw, port, vlan, keret, m) {
   }
   if (!megbizhato) {
     s.eldobott += 1;
-    h.naplo(sw, `%DHCP_SNOOPING-5-DHCP_SNOOPING_UNTRUSTED_PORT: DHCP_SNOOPING drop message on untrusted port, message type: DHCP${m.tipus.toUpperCase()}, MAC sa: ${macPontos(keret.forrasMac)}`);
+    naplo(h, sw, `%DHCP_SNOOPING-5-DHCP_SNOOPING_UNTRUSTED_PORT: DHCP_SNOOPING drop message on untrusted port, message type: DHCP${m.tipus.toUpperCase()}, MAC sa: ${macPontos(keret.forrasMac)}`,
+      `DHCP-szerver üzenet (${m.tipus.toUpperCase()}) eldobva a nem megbízható ${port.nev} porton.`);
     h.eldob(sw, port, keret, `DHCP snooping: a(z) ${port.rovid} nem megbízható port, ezért az innen jövő DHCP-szerver üzenetet (${m.tipus.toUpperCase()}) eldobta.`);
     return null;
   }
@@ -143,7 +148,7 @@ function arpVizsgal(h, sw, port, vlan, keret) {
   const reszlet = `([${macPontos(a.kuldoMac)}/${a.kuldoIp}/${macPontos(a.celMac)}/${a.celIp}])`;
   const tilt = (kod, miert) => {
     st.eldobott += 1;
-    h.naplo(sw, `%SW_DAI-4-${kod}: 1 Invalid ARPs (${fajta}) on ${port.rovid}, vlan ${vlan}.${reszlet}`);
+    naplo(h, sw, `%SW_DAI-4-${kod}: 1 Invalid ARPs (${fajta}) on ${port.rovid}, vlan ${vlan}.${reszlet}`, `ARP inspection: hamis ARP eldobva a(z) ${port.nev} porton, VLAN ${vlan}.`);
     h.eldob(sw, port, keret, `ARP inspection: ${miert}`);
     return false;
   };

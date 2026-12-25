@@ -30,6 +30,7 @@ export const PORTSEC_CELOK = {
   portsec(f, c) {
     const { p, ps, hol } = cisco(f, c);
     if (!ps || !ps.be) {
+      if (f.eszkoz(c.eszkoz).gyarto === 'juniper') return nem(`${hol}: nincs MAC-korlát a porton (switch-options … interface-mac-limit).`);
       return nem(`${hol}: nincs bekapcsolva a port security (${p.mod === 'access' || p.mod === 'trunk' ? '„switchport port-security”' : 'előbb „switchport mode access”'}).`);
     }
     const hibak = [];

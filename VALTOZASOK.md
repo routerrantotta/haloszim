@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.43 (2026-12-25) – Juniper: port security, DHCP snooping, DAI
+
+- A portsec-1, portsec-2, portsec-gyak, snoop-1, dai-1 és snoop-gyak feladat Juniper switchen is megoldható.
+- Új parancsok: switch-options interface-mac-limit / persistent-learning / static-mac, recovery-timeout, forwarding-options dhcp-security (arp-inspection, group, static-ip), show dhcp-security binding, show dhcp-security arp inspection statistics, clear ethernet-switching recovery-timeout.
+
 ## v0.42 (2026-12-25) – Juniper: VRRP
 
 - Juniperen is megoldható: vrrp-1 (IPv4), vrrp-2 (IPv6, VRRPv3).

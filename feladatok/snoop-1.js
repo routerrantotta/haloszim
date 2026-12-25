@@ -208,3 +208,106 @@
   f.gyartok = { mikrotik: valtozat(MT, { leiras: LEIRAS_MT, cimterv: cimterv(true), topologia: topologia(true), kiindulo: KIND_MT, celok: CELOK_MT }) };
   (g.HaloszimFeladatok = g.HaloszimFeladatok || []).push(f);
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'snoop-1'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa(?=\d)/, 'FastEthernet').replace(/^Gi(?=\d)/, 'GigabitEthernet');
+      return map[d[0]] && map[d[0]][hosszu] ? Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] })
+        : Object.assign({}, s, { hova: s.hova.replace('Gi0/1', 'ge-0/0/23') }, s.interfesz === 'G0/0/0' ? { interfesz: 'ge-0/0/0' } : {});
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var SWP = { 'FastEthernet0/1': 'ge-0/0/0', 'FastEthernet0/2': 'ge-0/0/1', 'FastEthernet0/3': 'ge-0/0/2', 'FastEthernet0/4': 'ge-0/0/3',
+    'FastEthernet0/24': 'ge-0/0/23', 'GigabitEthernet0/1': 'ge-0/0/23', 'FastEthernet0/5': 'ge-0/0/4' };
+  var MAP = { SW1: SWP, R1: { 'GigabitEthernet0/0/0': 'ge-0/0/0' } };
+  var vl = 'set vlans IRODA vlan-id {V}';
+  function portok(lista) { var r = [vl]; lista.forEach(function (p) { r = r.concat(acc(p, 'IRODA')); }); return r; }
+  var SO = 'set switch-options interface ';
+  function korlat(p, n, mit) { return [SO + p + '.0 interface-mac-limit ' + n + ' packet-action ' + mit]; }
+  var SM = 'vlans IRODA switch-options interface ';
+  function statik(p, mac) { return 'set ' + SM + p + '.0 static-mac ' + mac; }
+  function psc(p, o) { return Object.assign({ tipus: 'portsec', eszkoz: 'SW1', port: p }, o); }
+  function cim(p, pc) { return { tipus: 'portsec-cim', eszkoz: 'SW1', port: p, pc: pc }; }
+  function sertes(p) { return { tipus: 'portsec-sertes', eszkoz: 'SW1', port: p }; }
+  function ping(pc) { return { tipus: 'ping', honnan: pc, cel: 'SRV', vart: true, szoveg: 'Ping ' + pc + ' → SRV megy' }; }
+  var DS = 'vlans IRODA forwarding-options dhcp-security';
+  var TR = 'set ' + DS + ' group MEGBIZHATO ';
+  function kiind(nevek) { var o = {}; nevek.forEach(function (n) { o[n] = f.kiindulo[n]; }); return o; }
+  var R1 = { parancsok: ['set interfaces ge-0/0/0 unit 0 family inet address 192.168.{V}.1/24',
+    'set access address-assignment pool LAN family inet network 192.168.{V}.0/24',
+    'set access address-assignment pool LAN family inet range IRODA low 192.168.{V}.101',
+    'set access address-assignment pool LAN family inet range IRODA high 192.168.{V}.199',
+    'set access address-assignment pool LAN family inet dhcp-attributes router 192.168.{V}.1',
+    'set system services dhcp-local-server group LAN interface ge-0/0/0.0'] };
+  var lanport = portok(['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2', 'ge-0/0/3', 'ge-0/0/23']);
+  var nemTrust = ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2', 'ge-0/0/3'];
+  var trust = { tipus: 'trust', eszkoz: 'SW1', port: 'ge-0/0/23', nem: nemTrust };
+  var snooping = { tipus: 'snooping', eszkoz: 'SW1', vlan: '{V}' };
+  var daiBe = { tipus: 'dai-be', eszkoz: 'SW1', vlan: '{V}' };
+  var dacl = { tipus: 'dai-acl', eszkoz: 'SW1', vlan: '{V}', ip: '192.168.{V}.5', pc: 'SRV' };
+  var tiszta = { tipus: 'arp-tiszta', eszkoz: 'R1', ip: '192.168.{V}.101', pc: 'TAMADO' };
+  function dh(pc) { return { tipus: 'dhcp-kliens', eszkoz: pc, halozat: '192.168.{V}.0', maszk: '255.255.255.0', atjaro: '192.168.{V}.1' }; }
+  function gw(pc) { return { tipus: 'ping', honnan: pc, ip: '192.168.{V}.1', vart: true, db: 2, szoveg: 'Ping ' + pc + ' → átjáró megy' }; }
+
+  L('PC1 kérjen címet DHCP-vel: ez még a rendes állapot.', '`ipconfig /renew`.', 'A címet R1 adja.', [['PC1', ['ipconfig /renew'], P('PC1', 'ipconfig /renew')]]);
+  L('A támadó gépén indíts hamis DHCP-szervert.', 'A `hamis-dhcp be` a szimulátor saját parancsa.', 'Mostantól ketten válaszolnak.',
+    [['TAMADO', ['hamis-dhcp be'], { tipus: 'hamis-dhcp', eszkoz: 'TAMADO' }]]);
+  L('PC1 kérjen újra címet, és nézd meg, ki lett az átjárója.', '`ipconfig /renew`, majd `ipconfig /all`.', 'A gép a gyorsabban érkező választ fogadja el.',
+    [['PC1', ['ipconfig /renew', 'ipconfig /all'], P('PC1', 'ipconfig /all')]]);
+  L('Kapcsold be a DHCP snoopingot az IRODA VLAN-ban.', '`set vlans IRODA forwarding-options dhcp-security`.', 'Junoson az access portok alapból nem megbízhatók.',
+    [['SW1', konf(['set ' + DS]), snooping]]);
+  L('PC1 kérjen címet. Most egyáltalán nem kap!', 'A router portja is access, ezért az sem megbízható.', 'A switch az igazi szerver válaszát is eldobja.',
+    [['PC1', ['ipconfig /renew'], { tipus: 'dhcp-sikertelen', eszkoz: 'PC1' }]]);
+  L('A router felé néző port (ge-0/0/23) legyen megbízható.', 'Egy csoportot kell létrehozni `overrides trusted` beállítással.', 'Csak erről a portról jöhet DHCP-szerver üzenet.',
+    [['SW1', konf([TR + 'overrides trusted', TR + 'interface ge-0/0/23.0']), trust]]);
+  L('PC1 kérjen címet: most csak az igazi szerver válaszolhat.', '`ipconfig /renew`.', 'A hamis szerver válasza elakad.', [['PC1', ['ipconfig /renew'], dh('PC1')]]);
+  L('Nézd meg a switch kötéstábláját.', '`show dhcp-security binding`.', 'A sikeres kiosztásokból épül.',
+    [['SW1', ['show dhcp-security binding'], P('SW1', 'show dhcp-security binding')]]);
+  kesz(MAP, {
+    leiras: ['Az irodában valaki egy saját DHCP-szervert futtat (TAMADO gép, SW1 ge-0/0/2), így a gépek rossz átjárót kaphatnak. Védd meg a hálózatot a Juniper switch DHCP snooping funkciójával.',
+      'R1 (átjáró és DHCP-szerver) és a VLAN már be van állítva.'],
+    kiindulo: Object.assign(kiind(['PC1', 'PC2', 'TAMADO', 'SRV']), { R1: R1, SW1: { parancsok: lanport } }),
+    celok: [G(snooping, 'SW1: DHCP snooping fut a {V|es} VLAN-ban'), G(trust, 'SW1: csak a ge-0/0/23 megbízható'),
+      G({ tipus: 'hamis-dhcp', eszkoz: 'TAMADO' }, 'A hamis DHCP-szerver fut (kipróbáltad a támadást)'), G(dh('PC1'), 'PC1 az igazi szervertől kapott címet'), gw('PC1')],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

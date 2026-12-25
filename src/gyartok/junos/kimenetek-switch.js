@@ -114,3 +114,19 @@ export function showInterfesz(sw, nev) {
     `  Auto-negotiation: ${lp.a.auto ? 'Enabled' : 'Disabled'}`);
   return ki;
 }
+
+export function showKotesek(sw) {
+  const k = (sw.snoop && sw.snoop.kotesek) || [];
+  if (!k.length) return ['[Szimulátor] Még nincs DHCP-kötés.'];
+  return ['IP address        MAC address         Vlan    State    Interface',
+    ...k.map((x) => `${x.ip.padEnd(18)}${mac(x.mac).padEnd(20)}${String(x.vlan).padEnd(8)}BOUND    ${x.port}.0`)];
+}
+
+export function showArpStat(sw) {
+  const d = sw.dai;
+  if (!d || !d.vlanok.length) return ['[Szimulátor] ARP inspection egyik VLAN-ban sincs bekapcsolva.'];
+  return ['VLAN    Forwarded    Dropped', ...d.vlanok.map((v) => {
+    const s = d.stat[v] || { tovabb: 0, eldobott: 0 };
+    return `${String(v).padEnd(8)}${String(s.tovabb).padEnd(13)}${s.eldobott}`;
+  })];
+}
