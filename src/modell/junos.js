@@ -11,7 +11,7 @@
 import { ujSwitch2960 } from './switch.js';
 import { macNevbol } from '../mag/ethernet.js';
 import { portValtozott } from '../mag/halozat.js';
-import { macTorolPort } from '../mag/kapcsolas.js';
+import { macTorolPort, macStatikusFelvesz } from '../mag/kapcsolas.js';
 import { ujStp, stpValtozott } from '../mag/stp.js';
 import { l3PortKeszit, ujSvi } from '../mag/l3.js';
 import { csatornaValtozott } from '../mag/etherchannel.js';
@@ -126,6 +126,14 @@ export function ellenorzes(sorok) {
     if (ae && van(sorok, 'interfaces', p, 'unit')) {
       hibak.push(`[edit interfaces ${p}]`, `  logical units are not allowed on a member of ${ae} (delete interfaces ${p} unit 0)`);
     }
+  }
+  for (const s of alatta(sorok, ['vlans'])) {
+    if (s[2] !== 'switch-options' || s[5] !== 'static-mac') continue;
+    const port = egysegNelkul(s[4]);
+    const tagok = alatta(sorok, ['interfaces', port, ...ESW, 'vlan', 'members']).map((x) => x[x.length - 1]);
+    const vlan = vlanSzam(sorok, s[1]);
+    const tag = tagok.includes('all') || tagok.some((t) => vlanSzam(sorok, t) === vlan) || (!tagok.length && vlan === 1);
+    if (!tag) hibak.push(`[edit vlans ${s[1]} switch-options interface ${s[4]}]`, `  interface ${port} is not a member of vlan ${s[1]}`);
   }
   const prio = ertek(sorok, 'protocols', 'rstp', 'bridge-priority');
   if (prio !== undefined && prioritas(prio) % 4096) {
@@ -259,6 +267,33 @@ function feszitofa(sw, c) {
   return elotte !== JSON.stringify([st.mod, st.mstPrio, st.portok, st.errdisable]);
 }
 
+const SEB = { '10m': 10, '100m': 100, '1g': 1000 };
+const DUPLEX = { 'full-duplex': 'full', 'half-duplex': 'half' };
+const macBelso = (s) => s.toLowerCase().replace(/[:.-]/g, '');
+
+/** speed / link-mode → a motor link-egyeztetése. Visszaadja, változott-e. */
+function linkBeallitas(c, p) {
+  const seb = SEB[ertek(c, 'interfaces', p.nev, 'speed')];
+  const duplex = DUPLEX[ertek(c, 'interfaces', p.nev, 'link-mode')];
+  if (p.sebessegBeall === seb && p.duplexBeall === duplex) return false;
+  if (seb) p.sebessegBeall = seb; else delete p.sebessegBeall;
+  if (duplex) p.duplexBeall = duplex; else delete p.duplexBeall;
+  return true;
+}
+
+/** Statikus MAC-sorok (switch-options … static-mac) és az öregedési idő. */
+function macBeallitas(sw, c) {
+  const ido = ertek(c, 'protocols', 'l2-learning', 'global-mac-table-aging-time');
+  if (ido === undefined) delete sw.macOregedes; else sw.macOregedes = Number(ido);
+  sw.macTabla = (sw.macTabla || []).filter((b) => !b.statikus);
+  for (const s of alatta(c, ['vlans'])) {
+    // vlans <név> switch-options interface <port> static-mac <cím>
+    if (s[2] !== 'switch-options' || s[5] !== 'static-mac') continue;
+    const vlan = vlanSzam(c, s[1]);
+    if (vlan !== null) macStatikusFelvesz(sw, vlan, macBelso(s[6]), egysegNelkul(s[4]));
+  }
+}
+
 /** Az érvényes konfiguráció alkalmazása a switchre (csak ami változott, az hat a hálózatra). */
 export function alkalmaz(sw) {
   const c = sw.junos.ervenyes;
@@ -283,8 +318,10 @@ export function alkalmaz(sw) {
     if (p.routed !== uj.routed) stpKell = true;
     Object.assign(p, uj);
     if (valtozott || vlanValtozott) macTorolPort(sw, p.nev);
-    if (kapcsolt) portValtozott(sw, p);
+    const linkValtozott = !p.logikai && linkBeallitas(c, p);
+    if (kapcsolt || linkValtozott) portValtozott(sw, p);
   }
+  macBeallitas(sw, c);
   irbk(sw, c);
   statikusUtak(sw, c);
   if (feszitofa(sw, c)) stpKell = true;

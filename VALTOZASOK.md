@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.41 (2026-12-25) – Juniper: VLAN gyakorló és kapcsolás
+
+- Juniperen is megoldható: vlan-gyak, switching-1, switching-2, switching-gyak.
+- Új Junos-szerű parancsok switchen: statikus MAC-cím (`switch-options … static-mac`), MAC-öregedési idő (`global-mac-table-aging-time`), `speed`, `link-mode`, `no-auto-negotiation`, `show interfaces <port>`.
+
 ## v0.40 (2026-12-25) – Juniper: alapbeállítás/SSH és hálózati réteg
 
 - Juniperen is megoldható: alap-1, retegek-1, retegek-2, retegek-gyak.

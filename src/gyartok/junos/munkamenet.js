@@ -8,7 +8,7 @@
 import { junosBelepo, junosHash } from '../../modell/junos-hitelesites.js';
 import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol } from '../../modell/junos.js';
 import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
-import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces } from './kimenetek-switch.js';
+import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces, showInterfesz } from './kimenetek-switch.js';
 import { macTabla, macTorolDinamikus } from '../../mag/kapcsolas.js';
 import { macPontos, konfigSzoveg, setSorok, osszevetes, showVlans, showMacTabla, showInterfacesTerse } from './kimenetek.js';
 
@@ -40,6 +40,13 @@ function sema(sw) {
       '*': V('<vlan-name>', 'A VLAN neve', nevJo, {
         'vlan-id': E('A VLAN száma (802.1Q)', '<1–4094>', vlanId),
         'l3-interface': E('A VLAN átjárója (IRB interfész)', '<irb.N>', irbNev),
+        'switch-options': K('Kapcsolási beállítások', {
+          interface: K('Porthoz kötött beállítás', {
+            '*': V('<interface-name>', 'Logikai port, pl. ge-0/0/0.0', (s) => fizikai(s.replace(/\.0$/, '')) || ae(s.replace(/\.0$/, '')), {
+              'static-mac': E('Kézzel felvett (statikus) MAC-cím', '<mac>', (s) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s)),
+            }, { hianyos: true }),
+          }),
+        }),
       }),
     }),
     interfaces: K('Interfészek', {
@@ -47,7 +54,12 @@ function sema(sw) {
         description: E('Leírás', '<text>', (s) => s.length > 0),
         disable: F('A port lekapcsolása'),
         'native-vlan-id': E('A trunk címke nélküli VLAN-ja', '<1–4094>', vlanId),
-        'ether-options': K('Ethernet-beállítások', { '802.3ad': E('A köteg, amelynek a port a tagja', '<aeN>', ae) }),
+        speed: K('A port sebessége', { '10m': F('10 Mbit/s'), '100m': F('100 Mbit/s'), '1g': F('1 Gbit/s') }, { egyErtek: true }),
+        'link-mode': K('Duplex mód', { 'full-duplex': F('Egyszerre adhat és vehet'), 'half-duplex': F('Egyszerre csak egy irány') }, { egyErtek: true }),
+        'ether-options': K('Ethernet-beállítások', {
+          '802.3ad': E('A köteg, amelynek a port a tagja', '<aeN>', ae),
+          'no-auto-negotiation': F('Az automatikus egyeztetés kikapcsolása'),
+        }),
         'aggregated-ether-options': K('A köteg beállításai (csak ae)', {
           lacp: K('LACP egyeztetés', { active: F('Kezdeményez'), passive: F('Csak válaszol') }, { egyErtek: true }),
           'minimum-links': E('Ennyi működő tag kell, hogy a köteg éljen', '<1–8>', szam(1, 8)),
@@ -88,6 +100,7 @@ function sema(sw) {
           }, { vege: true }),
         }),
       }, { vege: true }),
+      'l2-learning': K('MAC-tanulás', { 'global-mac-table-aging-time': E('A tanult címek élettartama (mp)', '<10–1000000>', szam(10, 1000000)) }),
       'layer2-control': K('2. rétegű védelmek', {
         'bpdu-block': K('BPDU-blokkolás', {
           interface: K('Ezen a porton', { '*': V('<interface-name>', 'Port', stpPort, {}, { vege: true }) }, { lista: true }),
@@ -150,7 +163,10 @@ const EXEC = {
       table: K('MAC-cím-tábla', {}, { vege: true }),
       interface: K('Portok a kapcsolásban', {}, { vege: true }),
     }),
-    interfaces: K('Interfészek', { terse: K('Rövid összefoglaló', {}, { vege: true }) }),
+    interfaces: K('Interfészek', {
+      terse: K('Rövid összefoglaló', {}, { vege: true }),
+      '*': V('<interface-name>', 'Egy port részletei', (x) => /^(ge|xe)-0\/[01]\/\d+$/.test(x), {}, { vege: true }),
+    }),
     'spanning-tree': K('Feszítőfa', { bridge: F('A híd és a gyökér adatai'), interface: F('Portszerepek és állapotok') }),
     lacp: K('LACP', { interfaces: F('A kötegek tagjai') }),
     route: ROUTER_EXEC.show.gyerekek.route,
@@ -400,6 +416,7 @@ export class JunosMunkamenet {
       bpduHibaTorol(sw, p);
       return [];
     }
+    if (ut[0] === 'show' && ut[1] === 'interfaces' && ut.length === 3 && ut[2] !== 'terse') return showInterfesz(sw, ut[2]);
     switch (k) {
       case 'show spanning-tree bridge':
         return showSpanningBridge(sw);

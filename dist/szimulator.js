@@ -1,4 +1,4 @@
-/* Haloszim v0.40.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.41.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -30579,6 +30579,14 @@
         hibak.push(`[edit interfaces ${p2}]`, `  logical units are not allowed on a member of ${ae} (delete interfaces ${p2} unit 0)`);
       }
     }
+    for (const s2 of alatta(sorok3, ["vlans"])) {
+      if (s2[2] !== "switch-options" || s2[5] !== "static-mac") continue;
+      const port6 = egysegNelkul(s2[4]);
+      const tagok = alatta(sorok3, ["interfaces", port6, ...ESW, "vlan", "members"]).map((x) => x[x.length - 1]);
+      const vlan = vlanSzam2(sorok3, s2[1]);
+      const tag = tagok.includes("all") || tagok.some((t) => vlanSzam2(sorok3, t) === vlan) || !tagok.length && vlan === 1;
+      if (!tag) hibak.push(`[edit vlans ${s2[1]} switch-options interface ${s2[4]}]`, `  interface ${port6} is not a member of vlan ${s2[1]}`);
+    }
     const prio = ertek2(sorok3, "protocols", "rstp", "bridge-priority");
     if (prio !== void 0 && prioritas(prio) % 4096) {
       hibak.push("[edit protocols rstp bridge-priority]", "  Bridge priority must be a multiple of 4k");
@@ -30710,6 +30718,30 @@
     }
     return elotte !== JSON.stringify([st.mod, st.mstPrio, st.portok, st.errdisable]);
   }
+  var SEB = { "10m": 10, "100m": 100, "1g": 1e3 };
+  var DUPLEX2 = { "full-duplex": "full", "half-duplex": "half" };
+  var macBelso = (s2) => s2.toLowerCase().replace(/[:.-]/g, "");
+  function linkBeallitas(c, p2) {
+    const seb = SEB[ertek2(c, "interfaces", p2.nev, "speed")];
+    const duplex = DUPLEX2[ertek2(c, "interfaces", p2.nev, "link-mode")];
+    if (p2.sebessegBeall === seb && p2.duplexBeall === duplex) return false;
+    if (seb) p2.sebessegBeall = seb;
+    else delete p2.sebessegBeall;
+    if (duplex) p2.duplexBeall = duplex;
+    else delete p2.duplexBeall;
+    return true;
+  }
+  function macBeallitas(sw, c) {
+    const ido4 = ertek2(c, "protocols", "l2-learning", "global-mac-table-aging-time");
+    if (ido4 === void 0) delete sw.macOregedes;
+    else sw.macOregedes = Number(ido4);
+    sw.macTabla = (sw.macTabla || []).filter((b) => !b.statikus);
+    for (const s2 of alatta(c, ["vlans"])) {
+      if (s2[2] !== "switch-options" || s2[5] !== "static-mac") continue;
+      const vlan = vlanSzam2(c, s2[1]);
+      if (vlan !== null) macStatikusFelvesz(sw, vlan, macBelso(s2[6]), egysegNelkul(s2[4]));
+    }
+  }
   function alkalmaz(sw) {
     const c = sw.junos.ervenyes;
     sw.hostname = ertek2(c, "system", "host-name") || "switch";
@@ -30733,8 +30765,10 @@
       if (p2.routed !== uj2.routed) stpKell = true;
       Object.assign(p2, uj2);
       if (valtozott13 || vlanValtozott) macTorolPort(sw, p2.nev);
-      if (kapcsolt) portValtozott(sw, p2);
+      const linkValtozott = !p2.logikai && linkBeallitas(c, p2);
+      if (kapcsolt || linkValtozott) portValtozott(sw, p2);
     }
+    macBeallitas(sw, c);
     irbk(sw, c);
     statikusUtak(sw, c);
     if (feszitofa(sw, c)) stpKell = true;
@@ -31874,6 +31908,21 @@
     }
     return ki2;
   }
+  function showInterfesz(sw, nev4) {
+    const p2 = sw.portok.find((x) => x.nev === nev4);
+    if (!p2) return [`error: device ${nev4} not found`];
+    const ki2 = [`Physical interface: ${p2.nev}, ${p2.leallitva ? "Administratively down" : "Enabled"}, Physical link is ${p2.fent ? "Up" : "Down"}`];
+    const k7 = sw.halozat && sw.halozat.kabelVege(sw, p2);
+    if (!p2.fent || !k7) return ki2;
+    const tul = k7.a.port === p2 ? k7.b : k7.a;
+    const lp = linkParam(p2, tul.port);
+    const seb = lp.seb >= 1e3 ? `${lp.seb / 1e3}000mbps` : `${lp.seb}mbps`;
+    ki2.push(
+      `  Link-level type: Ethernet, MTU: 1514, Link-mode: ${lp.a.duplex === "full" ? "Full" : "Half"}-duplex, Speed: ${seb},`,
+      `  Auto-negotiation: ${lp.a.auto ? "Enabled" : "Disabled"}`
+    );
+    return ki2;
+  }
 
   // src/gyartok/junos/kimenetek.js
   var NEVES = /* @__PURE__ */ new Set([
@@ -32001,6 +32050,10 @@
     "cost",
     "mode",
     "bpdu-timeout-action",
+    "static-mac",
+    "speed",
+    "link-mode",
+    "global-mac-table-aging-time",
     "device-count",
     "802.3ad",
     "minimum-links",
@@ -32167,7 +32220,14 @@
       vlans: K2("VLAN-ok", {
         "*": V2("<vlan-name>", "A VLAN neve", nevJo, {
           "vlan-id": E("A VLAN száma (802.1Q)", "<1–4094>", vlanId),
-          "l3-interface": E("A VLAN átjárója (IRB interfész)", "<irb.N>", irbNev)
+          "l3-interface": E("A VLAN átjárója (IRB interfész)", "<irb.N>", irbNev),
+          "switch-options": K2("Kapcsolási beállítások", {
+            interface: K2("Porthoz kötött beállítás", {
+              "*": V2("<interface-name>", "Logikai port, pl. ge-0/0/0.0", (s2) => fizikai2(s2.replace(/\.0$/, "")) || ae(s2.replace(/\.0$/, "")), {
+                "static-mac": E("Kézzel felvett (statikus) MAC-cím", "<mac>", (s2) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s2))
+              }, { hianyos: true })
+            })
+          })
         })
       }),
       interfaces: K2("Interfészek", {
@@ -32175,7 +32235,12 @@
           description: E("Leírás", "<text>", (s2) => s2.length > 0),
           disable: F("A port lekapcsolása"),
           "native-vlan-id": E("A trunk címke nélküli VLAN-ja", "<1–4094>", vlanId),
-          "ether-options": K2("Ethernet-beállítások", { "802.3ad": E("A köteg, amelynek a port a tagja", "<aeN>", ae) }),
+          speed: K2("A port sebessége", { "10m": F("10 Mbit/s"), "100m": F("100 Mbit/s"), "1g": F("1 Gbit/s") }, { egyErtek: true }),
+          "link-mode": K2("Duplex mód", { "full-duplex": F("Egyszerre adhat és vehet"), "half-duplex": F("Egyszerre csak egy irány") }, { egyErtek: true }),
+          "ether-options": K2("Ethernet-beállítások", {
+            "802.3ad": E("A köteg, amelynek a port a tagja", "<aeN>", ae),
+            "no-auto-negotiation": F("Az automatikus egyeztetés kikapcsolása")
+          }),
           "aggregated-ether-options": K2("A köteg beállításai (csak ae)", {
             lacp: K2("LACP egyeztetés", { active: F("Kezdeményez"), passive: F("Csak válaszol") }, { egyErtek: true }),
             "minimum-links": E("Ennyi működő tag kell, hogy a köteg éljen", "<1–8>", szam6(1, 8))
@@ -32216,6 +32281,7 @@
             }, { vege: true })
           })
         }, { vege: true }),
+        "l2-learning": K2("MAC-tanulás", { "global-mac-table-aging-time": E("A tanult címek élettartama (mp)", "<10–1000000>", szam6(10, 1e6)) }),
         "layer2-control": K2("2. rétegű védelmek", {
           "bpdu-block": K2("BPDU-blokkolás", {
             interface: K2("Ezen a porton", { "*": V2("<interface-name>", "Port", stpPort, {}, { vege: true }) }, { lista: true }),
@@ -32269,7 +32335,10 @@
         table: K2("MAC-cím-tábla", {}, { vege: true }),
         interface: K2("Portok a kapcsolásban", {}, { vege: true })
       }),
-      interfaces: K2("Interfészek", { terse: K2("Rövid összefoglaló", {}, { vege: true }) }),
+      interfaces: K2("Interfészek", {
+        terse: K2("Rövid összefoglaló", {}, { vege: true }),
+        "*": V2("<interface-name>", "Egy port részletei", (x) => /^(ge|xe)-0\/[01]\/\d+$/.test(x), {}, { vege: true })
+      }),
       "spanning-tree": K2("Feszítőfa", { bridge: F("A híd és a gyökér adatai"), interface: F("Portszerepek és állapotok") }),
       lacp: K2("LACP", { interfaces: F("A kötegek tagjai") }),
       route: ROUTER_EXEC.show.gyerekek.route,
@@ -32502,6 +32571,7 @@
         bpduHibaTorol(sw, p2);
         return [];
       }
+      if (ut[0] === "show" && ut[1] === "interfaces" && ut.length === 3 && ut[2] !== "terse") return showInterfesz(sw, ut[2]);
       switch (k7) {
         case "show spanning-tree bridge":
           return showSpanningBridge(sw);
@@ -37901,7 +37971,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.40.0" : "fejlesztői";
+  var VERZIO = true ? "0.41.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

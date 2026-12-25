@@ -300,3 +300,9 @@ test('Juniper alapbeállítás és hálózati réteg bemutatók végigjátszhat�
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
 });
+
+test('Juniper kapcsolás bemutatók végigjátszhatók', () => {
+  for (const azon of ['vlan-gyak', 'switching-1', 'switching-2', 'switching-gyak']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

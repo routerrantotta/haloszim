@@ -4,6 +4,7 @@
  */
 import { stpPeldanyok, stpGyoker, sajatBid, portKoltseg, stpPortTipus } from '../../mag/stp.js';
 import { tagokKonfig, poKeres } from '../../mag/etherchannel.js';
+import { linkParam } from '../../mag/linkparam.js';
 
 const mac = (m) => m.toLowerCase().match(/../g).join(':');
 const hid = (b) => `${b.prio}.${mac(b.mac)}`;
@@ -96,5 +97,20 @@ export function showEthernetInterfaces(sw) {
       ki.push(`${(i ? '' : `${p.nev}.0`).padEnd(17)}${sw.vlanok[v].nev.padEnd(19)}${String(v).padEnd(7)}${(cimkes ? 'tagged' : 'untagged').padEnd(11)}${allapot}`);
     });
   }
+  return ki;
+}
+
+/** show interfaces <port>: link, sebesség, duplex, egyeztetés (rövidített forma). */
+export function showInterfesz(sw, nev) {
+  const p = sw.portok.find((x) => x.nev === nev);
+  if (!p) return [`error: device ${nev} not found`];
+  const ki = [`Physical interface: ${p.nev}, ${p.leallitva ? 'Administratively down' : 'Enabled'}, Physical link is ${p.fent ? 'Up' : 'Down'}`];
+  const k = sw.halozat && sw.halozat.kabelVege(sw, p);
+  if (!p.fent || !k) return ki;
+  const tul = k.a.port === p ? k.b : k.a;
+  const lp = linkParam(p, tul.port);
+  const seb = lp.seb >= 1000 ? `${lp.seb / 1000}000mbps` : `${lp.seb}mbps`;
+  ki.push(`  Link-level type: Ethernet, MTU: 1514, Link-mode: ${lp.a.duplex === 'full' ? 'Full' : 'Half'}-duplex, Speed: ${seb},`,
+    `  Auto-negotiation: ${lp.a.auto ? 'Enabled' : 'Disabled'}`);
   return ki;
 }

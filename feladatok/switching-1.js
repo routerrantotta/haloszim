@@ -309,3 +309,88 @@
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'switching-1'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa/, 'FastEthernet').replace(/^Gi/, 'GigabitEthernet');
+      return Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] });
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var SWP = { 'FastEthernet0/1': 'ge-0/0/0', 'FastEthernet0/2': 'ge-0/0/1', 'GigabitEthernet0/1': 'ge-0/0/23' };
+  var MAP = { SW1: SWP, SW2: SWP };
+  var link = { tipus: 'link', eszkoz: 'SW1', port: 'ge-0/0/23', seb: 100, duplex: 'full', kezi: true, egyezik: true };
+  var statikus = { tipus: 'mac-statikus', eszkoz: 'SW1', pc: 'PC3', port: 'ge-0/0/23', vlan: 1 };
+  var oreg = { tipus: 'mac-oregedes', eszkoz: 'SW1', mp: 60 };
+  var seb = ['set interfaces ge-0/0/23 speed 100m', 'set interfaces ge-0/0/23 link-mode full-duplex', 'set interfaces ge-0/0/23 ether-options no-auto-negotiation'];
+  L('Indíts pinget PC1-ről PC3-ra, hogy a switchek megtanulják a címeket, majd nézd meg SW1 MAC-tábláját.',
+    'A `D` jelzés a tanult (dinamikus) sort jelöli; PC3 címe a ge-0/0/23-on jelenik meg, mert onnan érkeznek a keretei.',
+    'A switch a beérkező keretek forrás-MAC-jából tanul.',
+    [['PC1', ['ping 192.168.{V}.{H3}'], P('PC1', 'ping')], ['SW1', ['show ethernet-switching table'], P('SW1', 'show ethernet-switching table')]]);
+  L('Vegyél fel SW1-en statikus sort PC3 címére a ge-0/0/23 portra (a default VLAN-ban).',
+    'A statikus MAC a VLAN beállítása alatt van: `vlans <név> switch-options interface <port>.0 static-mac <cím>`.',
+    'A statikus sor nem évül el, és a táblában `S` jelzést kap.',
+    [['SW1', konf(['set vlans default switch-options interface ge-0/0/23.0 static-mac 02:00:00:00:0a:03']), statikus]]);
+  L('Állítsd SW1-en a MAC-tábla öregedési idejét 60 másodpercre.', 'Ez a `protocols l2-learning` ágban van.',
+    'Ennyi ideig marad meg egy tanult cím, ha nem jön tőle újabb keret.',
+    [['SW1', konf(['set protocols l2-learning global-mac-table-aging-time 60']), oreg]]);
+  L('Rögzítsd a két switch közti linket kézzel, mindkét oldalon: 100 Mbit/s, full duplex, egyeztetés nélkül.',
+    'Három utasítás: `speed`, `link-mode` és `ether-options no-auto-negotiation`. Utána: `run show interfaces ge-0/0/23`.',
+    'Ha csak az egyik oldalt rögzíted, a másik half duplexbe eshet (duplex mismatch).',
+    [['SW1', konf(seb).concat(['show interfaces ge-0/0/23']), P('SW1', 'show interfaces ge-0/0/23')], ['SW2', konf(seb), link]]);
+  L('Ellenőrizd pinggel PC2 → PC3, majd nyomd meg az Ellenőrzés gombot.', 'A statikus sor és a kézi link nem akadályozza a forgalmat.',
+    'A végén mindig próbáld ki a forgalmat is.', [['PC2', ['ping 192.168.{V}.{H3}'], P('PC2', 'ping')]]);
+  kesz(MAP, {
+    leiras: [
+      'Két Juniper switch (SW1, SW2) van összekötve a ge-0/0/23 portjukon. SW1-re két PC (PC1, PC2), SW2-re egy PC (PC3) csatlakozik, mind a default VLAN-ban. A switch a keretek forrás-MAC-jából megtanulja a gépek portját, ismeretlen célnál pedig elárasztja a portokat.',
+      'Megnézed a MAC-táblát egy ping után, statikus sort veszel fel PC3 címére, lerövidíted az öregedési időt, végül a két switch közti linket kézzel (sebesség és duplex) állítod be mindkét oldalon.',
+      'A beállítás a Junoson csak a véglegesítés (commit) után lép életbe.',
+    ],
+    celok: [
+      G(statikus, 'SW1: PC3 címe statikusan a ge-0/0/23-hoz kötve'),
+      G(oreg, 'SW1: az öregedési idő 60 másodperc'),
+      G(link, 'SW1–SW2 link: 100 Mbit/s, full duplex, mindkét oldalon kézzel'),
+      f.celok[3], f.celok[4],
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

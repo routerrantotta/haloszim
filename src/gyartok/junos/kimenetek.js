@@ -62,6 +62,7 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'encrypted-password', 'message', 'class', 'mac', 'aging-timer', 'root-login', 'protocol-version', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
+  'static-mac', 'speed', 'link-mode', 'global-mac-table-aging-time',
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
   'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group',

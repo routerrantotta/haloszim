@@ -308,3 +308,93 @@
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'switching-gyak'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa/, 'FastEthernet').replace(/^Gi/, 'GigabitEthernet');
+      return Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] });
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var SWP = { 'FastEthernet0/1': 'ge-0/0/0', 'FastEthernet0/2': 'ge-0/0/1', 'GigabitEthernet0/1': 'ge-0/0/23' };
+  var MAP = { SW1: SWP, SW2: SWP };
+  var vl = 'set vlans ADAT vlan-id {V}';
+  var seb = ['set interfaces ge-0/0/23 speed 100m', 'set interfaces ge-0/0/23 link-mode full-duplex', 'set interfaces ge-0/0/23 ether-options no-auto-negotiation'];
+  var link = { tipus: 'link', eszkoz: 'SW1', port: 'ge-0/0/23', egyezik: true };
+  var trunk = { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/23', engedett: ['{V}'] };
+  var rossz = { tipus: 'mac-statikus', eszkoz: 'SW1', pc: 'PC3', port: 'ge-0/0/1', vlan: '{V}', nincs: true };
+  L('Próbáld ki a hibát: PC1-ről indíts pinget PC3-ra.', 'Rétegenként keresünk: link, trunk, MAC-tábla.',
+    'Először a tünetet nézzük meg.', [['PC1', ['ping 192.168.{V}.{H3}'], P('PC1', 'ping')]]);
+  L('Nézd meg a két switch közti linket mindkét oldalon.', 'A `show interfaces ge-0/0/23` kimenetében a Link-mode és a Speed a lényeg.',
+    'SW1 oldala rögzítve van, SW2 egyeztetni próbál – ezért half duplex lett (mismatch).',
+    [['SW1', ['show interfaces ge-0/0/23'], P('SW1', 'show interfaces ge-0/0/23')], ['SW2', ['show interfaces ge-0/0/23'], P('SW2', 'show interfaces ge-0/0/23')]]);
+  L('Javítsd a linket: SW2 oldalán is rögzítsd a 100 Mbit/s full duplexet, egyeztetés nélkül.', '`speed`, `link-mode`, `ether-options no-auto-negotiation`.',
+    'A két végnek egyformán kell működnie.', [['SW2', konf(seb), link]]);
+  L('SW2 ge-0/0/23 portja még access módban van: legyen trunk ADAT tagsággal.', '`interface-mode trunk` és `vlan members ADAT`.',
+    'Amíg az egyik vég access, a címkés kereteket eldobja.', [['SW2', konf(trk('ge-0/0/23', 'ADAT')), trunk]]);
+  L('SW1 MAC-táblájában van egy hibás statikus sor PC3 címére. Keresd meg és töröld.', 'A statikus sort az `S` jelzés mutatja; törlés: `delete vlans ADAT switch-options …`.',
+    'A statikus sor nem évül el: ha rossz portra mutat, a keretek rossz helyre mennek.',
+    [['SW1', ['show ethernet-switching table'], P('SW1', 'show ethernet-switching table')],
+      ['SW1', konf(['delete vlans ADAT switch-options interface ge-0/0/1.0']), rossz]]);
+  L('Ellenőrizd pinggel PC2 → PC3, majd nyomd meg az Ellenőrzés gombot.', 'Ha nem megy, kezdd újra a link vizsgálatánál.',
+    'A javítás akkor kész, ha a forgalom is átmegy.', [['PC2', ['ping 192.168.{V}.{H3}'], P('PC2', 'ping')]]);
+  kesz(MAP, {
+    leiras: [
+      'Egy kisvállalati hálózat két Juniper switchből (SW1, SW2) áll. SW1-re két PC (PC1, PC2), SW2-re egy PC (PC3) csatlakozik, mind az ADAT VLAN-ban. A PC-k IP-címe rendben van, mégsem éri el PC3-at senki.',
+      'Egy kolléga felére állította be a hálózatot, és három hibát hagyott benne: a switch-közi link sebessége és duplexe csak az egyik oldalon van rögzítve, SW2 portja nem trunk, és egy statikus MAC-sor rossz portra mutat.',
+      'A tünettel kezdd, aztán haladj rétegenként: link, trunk, MAC-tábla.',
+    ],
+    kiindulo: {
+      PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2, PC3: f.kiindulo.PC3,
+      SW1: { parancsok: [vl].concat(acc('ge-0/0/0', 'ADAT'), acc('ge-0/0/1', 'ADAT'), trk('ge-0/0/23', 'ADAT'), seb,
+        ['set vlans ADAT switch-options interface ge-0/0/1.0 static-mac 02:00:00:00:0b:03']) },
+      SW2: { parancsok: [vl].concat(acc('ge-0/0/0', 'ADAT')) },
+    },
+    celok: [
+      G(trunk, 'SW1 ge-0/0/23 – SW2 ge-0/0/23: működő trunk'),
+      G(rossz, 'SW1: nincs hibás statikus sor PC3 címére a ge-0/0/1 porton'),
+      G(link, 'SW1–SW2 link: a két oldal egyezik (nincs duplex mismatch)'),
+      f.celok[3], f.celok[4],
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

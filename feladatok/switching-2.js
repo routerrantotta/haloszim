@@ -325,3 +325,91 @@
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'switching-2'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa/, 'FastEthernet').replace(/^Gi/, 'GigabitEthernet');
+      return Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] });
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var BAL = { 'FastEthernet0/1': 'ge-0/0/0', 'GigabitEthernet0/1': 'ge-0/0/23' };
+  var MAP = { SW1: { 'GigabitEthernet0/1': 'ge-0/0/0', 'GigabitEthernet0/2': 'ge-0/0/1' }, SW2: BAL, SW3: BAL };
+  var t1 = { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/0', engedett: ['{V}'] };
+  var t2 = { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/1', engedett: ['{V}'] };
+  var vl = 'set vlans ADAT vlan-id {V}';
+  L('Próbáld ki a hibát: PC1-ről pingeld meg PC2-t, majd nézd meg SW1 portjait.',
+    'A trönk portnál a `show ethernet-switching interface` címkézett (tagged) tagságot mutat.',
+    'Először a tünetet nézzük meg.',
+    [['PC1', ['ping 192.168.{V}.{H2}'], P('PC1', 'ping')], ['SW1', ['show ethernet-switching interface'], P('SW1', 'show ethernet-switching interface')]]);
+  L('SW1 ge-0/0/0 portja (SW2 felé) legyen trunk, ADAT VLAN-tagsággal.', 'Két utasítás: `interface-mode trunk` és `vlan members`.',
+    'Junoson nincs DTP-egyeztetés: a trönköt kézzel kell beállítani.',
+    [['SW1', konf(trk('ge-0/0/0', 'ADAT')), P('SW1', 'commit')]]);
+  L('SW2 ge-0/0/23 portja is legyen trunk, ADAT tagsággal.', 'A trönk két végén ugyanazt kell beállítani.',
+    'Mostantól a VLAN címkézve megy át az első linken.', [['SW2', konf(trk('ge-0/0/23', 'ADAT')), t1]]);
+  L('SW3 ge-0/0/23 portja trunk módban van, mégsem megy át rajta semmi. Nézd meg a beállítását, és javítsd.',
+    'A `show configuration interfaces ge-0/0/23` kimenetéből hiányzik a `vlan members`.',
+    'A Juniper trunk csak a felsorolt VLAN-okat viszi át.',
+    [['SW3', ['show configuration interfaces ge-0/0/23'], P('SW3', 'show configuration interfaces ge-0/0/23')],
+      ['SW3', konf(['set interfaces ge-0/0/23' + ESW + 'vlan members ADAT']), t2]]);
+  L('Ellenőrizd pinggel PC2 → PC1, majd nyomd meg az Ellenőrzés gombot.', 'Ha nem megy, nézd meg mindhárom switchen: `show vlans`.',
+    'Mindkét trönknek működnie kell.', [['PC2', ['ping 192.168.{V}.{H1}'], P('PC2', 'ping')]]);
+  kesz(MAP, {
+    leiras: [
+      'Három Juniper switch van összekötve: SW1 a középső, SW2 és SW3 a ge-0/0/23 portjával kapcsolódik SW1 ge-0/0/0 és ge-0/0/1 portjához. A két PC (PC1 SW2-n, PC2 SW3-on) ugyanabban a VLAN-ban (ADAT) van, ezért a forgalmuknak mindkét switch-közi linken át kell mennie.',
+      'A Junosban nincs DTP: a trönköt kézzel kell megépíteni mindkét oldalon, a VLAN-tagsággal együtt. Az egyik link be van állítva félig, a másik kettő végén még semmi.',
+      'A VLAN és a PC-k portjai már be vannak állítva. A beállítás csak véglegesítés (commit) után él.',
+    ],
+    kiindulo: {
+      PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2,
+      SW1: { parancsok: [vl].concat(trk('ge-0/0/1', 'ADAT')) },
+      SW2: { parancsok: [vl].concat(acc('ge-0/0/0', 'ADAT')) },
+      SW3: { parancsok: [vl].concat(acc('ge-0/0/0', 'ADAT'), ['set interfaces ge-0/0/23' + ESW + 'interface-mode trunk']) },
+    },
+    celok: [
+      G(t1, 'SW1 ge-0/0/0 – SW2 ge-0/0/23: működő trunk, rajta a {V|es} VLAN'),
+      G(t2, 'SW1 ge-0/0/1 – SW3 ge-0/0/23: működő trunk, rajta a {V|es} VLAN'),
+      { tipus: 'ping', honnan: 'PC1', cel: 'PC2', vart: true, szoveg: 'Ping PC1 → PC2 megy (mindkét trunk működik)' },
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

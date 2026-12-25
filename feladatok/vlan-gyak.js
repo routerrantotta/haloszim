@@ -1504,3 +1504,105 @@
     }
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'vlan-gyak'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa/, 'FastEthernet').replace(/^Gi/, 'GigabitEthernet');
+      return Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] });
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var SWP = { 'FastEthernet0/1': 'ge-0/0/0', 'FastEthernet0/2': 'ge-0/0/1', 'GigabitEthernet0/1': 'ge-0/0/23', 'GigabitEthernet0/2': 'ge-0/0/22' };
+  var MAP = { SW1: SWP, SW2: SWP, R1: { 'GigabitEthernet0/0/0': 'ge-0/0/0' } };
+  var vlanok = ['set vlans {NEV1} vlan-id {VLAN1}', 'set vlans {NEV2} vlan-id {VLAN2}', 'set vlans NATIV vlan-id 99'];
+  function vlanCel(e, v, n) { return { tipus: 'vlan', eszkoz: e, vlan: v, nev: n }; }
+  function ap(e, p, v) { return { tipus: 'access-port', eszkoz: e, port: p, vlan: v }; }
+  var portok = acc('ge-0/0/0', '{NEV1}').concat(acc('ge-0/0/1', '{NEV2}'));
+  var koz = trk('ge-0/0/23', '[ {NEV1} {NEV2} ]').concat(['set interfaces ge-0/0/23 native-vlan-id 99']);
+  var rtr = trk('ge-0/0/22', '[ {NEV1} {NEV2} ]');
+  var trunk = { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/23', nativ: 99, engedett: ['{VLAN1}', '{VLAN2}'] };
+  var trunkR = { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/22' };
+  function egyseg(v) { return ['set interfaces ge-0/0/0 unit ' + v + ' vlan-id ' + v, 'set interfaces ge-0/0/0 unit ' + v + ' family inet address 192.168.' + v + '.1/24']; }
+  function al(v) { return { tipus: 'alinterfesz', eszkoz: 'R1', port: 'ge-0/0/0', vlan: v, ip: '192.168.' + v + '.1', maszk: '255.255.255.0' }; }
+  L('Mindkét switchen vedd fel a {VLAN1|es} ({NEV1}), a {VLAN2|es} ({NEV2}) és a 99-es (NATIV) VLAN-t.',
+    'Junoson nincs VTP, ezért mindkét switchen kézzel kell: `set vlans <név> vlan-id <szám>`.',
+    'A VLAN-t a neve azonosítja, a száma a beállítása.',
+    [['SW1', konf(vlanok), vlanCel('SW1', 99, 'NATIV')], ['SW2', konf(vlanok), vlanCel('SW2', 99, 'NATIV')]]);
+  L('Mindkét switchen ge-0/0/0 a {VLAN1|es}, ge-0/0/1 a {VLAN2|es} VLAN access portja legyen.', 'Portonként: `interface-mode access` és `vlan members`.',
+    'Access port: egyetlen VLAN, címke nélkül.',
+    [['SW1', konf(portok), ap('SW1', 'ge-0/0/1', '{VLAN2}')], ['SW2', konf(portok), ap('SW2', 'ge-0/0/1', '{VLAN2}')]]);
+  L('A két switch közti port (ge-0/0/23) legyen trunk a két VLAN-nal és 99-es natív VLAN-nal. SW1 router felé néző portja (ge-0/0/22) is legyen trunk.',
+    'A natív VLAN a porton van: `set interfaces ge-0/0/23 native-vlan-id 99`. A tagság felsorolása egyben az engedélyezett lista.',
+    'A trunk csak a felsorolt VLAN-okat viszi át.',
+    [['SW1', konf(koz.concat(rtr)), trunkR], ['SW2', konf(koz), trunk]]);
+  L('R1 ge-0/0/0 portján VLAN-onként egy logikai egység adja az átjárót (192.168.VLAN.1).',
+    'Előbb `vlan-tagging` a porton, aztán egységenként `vlan-id` és `family inet address`.',
+    'Ez a Juniper router-on-a-stick.',
+    [['R1', konf(['set interfaces ge-0/0/0 vlan-tagging'].concat(egyseg('{VLAN1}'))), al('{VLAN1}')], ['R1', konf(egyseg('{VLAN2}')), al('{VLAN2}')]]);
+  lepesek.push({ cel: 'Mind a négy PC kapja meg a címterv szerinti címet, maszkot és átjárót.', parancsok: 'Kattints a PC-kre, töltsd ki a három mezőt, majd Mentés.', tippek: ['Az átjáró a router címe a PC saját VLAN-jában.'] });
+  [1, 2, 3, 4].forEach(function (i) {
+    var c = f.celok.filter(function (x) { return x.tipus === 'pc-ip' && x.eszkoz === 'PC' + i; })[0];
+    valaszt('PC' + i);
+    demo.push({ hol: 'pc', eszkoz: 'PC' + i, szoveg: 'IP-cím: ' + c.ip + ', maszk: ' + c.maszk + ', átjáró: ' + c.atjaro + ', majd Mentés.', miert: 'Az átjáró a PC saját VLAN-jának címe.', kesz: c });
+  });
+  L('Ellenőrizd pinggel a két VLAN közötti kapcsolatot, majd nyomd meg az Ellenőrzés gombot.', 'Ha nem megy: VLAN, port, trunk, router – ebben a sorrendben.',
+    'A csomag SW1-ről a routerhez megy, onnan vissza, majd a trunkon SW2-re.', [['PC1', ['ping 192.168.{VLAN2}.{H4}'], P('PC1', 'ping')]]);
+  var celok = f.celok.filter(function (c) { return c.tipus !== 'vtp' && c.tipus !== 'vtp-szinkron'; }).map(function (c) {
+    if (c.tipus === 'access-port') return G(ap(c.eszkoz, SWP[c.port], c.vlan), c.szoveg.replace('Fa0/1', 'ge-0/0/0').replace('Fa0/2', 'ge-0/0/1'));
+    if (c.tipus === 'trunk') return c.nativ ? G(trunk, 'SW1–SW2 (ge-0/0/23): trunk, natív VLAN 99, csak a {VLAN1} és {VLAN2} átengedve') : G(trunkR, 'SW1 ge-0/0/22 (a router felé): trunk');
+    if (c.tipus === 'alinterfesz') return G(al(c.vlan), 'R1: logikai egység 192.168.' + c.vlan + '.1 címmel');
+    return c;
+  });
+  kesz(MAP, {
+    leiras: [
+      'Egy cég két szintjén egy-egy Juniper switch (SW1, SW2) és egy Juniper router (R1) van. PC1 és PC3 {VLAN1|aes} ({NEV1}), PC2 és PC4 {VLAN2|aes} ({NEV2}) VLAN-ba kerül.',
+      'Junoson nincs VTP, ezért a VLAN-okat mindkét switchen kézzel veszed fel. A switchek közötti trunk natív VLAN-ja 99 legyen, és csak a két használt VLAN mehessen át rajta. A két VLAN között a router teremtsen kapcsolatot.',
+    ],
+    celok: celok,
+    magyarazat: [
+      { cim: 'Mit gyakoroltál?', szoveg: [['VLAN: egy switchen több, egymástól elválasztott hálózat.', 'Trunk: egy kábelen több VLAN, 802.1Q-címkével.', 'Natív VLAN: a címke nélküli keretek VLAN-ja (`native-vlan-id`).', 'Router-on-a-stick: VLAN-ok közötti útválasztás egy porton, logikai egységekkel.']] },
+      { cim: 'Különbség a Ciscóhoz képest', szoveg: ['Nincs VTP és DTP. A trunk engedélyezett listája a `vlan members` felsorolása. Új VLAN hozzáadása egy újabb `set … vlan members` utasítás, ami nem írja felül a többit.'] },
+      { cim: 'Commit', szoveg: ['A módosítás csak `commit` után él. A `show | compare` előtte megmutatja, mi fog változni.'] },
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));
