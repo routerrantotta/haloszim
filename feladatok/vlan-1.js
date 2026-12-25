@@ -17,7 +17,7 @@
  *   valtozok – véletlen adatok szabályai (gyakorló és vizsga mód); helyőrzők: {VLAN1}, {VLAN1|es} → „10-es”,
  *               {VLAN1|aes} → „a 10-es” (src/feladat/veletlen.js)
  *   bemutato  – az oktató mód buborékjai lépésenként (src/feladat/vezetett.js)
- *   gyartok   – más gyártók változatai (itt: mikrotik); a mezőik felülírják az alapokat (src/feladat/betolto.js)
+ *   gyartok   – más gyártók változatai (itt: mikrotik, juniper); a mezőik felülírják az alapokat (src/feladat/betolto.js)
  *   magyarazat – a feladat végén lenyitható magyarázat: [{ cim, szoveg: [bekezdés | [listaelemek]] }]
  */
 (function (g) {
@@ -353,6 +353,149 @@
     // CRS326 jellegű switchekkel és RouterOS-szerű parancssorral. Ezek a mezők felülírják a fentieket.
     // ---------------------------------------------------------------------------------------------
     gyartok: {
+      // Juniper-változat: ugyanaz a hálózat és ugyanazok a célok, EX2300 jellegű switchekkel és Junos-szerű parancssorral.
+      juniper: {
+        leiras: [
+          "Egy kis cég két szintjén egy-egy Juniper switch van (SW1, SW2). Két csoport gépei vannak mindkét szinten: PC1 és PC3 {VLAN1|aes} VLAN-ba ({NEV1}), PC2 és PC4 {VLAN2|aes} VLAN-ba ({NEV2}) kerüljön.",
+          "Az azonos VLAN-ban lévő gépek a két switchen át is érjék el egymást, a különböző VLAN-ban lévők ne. A két switch közötti kábelen (ge-0/0/23) mindkét VLAN forgalmának át kell mennie, 802.1Q-címkével megjelölve.",
+          "A Junosban a beállítás nem lép életbe azonnal: előbb egy jelölt konfigurációt szerkesztesz, és az csak a véglegesítés (commit) után kezd működni."
+        ],
+        lepesek: [
+          {
+            "cel": "Mindkét switchen legyen {VLAN1|es} VLAN {NEV1} néven, és {VLAN2|es} VLAN {NEV2} néven.",
+            "parancsok": "`configure`, `set vlans {NEV1} vlan-id {VLAN1}`, `set vlans {NEV2} vlan-id {VLAN2}`, `commit`",
+            "tippek": [
+              "A Junosban a VLAN-nak a neve az elsődleges; a számát a VLAN beállításaként adod meg.",
+              "Konfigurációs módban a `set` paranccsal veszel fel utasítást, a `vlans` ágban."
+            ]
+          },
+          {
+            "cel": "Mindkét switchen: a ge-0/0/0 port (PC1/PC3) legyen access port {VLAN1|aes} VLAN-ban, a ge-0/0/1 (PC2/PC4) {VLAN2|aes} VLAN-ban.",
+            "parancsok": "`set interfaces ge-0/0/0 unit 0 family ethernet-switching interface-mode access`, `set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {NEV1}`; ugyanígy ge-0/0/1 a {NEV2} VLAN-nal",
+            "tippek": [
+              "A kapcsolás beállításai a port 0-s logikai egysége alatt vannak.",
+              "Két utasítás kell: az üzemmód (`interface-mode`) és a tagság (`vlan members`)."
+            ]
+          },
+          {
+            "cel": "A két switch közötti port (ge-0/0/23) vigye át mindkét VLAN forgalmát.",
+            "parancsok": "Mindkét switchen: `set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk`, `set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members [ {NEV1} {NEV2} ]`",
+            "tippek": [
+              "Junoson a trunk csak a felsorolt VLAN-okat viszi át: add meg őket a tagságban.",
+              "Több VLAN egyszerre szögletes zárójelben adható meg."
+            ]
+          },
+          {
+            "cel": "Érvényesítsd a beállításokat mindkét switchen.",
+            "parancsok": "`show | compare` (mi fog változni), majd `commit`",
+            "tippek": [
+              "A jelölt konfiguráció addig nem hat a hálózatra, amíg nem véglegesíted."
+            ]
+          },
+          {
+            "cel": "Minden PC kapja meg a címterv szerinti IP-címet és maszkot.",
+            "parancsok": "Kattints a PC-re, írd be az IP-címet és a maszkot, majd Mentés.",
+            "tippek": [
+              "A PC-k beállítása nem parancssorból megy: kattints a rajzon a gépre."
+            ]
+          },
+          {
+            "cel": "Győződj meg róla, hogy az azonos VLAN-ú gépek elérik egymást a két switchen át, a különbözők nem.",
+            "parancsok": "PC1-en: `ping 192.168.{VLAN1}.{H3}`; switchen: `show vlans`, `show ethernet-switching table`. Végül: Ellenőrzés.",
+            "tippek": [
+              "A switchen operációs módban a `show` parancsok mutatják az állapotot."
+            ]
+          }
+        ],
+        bemutato: [
+          { hol: "eszkoz", eszkoz: "SW1", szoveg: "Kezdjük SW1-gyel: kattints rá a rajzon.", miert: "Minden eszköznek saját parancssora van.", kesz: {"tipus": "kivalasztva", "eszkoz": "SW1"} },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "Lépj be a konfigurációs módba: `configure`.", miert: "Az operációs módban (`>`) csak nézelődni lehet; a konfigurációs módban (`#`) a jelölt konfigurációt szerkeszted.", be: ["configure"], kesz: {"tipus": "mod", "eszkoz": "SW1", "mod": "konfig"} },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "Vedd fel a két VLAN-t: `set vlans {NEV1} vlan-id {VLAN1}`, majd `set vlans {NEV2} vlan-id {VLAN2}`.", miert: "A `set` egy utasítást ír a jelölt konfigurációba. Ez még nem működik a switchen!", be: ["set vlans {NEV1} vlan-id {VLAN1}", "set vlans {NEV2} vlan-id {VLAN2}"], kesz: {"tipus": "parancs", "eszkoz": "SW1", "szavak": ["set", "vlans", "{NEV2}", "vlan-id"]} },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "Nézd meg, mi fog változni: `show | compare`.", miert: "A `+` jelű sorok az új beállítások, a `-` jelűek törlődnek. Commit előtt érdemes mindig ránézni.", be: ["show | compare"], kesz: {"tipus": "parancs", "eszkoz": "SW1", "szavak": ["show", "|", "compare"]} },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "Érvényesítsd: `commit`.", miert: "A switch ellenőrzi a konfigurációt, és ha jó, egyszerre lépteti életbe.", be: ["commit"], kesz: [{"tipus": "vlan", "eszkoz": "SW1", "vlan": "{VLAN1}", "nev": "{NEV1}"}, {"tipus": "vlan", "eszkoz": "SW1", "vlan": "{VLAN2}", "nev": "{NEV2}"}] },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "A PC-k portjai: `set interfaces ge-0/0/0 unit 0 family ethernet-switching interface-mode access`, `set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {NEV1}`, `set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access`, `set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members {NEV2}`.", miert: "A portot a `unit 0 family ethernet-switching` alatt állítod be: üzemmód és VLAN-tagság. A Tab billentyű kiegészíti a szavakat.", be: ["set interfaces ge-0/0/0 unit 0 family ethernet-switching interface-mode access", "set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {NEV1}", "set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access", "set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members {NEV2}"], kesz: {"tipus": "parancs", "eszkoz": "SW1", "szavak": ["set", "interfaces", "ge-0/0/1", "unit", "0", "family", "ethernet-switching", "vlan", "members"]} },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "A két switch közötti port legyen trunk: `set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk`, `set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members [ {NEV1} {NEV2} ]`.", miert: "A trunk a VLAN-okat 802.1Q-címkével viszi át, de Junoson csak azokat, amelyeket felsorolsz.", be: ["set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk", "set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members [ {NEV1} {NEV2} ]"], kesz: {"tipus": "parancs", "eszkoz": "SW1", "szavak": ["set", "interfaces", "ge-0/0/23", "unit", "0", "family", "ethernet-switching", "vlan", "members"]} },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "Véglegesítsd, és lépj ki: `commit and-quit`.", miert: "Egy lépésben érvényesíti a változtatásokat, és visszavisz az operációs módba.", be: ["commit and-quit"], kesz: [{"tipus": "access-port", "eszkoz": "SW1", "port": "ge-0/0/0", "vlan": "{VLAN1}"}, {"tipus": "access-port", "eszkoz": "SW1", "port": "ge-0/0/1", "vlan": "{VLAN2}"}] },
+          { hol: "terminal", eszkoz: "SW1", szoveg: "Nézd meg az eredményt: `show vlans`.", miert: "Itt látszik minden VLAN a száma és a működő portjai szerint.", be: ["show vlans"], kesz: {"tipus": "parancs", "eszkoz": "SW1", "szavak": ["show", "vlans"]} },
+          { hol: "eszkoz", eszkoz: "SW2", szoveg: "Most SW2 következik: kattints rá.", miert: "A VLAN-ok switchenként külön léteznek.", kesz: {"tipus": "kivalasztva", "eszkoz": "SW2"} },
+          { hol: "terminal", eszkoz: "SW2", szoveg: "Ugyanaz, mint SW1-en, most egyben: `configure`, `set vlans {NEV1} vlan-id {VLAN1}`, `set vlans {NEV2} vlan-id {VLAN2}`, `set interfaces ge-0/0/0 unit 0 family ethernet-switching interface-mode access`, `set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {NEV1}`, `set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access`, `set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members {NEV2}`, `set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk`, `set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members [ {NEV1} {NEV2} ]`, `commit and-quit`.", miert: "Több `set` után elég egyetlen `commit`: a változtatások együtt lépnek életbe.", be: ["configure", "set vlans {NEV1} vlan-id {VLAN1}", "set vlans {NEV2} vlan-id {VLAN2}", "set interfaces ge-0/0/0 unit 0 family ethernet-switching interface-mode access", "set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {NEV1}", "set interfaces ge-0/0/1 unit 0 family ethernet-switching interface-mode access", "set interfaces ge-0/0/1 unit 0 family ethernet-switching vlan members {NEV2}", "set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk", "set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members [ {NEV1} {NEV2} ]", "commit and-quit"], kesz: [{"tipus": "vlan", "eszkoz": "SW2", "vlan": "{VLAN1}", "nev": "{NEV1}"}, {"tipus": "vlan", "eszkoz": "SW2", "vlan": "{VLAN2}", "nev": "{NEV2}"}, {"tipus": "access-port", "eszkoz": "SW2", "port": "ge-0/0/0", "vlan": "{VLAN1}"}, {"tipus": "access-port", "eszkoz": "SW2", "port": "ge-0/0/1", "vlan": "{VLAN2}"}, {"tipus": "trunk", "eszkoz": "SW1", "port": "ge-0/0/23"}] },
+          { hol: "eszkoz", eszkoz: "PC1", szoveg: "Jöhetnek a PC-k: kattints PC1-re.", miert: "A PC-ken űrlapon adod meg az IP-címet.", kesz: {"tipus": "kivalasztva", "eszkoz": "PC1"} },
+          { hol: "pc", eszkoz: "PC1", szoveg: "IP-cím: 192.168.{VLAN1}.{H1}, maszk: 255.255.255.0, majd Mentés.", miert: "A két VLAN két külön IP-hálózat.", kesz: {"tipus": "pc-ip", "eszkoz": "PC1", "ip": "192.168.{VLAN1}.{H1}", "maszk": "255.255.255.0"} },
+          { hol: "panel", szoveg: "A többi PC-t (PC2, PC3, PC4) is állítsd be a címterv szerint.", miert: "A táblázat a feladatpanelen van.", kesz: [{"tipus": "pc-ip", "eszkoz": "PC2", "ip": "192.168.{VLAN2}.{H2}", "maszk": "255.255.255.0"}, {"tipus": "pc-ip", "eszkoz": "PC3", "ip": "192.168.{VLAN1}.{H3}", "maszk": "255.255.255.0"}, {"tipus": "pc-ip", "eszkoz": "PC4", "ip": "192.168.{VLAN2}.{H4}", "maszk": "255.255.255.0"}] },
+          { hol: "terminal", eszkoz: "PC1", szoveg: "Próbáld ki PC1-en: `ping 192.168.{VLAN1}.{H3}` (ez PC3).", miert: "A keret a trunkon a {VLAN1|es} címkével megy át.", be: ["ping 192.168.{VLAN1}.{H3}"], kesz: {"tipus": "parancs", "eszkoz": "PC1", "szavak": ["ping"]} },
+          { hol: "ellenorzes", szoveg: "Kész a hálózat! Nyomd meg az Ellenőrzés gombot.", miert: "Az ellenőrzés valódi pingekkel nézi meg a hálózatot.", kesz: {"tipus": "ellenorzes"} },
+        ],
+        cimterv: [
+          { eszkoz: "PC1", ip: "192.168.{VLAN1}.{H1}", maszk: "255.255.255.0", vlan: "{VLAN1}", hova: "SW1 ge-0/0/0" },
+          { eszkoz: "PC2", ip: "192.168.{VLAN2}.{H2}", maszk: "255.255.255.0", vlan: "{VLAN2}", hova: "SW1 ge-0/0/1" },
+          { eszkoz: "PC3", ip: "192.168.{VLAN1}.{H3}", maszk: "255.255.255.0", vlan: "{VLAN1}", hova: "SW2 ge-0/0/0" },
+          { eszkoz: "PC4", ip: "192.168.{VLAN2}.{H4}", maszk: "255.255.255.0", vlan: "{VLAN2}", hova: "SW2 ge-0/0/1" },
+        ],
+        topologia: {
+          meret: { szel: 800, mag: 400 },
+          eszkozok: [
+        { nev: 'SW1', tipus: 'switch', x: 40, y: 70 },
+        { nev: 'SW2', tipus: 'switch', x: 448, y: 70 },
+        { nev: 'PC1', tipus: 'pc', x: 40, y: 270 },
+        { nev: 'PC2', tipus: 'pc', x: 210, y: 270 },
+        { nev: 'PC3', tipus: 'pc', x: 448, y: 270 },
+        { nev: 'PC4', tipus: 'pc', x: 618, y: 270 },
+      ],
+          kabelek: [
+            ["SW1", "ge-0/0/0", "PC1", "FastEthernet0"],
+            ["SW1", "ge-0/0/1", "PC2", "FastEthernet0"],
+            ["SW2", "ge-0/0/0", "PC3", "FastEthernet0"],
+            ["SW2", "ge-0/0/1", "PC4", "FastEthernet0"],
+            ["SW1", "ge-0/0/23", "SW2", "ge-0/0/23"],
+          ],
+        },
+        celok: [
+          { tipus: "vlan", eszkoz: "SW1", vlan: "{VLAN1}", nev: "{NEV1}", szoveg: "SW1: van {VLAN1|es} VLAN, a neve {NEV1}" },
+          { tipus: "vlan", eszkoz: "SW1", vlan: "{VLAN2}", nev: "{NEV2}", szoveg: "SW1: van {VLAN2|es} VLAN, a neve {NEV2}" },
+          { tipus: "vlan", eszkoz: "SW2", vlan: "{VLAN1}", nev: "{NEV1}", szoveg: "SW2: van {VLAN1|es} VLAN, a neve {NEV1}" },
+          { tipus: "vlan", eszkoz: "SW2", vlan: "{VLAN2}", nev: "{NEV2}", szoveg: "SW2: van {VLAN2|es} VLAN, a neve {NEV2}" },
+          { tipus: "access-port", eszkoz: "SW1", port: "ge-0/0/0", vlan: "{VLAN1}", szoveg: "SW1 ge-0/0/0 (PC1): access port, VLAN {VLAN1}" },
+          { tipus: "access-port", eszkoz: "SW1", port: "ge-0/0/1", vlan: "{VLAN2}", szoveg: "SW1 ge-0/0/1 (PC2): access port, VLAN {VLAN2}" },
+          { tipus: "access-port", eszkoz: "SW2", port: "ge-0/0/0", vlan: "{VLAN1}", szoveg: "SW2 ge-0/0/0 (PC3): access port, VLAN {VLAN1}" },
+          { tipus: "access-port", eszkoz: "SW2", port: "ge-0/0/1", vlan: "{VLAN2}", szoveg: "SW2 ge-0/0/1 (PC4): access port, VLAN {VLAN2}" },
+          { tipus: "trunk", eszkoz: "SW1", port: "ge-0/0/23", szoveg: "SW1 ge-0/0/23 – SW2 ge-0/0/23: működő trunk" },
+          { tipus: "pc-ip", eszkoz: "PC1", ip: "192.168.{VLAN1}.{H1}", maszk: "255.255.255.0", szoveg: "PC1 IP-címe: 192.168.{VLAN1}.{H1} /24" },
+          { tipus: "pc-ip", eszkoz: "PC2", ip: "192.168.{VLAN2}.{H2}", maszk: "255.255.255.0", szoveg: "PC2 IP-címe: 192.168.{VLAN2}.{H2} /24" },
+          { tipus: "pc-ip", eszkoz: "PC3", ip: "192.168.{VLAN1}.{H3}", maszk: "255.255.255.0", szoveg: "PC3 IP-címe: 192.168.{VLAN1}.{H3} /24" },
+          { tipus: "pc-ip", eszkoz: "PC4", ip: "192.168.{VLAN2}.{H4}", maszk: "255.255.255.0", szoveg: "PC4 IP-címe: 192.168.{VLAN2}.{H4} /24" },
+          { tipus: "ping", honnan: "PC1", cel: "PC3", vart: true, szoveg: "Ping PC1 → PC3 megy (VLAN {VLAN1}, a trunkon át)" },
+          { tipus: "ping", honnan: "PC2", cel: "PC4", vart: true, szoveg: "Ping PC2 → PC4 megy (VLAN {VLAN2}, a trunkon át)" },
+          { tipus: "szoras", honnan: "PC1", elerje: ["PC3"], neErje: ["PC2", "PC4"], ellenproba: true, szoveg: "Ellenpróba: PC1 szórása csak PC3-hoz jut el" },
+          { tipus: "szoras", honnan: "PC2", elerje: ["PC4"], neErje: ["PC1", "PC3"], ellenproba: true, szoveg: "Ellenpróba: PC2 szórása csak PC4-hez jut el" },
+          { tipus: "ping", honnan: "PC1", cel: "PC2", vart: false, ellenproba: true, szoveg: "Ellenpróba: ping PC1 → PC2 NEM megy (különböző VLAN)" },
+        ],
+        magyarazat: [
+          {
+            "cim": "Jelölt konfiguráció és commit",
+            "szoveg": [
+              "A Junos két konfigurációt tart: az érvényeset, ami működik, és a jelöltet, amit szerkesztesz. A `show | compare` a kettő különbségét mutatja, a `commit` érvényesíti.",
+              "Ha elrontottál valamit: `rollback 0` eldobja a még nem érvényesített módosításokat, a `rollback 1` pedig az előző érvényes konfigurációt tölti vissza (utána `commit` kell).",
+              "A `commit confirmed 5` 5 percre érvényesít: ha addig nem adsz ki újabb `commit` parancsot, a switch visszaáll. Távoli beállításnál így nem zárod ki magad."
+            ]
+          },
+          {
+            "cim": "Trunk a Junoson",
+            "szoveg": [
+              "A trunk port csak a `vlan members` alatt felsorolt VLAN-okat viszi át (vagy `all` esetén mindet). Címke nélküli keretet csak akkor fogad, ha a porton `native-vlan-id` van beállítva. Cisco-féle DTP-egyeztetés nincs."
+            ]
+          },
+          {
+            "cim": "Próbáld ki!",
+            "szoveg": [
+              [
+                "`show configuration | display set` – az érvényes konfiguráció `set` sorokban.",
+                "`set interfaces ge-0/0/23 disable`, `commit`, majd `rollback 1`, `commit` – lekapcsolás és visszaállítás.",
+                "Ping után: `show ethernet-switching table`."
+              ]
+            ]
+          }
+        ],
+      },
       mikrotik: {
         leiras: [
           'Egy kis cég két szintjén egy-egy MikroTik switch van (SW1, SW2). Két csoport gépei vannak mindkét szinten: '

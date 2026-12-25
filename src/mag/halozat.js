@@ -117,7 +117,8 @@ export class Halozat {
   /** Időbélyeges konzolüzenet egy eszközön (a nézet a konzoljára írja). */
   naplo(eszkoz, uzenet) {
     // A PC-nek nincs konzolja; a RouterOS a link-üzeneteket csak a naplóba (/log) írja, a konzolra nem.
-    if (eszkoz.tipus === 'pc') return;
+    // Juniper: a Cisco-alakú %-üzenetek nem valók ide (a Junos a naplófájlba ír, nem a konzolra).
+    if (eszkoz.tipus === 'pc' || eszkoz.gyarto === 'juniper') return;
     const sor = esemenyNaplo(this, eszkoz, uzenet);
     if (sor) this.esemeny({ tipus: 'naplo', eszkoz, sor });
   }

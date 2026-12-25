@@ -43,9 +43,11 @@ function adatFeliratok(adat) {
 
 /** A port helye a switch saját rajzán (a bal felső sarka). A MikroTik ether1–24 a 2960 Fa0/1–24 helyén, az SFP+ a Gi helyén. */
 function swPortHely(p) {
-  const sorszam = p.szam.includes('/') ? Number(p.szam.split('/')[1]) : Number(p.szam);
+  // A Juniper portjai 0-tól számozódnak (ge-0/0/0 …), a rajzon az 1. helyre kerül a 0-s.
+  const juniper = p.tipus === 'ge' || p.tipus === 'xe';
+  const sorszam = juniper ? Number(p.szam.split('/')[2]) + 1 : p.szam.includes('/') ? Number(p.szam.split('/')[1]) : Number(p.szam);
   const kezdX = 82;
-  if (p.tipus === 'FastEthernet' || p.tipus === 'ether') {
+  if (p.tipus === 'FastEthernet' || p.tipus === 'ether' || p.tipus === 'ge') {
     const oszlop = Math.floor((sorszam - 1) / 2);
     const csoport = Math.floor(oszlop / 6);
     return {
@@ -54,8 +56,13 @@ function swPortHely(p) {
       sorszam,
     };
   }
+  const xeX = kezdX + 12 * (SW.portSzel + SW.koz) + 2 * 10 + 34;
+  // Az EX négy uplink portja két sorban fér el, a másik switchek kettője egy sorban.
+  if (p.tipus === 'xe') {
+    return { x: xeX + Math.floor((sorszam - 1) / 2) * (SW.portSzel + 10), y: sorszam % 2 === 1 ? 24 : 24 + SW.portMag + 14, sorszam };
+  }
   return {
-    x: kezdX + 12 * (SW.portSzel + SW.koz) + 2 * 10 + 34 + (sorszam - 1) * (SW.portSzel + 10),
+    x: xeX + (sorszam - 1) * (SW.portSzel + 10),
     y: 24 + (SW.portMag + 14) / 2,
     sorszam,
   };
@@ -88,8 +95,8 @@ export class Topologia {
     this.elemek = elemek;
     this.halozat = halozat;
     /** Van-e értelme a VTP-jelnek a jelmagyarázatban (legalább két switch). */
-    // VTP csak Cisco-switchek között van (a MikroTik nem ismeri).
-    this.vanVtp = elemek.filter((e) => e.tipus === 'switch' && e.eszkoz.gyarto !== 'mikrotik').length > 1;
+    // VTP csak Cisco-switchek között van.
+    this.vanVtp = elemek.filter((e) => e.tipus === 'switch' && (e.eszkoz.gyarto || 'cisco') === 'cisco').length > 1;
     this.vanSwitch = elemek.some((e) => e.tipus === 'switch');
     /** Fut-e feszítőfa-protokoll (STP) a feladatban: BPDU-jel és a blokkoló port jele a jelmagyarázatban. */
     this.vanStp = elemek.some((e) => e.tipus === 'switch' && e.eszkoz.stp && e.eszkoz.stp.aktiv);
@@ -180,7 +187,7 @@ export class Topologia {
     const n = SW.nagyitas;
     const kulso = svg('g', { class: 'hsz-eszkoz' });
     this.kattinthato(kulso, eszkoz, `Switch: ${eszkoz.hostname} – kattints, és írj a parancssorába`);
-    const g = svg('g', { transform: `translate(${x} ${y}) scale(${n})`, class: eszkoz.gyarto === 'mikrotik' ? 'hsz-switch--mt' : '' });
+    const g = svg('g', { transform: `translate(${x} ${y}) scale(${n})`, class: eszkoz.gyarto === 'mikrotik' ? 'hsz-switch--mt' : eszkoz.gyarto === 'juniper' ? 'hsz-switch--jn' : '' });
     g.append(svg('rect', { x: 0, y: 0, width: SW.szel, height: SW.mag, rx: 10, class: 'hsz-eszkoz__haz' }));
     g.append(svg('rect', { x: 8, y: 8, width: SW.szel - 16, height: SW.mag - 16, rx: 6, class: 'hsz-eszkoz__elolap' }));
     g.append(svg('circle', { cx: 28, cy: 34, r: 5, class: 'hsz-led hsz-led--be' }));
@@ -199,9 +206,9 @@ export class Topologia {
       pg.append(svg('rect', { x: h.x + 6, y: h.y + SW.portMag - 6, width: SW.portSzel - 12, height: 4, class: 'hsz-port__nyelv' }));
       const led = svg('rect', { x: h.x + 5, y: h.y - 7, width: SW.portSzel - 10, height: 4, rx: 1, class: 'hsz-led' });
       pg.append(led);
-      const also = p.tipus === 'FastEthernet' || p.tipus === 'ether';
-      const felul = also && h.sorszam % 2 === 1;
-      const szam = also ? String(h.sorszam) : p.tipus === 'sfp-sfpplus' ? `S${h.sorszam}` : `G${h.sorszam}`;
+      const also = p.tipus === 'FastEthernet' || p.tipus === 'ether' || p.tipus === 'ge';
+      const felul = (also || p.tipus === 'xe') && h.sorszam % 2 === 1;
+      const szam = p.tipus === 'ge' ? String(h.sorszam - 1) : p.tipus === 'xe' ? `X${h.sorszam - 1}` : also ? String(h.sorszam) : p.tipus === 'sfp-sfpplus' ? `S${h.sorszam}` : `G${h.sorszam}`;
       pg.append(svg('text', { x: h.x + SW.portSzel / 2, y: felul ? h.y - 10 : h.y + SW.portMag + 11, class: 'hsz-eszkoz__apro hsz-kozep' }, szam));
       g.append(pg);
       portok.set(p.nev, {
@@ -214,7 +221,7 @@ export class Topologia {
     }
     const felirat = svg('text', { x, y: y - 9, class: 'hsz-eszkoz__nev' });
     const nev = svg('tspan');
-    const tipus = svg('tspan', { class: 'hsz-eszkoz__tipus', dx: 8 }, eszkoz.gyarto === 'mikrotik' ? 'CRS326 jellegű switch' : eszkoz.l3 ? '3560-24 L3 switch' : '2960-24 jellegű switch');
+    const tipus = svg('tspan', { class: 'hsz-eszkoz__tipus', dx: 8 }, eszkoz.gyarto === 'juniper' ? 'EX jellegű switch' : eszkoz.gyarto === 'mikrotik' ? 'CRS326 jellegű switch' : eszkoz.l3 ? '3560-24 L3 switch' : '2960-24 jellegű switch');
     felirat.append(nev, tipus);
     kulso.append(g, felirat);
     this.eszkozReteg.append(kulso);
@@ -411,6 +418,11 @@ export class Topologia {
         const stpSzoveg = stp ? ` – ${stp.szoveg}` : '';
         if (eszkoz.gyarto === 'mikrotik') {
           pe.cim.textContent = mtPortLeiras(eszkoz, p) + stpSzoveg;
+          continue;
+        }
+        if (eszkoz.gyarto === 'juniper') {
+          const jn = p.leallitva ? 'letiltva (disable)' : !p.fent ? 'nincs kábel' : p.mod === 'trunk' ? 'működik, trunk' : `működik, VLAN ${p.accessVlan}`;
+          pe.cim.textContent = `${p.nev} – ${jn} (mód: ${p.mod})${stpSzoveg}`;
           continue;
         }
         let allapot;

@@ -2,6 +2,16 @@
 
 A legújabb van felül.
 
+## v0.33 – 2026-12-25 – Juniper: első lépés (VLAN és trunk)
+
+- **Új gyártó: Juniper** a „VLAN-ok két switchen, trunkkel” feladatban (Gyártó választó, vagy `?feladat=vlan-1&gyarto=juniper`), bemutatóval.
+- **Új eszköz:** EX jellegű switch (24 ge port és 4 xe uplink).
+- **Junos-szerű parancssor:** operációs és konfigurációs mód, jelölt konfiguráció; `set`, `delete`, `edit`, `show`,
+  `show | compare`, `commit` (`check`, `and-quit`, `confirmed`), `rollback`, `show vlans`,
+  `show ethernet-switching table`, `show interfaces terse`, `?` súgó, Tab, rövidítés.
+- Egyszerűsítések: nincs kötelező root-jelszó, `interface-range`, IRB, RSTP és LACP; a kimenetek valódi eszközön
+  nem ellenőrzöttek. A többi feladat Juniper-változata később jön.
+
 ## v0.32 – 2026-12-23 – Porttükrözés (SPAN) és NetFlow
 
 - **Új feladattípus: „Megfigyelés: SPAN és NetFlow”** (Cisco és MikroTik változat, bemutatóval):

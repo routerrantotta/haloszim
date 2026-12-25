@@ -11,6 +11,7 @@ import { pillanatkep, rejtettMezo } from '../modell/ios-mentes.js';
 import { Halozat } from '../mag/halozat.js';
 import { ujSwitch2960, ujSwitch3560 } from '../modell/switch.js';
 import { ujCrs326, mtUtSzinkron } from '../modell/mikrotik.js';
+import { ujEx2300 } from '../modell/junos.js';
 import { sviLetrehoz } from '../mag/l3.js';
 import { ujPc } from '../modell/pc.js';
 import { ipBeallit, pcForgalom } from '../mag/vegpont.js';
@@ -83,6 +84,8 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     // A gyártó az eszköznél vagy az egész feladatra adható meg (gyarto: 'mikrotik'); alapból Cisco.
     const gyarto = e.gyarto || feladat.gyarto || 'cisco';
     if (e.tipus === 'switch' && gyarto === 'mikrotik') eszkoz = ujCrs326({ hostname: e.nev });
+    else if (e.tipus === 'switch' && gyarto === 'juniper') eszkoz = ujEx2300({ hostname: e.nev });
+    else if (gyarto === 'juniper' && e.tipus === 'router') throw new Error('Juniper router még nincs.');
     else if (e.tipus === 'switch' && e.modell === '3560') eszkoz = ujSwitch3560({ hostname: e.nev });
     else if (e.tipus === 'switch') eszkoz = ujSwitch2960({ hostname: e.nev });
     else if (e.tipus === 'pc') eszkoz = ujPc({ nev: e.nev, modell: e.modell === 'szerver' ? 'szerver' : 'pc' });
@@ -407,10 +410,11 @@ function mtRouterBeallit(r, b) {
  */
 function parancsokFuttat(eszkoz, sorok, ora) {
   const mm = munkamenetKeszit(eszkoz, ora);
-  const elotte = eszkoz.gyarto === 'mikrotik' ? [] : ['enable', 'configure terminal'];
+  const elotte = { mikrotik: [], juniper: ['configure'] }[eszkoz.gyarto] || ['enable', 'configure terminal'];
+  if (eszkoz.gyarto === 'juniper') sorok = [...sorok, 'commit and-quit'];
   for (const sor of [...elotte, ...sorok]) {
     const r = mm.bevitel(sor);
-    const hiba = r.kimenet.find((k) => typeof k === 'string' && /^(%|bad command|expected|syntax error|invalid value|input does not|failure)/.test(k.trim()));
+    const hiba = r.kimenet.find((k) => typeof k === 'string' && /^(%|\^|error:|unknown command|bad command|expected|syntax error|invalid value|input does not|failure)/.test(k.trim()));
     if (hiba) throw new Error(`Hibás kiinduló parancs (${eszkoz.hostname}): „${sor}” → ${hiba}`);
   }
 }

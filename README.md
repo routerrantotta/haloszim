@@ -5,7 +5,7 @@ Böngészőben futó, feladat-alapú hálózati szimulátor a [routerrantotta.hu
 **Kipróbálás:** https://routerrantotta.github.io/haloszim/ (fejlesztői kipróbáló oldal)
 
 Jelenleg (v0.17) huszonegy feladat van, legördülő listából választhatók: **VLAN-ok két switchen, trunkkel**
-(2 switch, 4 PC – Cisco vagy MikroTik eszközökkel, a „Gyártó” választóval), **VTP: server, transparent, client**
+(2 switch, 4 PC – Cisco, MikroTik vagy Juniper eszközökkel, a „Gyártó” választóval), **VTP: server, transparent, client**
 (3 switch, 4 PC), **Menedzsment-VLAN és Safe Mode (MikroTik)** (a switch hálózaton át, SSH-val kezelve – ki is
 lehet zárni magad), és a **Dinamikus routing** csoportban
 **RIPv2 és RIPng** (3 router + ISP, 3 PC, IPv4 és IPv6), **OSPF (IPv4, OSPFv2)** és **OSPFv3 (IPv6)**
@@ -39,7 +39,7 @@ A futtatáshoz semmit nem kell telepíteni: az `index.html` közvetlenül (akár
 megnyitható, mert a kész szimulátor a `dist/` mappában van, a feladatok a `feladatok/` mappában.
 Feladat, mód és változat az URL-ben is választható: `index.html?feladat=vtp-1&mod=vizsga&mag=4242`
 (mod: oktato, gyakorlo, vizsga; mag: a véletlen változat száma – ugyanaz a mag mindig ugyanazt adja;
-gyarto: cisco vagy mikrotik, ha a feladatnak van MikroTik-változata, pl. `?feladat=vlan-1&gyarto=mikrotik`).
+gyarto: cisco, mikrotik vagy juniper, ha a feladatnak van MikroTik-változata, pl. `?feladat=vlan-1&gyarto=mikrotik`).
 
 Fejlesztéshez (Node.js 20+):
 
@@ -62,6 +62,7 @@ src/mag/          gyártófüggetlen motor: szimulált óra, hálózat és kábe
 src/modell/       az eszközök állapota adatként (switch.js, mikrotik.js, router.js, pc.js)
 src/cli/          parancssor-értelmező, interfésznevek, switch- és PC-munkamenet
 src/gyartok/ios/  az IOS-szerű parancssor: módok, parancsok (adatként), hibaüzenetek, kimenetek
+src/gyartok/junos/     a Junos-szerű parancssor: munkamenet (commit, rollback), kimenetek
 src/gyartok/routeros/  a RouterOS-szerű parancssor: menük (adatként), értelmező, kimenetek, munkamenet
                   (Safe Mode, hálózati kezelés); src/gyartok/index.js választ gyártó szerint
 src/feladat/      feladat betöltése, eredményalapú ellenőrzés, véletlen adatok, bemutató (vezetett.js)

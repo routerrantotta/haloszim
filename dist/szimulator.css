@@ -57,6 +57,7 @@
 .hsz-eszkoz__elolap { fill: #2c2918; }
 /* A MikroTik-switch (saját rajz) kissé hidegebb előlappal, hogy a kettő a rajzon is megkülönböztethető legyen. */
 .hsz-switch--mt .hsz-eszkoz__elolap { fill: #1f2a30; }
+.hsz-switch--jn .hsz-eszkoz__elolap { fill: #1d2b26; }
 .hsz-eszkoz__apro { fill: #cfc8ae; font: 9px var(--hsz-betu); }
 .hsz-eszkoz__nev { fill: var(--hsz-fekete); font: 900 17px var(--hsz-cimbetu); }
 .hsz-eszkoz__tipus { fill: var(--hsz-tinta); font: 400 12px var(--hsz-betu); }

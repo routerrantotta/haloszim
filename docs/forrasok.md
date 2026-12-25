@@ -651,3 +651,10 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
   **Ellenőrizendő** valódi eszközön: `show monitor`, `show ip cache flow`, `show ip flow export`,
   `show ip flow top-talkers`, `show flow monitor … cache`, a RouterOS `print` kimenetek.
 - Egyszerűsítések: az export néhány másodpercenként megy; a MikroTik tükör-célport a saját forgalmát is viszi.
+
+## v0.33, Junos-szerű parancssor (emlékezet alapján, valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- Módok és promptok, `commit` / `commit check` / `commit confirmed`, `rollback`, `show | compare` alakja.
+- A konfiguráció kapcsos zárójeles és `display set` alakja; a hibaüzenetek szövege.
+- `show vlans`, `show ethernet-switching table`, `show interfaces terse` kimenetek.
+- Egyszerűsítés: valódi eszközön az első commit root-jelszót kér, itt nem.

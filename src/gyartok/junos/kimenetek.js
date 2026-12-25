@@ -1,0 +1,138 @@
+/**
+ * Junos-szerű kimenetek: a konfiguráció kapcsos zárójeles és „set” alakja, az összevetés és a show parancsok.
+ * A formák forrásai: docs/forrasok.md (valódi eszközön még nincsenek ellenőrizve).
+ */
+
+/** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
+const NEVES = new Set(['unit', 'family']);
+
+const szoveg = (s) => (/\s/.test(s) ? `"${s}"` : s);
+
+export function setSorok(sorok) {
+  return rendez(sorok).map((s) => `set ${s.map(szoveg).join(' ')}`);
+}
+
+const FELSO = ['system', 'interfaces', 'vlans'];
+
+function rendez(sorok) {
+  const rang = (s) => (FELSO.indexOf(s[0]) + 1) || 99;
+  return [...sorok].sort((a, b) => rang(a) - rang(b) || a.join(' ').localeCompare(b.join(' '), 'en', { numeric: true }));
+}
+
+function fa(sorok) {
+  const gyoker = new Map();
+  for (const s of rendez(sorok)) {
+    let cs = gyoker;
+    for (let i = 0; i < s.length; i++) {
+      let k = s[i];
+      if (NEVES.has(k) && i + 1 < s.length) k = `${k} ${s[++i]}`;
+      if (!cs.has(k)) cs.set(k, new Map());
+      cs = cs.get(k);
+    }
+  }
+  return gyoker;
+}
+
+/** Ezeknél a kulcsszavaknál a következő szó az érték, nem egy alág. */
+const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id']);
+
+/** Egy csomópont kiírása (tagoló jelekkel). */
+function ir(k, gy, behuzas, jel, ki) {
+  const be = jel + ' '.repeat(behuzas);
+  if (!gy.size) {
+    ki.push(`${be}${szoveg(k)};`);
+    return;
+  }
+  const [[egy, alatta]] = gy;
+  if (k === 'members' && gy.size > 1) {
+    ki.push(`${be}members [ ${[...gy.keys()].join(' ')} ];`);
+  } else if (gy.size === 1 && !alatta.size && ERTEKES.has(k)) {
+    ki.push(`${be}${k} ${szoveg(egy)};`);
+  } else {
+    ki.push(`${be}${k} {`);
+    for (const [k2, gy2] of gy) ir(k2, gy2, behuzas + 4, jel, ki);
+    ki.push(`${be}}`);
+  }
+}
+
+export function konfigSzoveg(sorok) {
+  const ki = [];
+  for (const [k, gy] of fa(sorok)) ir(k, gy, 0, '', ki);
+  return ki;
+}
+
+/** show | compare: a jelölt és az érvényes konfiguráció különbsége, szintenként [edit …] fejléccel. */
+export function osszevetes(ervenyes, jelolt, szint = []) {
+  const ki = [];
+  const azonos = (a, b) => JSON.stringify(konfigSzoveg(lapit(a))) === JSON.stringify(konfigSzoveg(lapit(b)));
+  const jar = (a, b, ut) => {
+    const torolt = [...a].filter(([k]) => !b.has(k));
+    const uj = [...b].filter(([k]) => !a.has(k));
+    // Megváltozott érték (pl. vlan-id 10 → 11): a régi és az új sor egymás alatt, a szülő fejléce alatt.
+    for (const [k, gy] of a) {
+      if (ERTEKES.has(k) && b.has(k) && !azonos(gy, b.get(k))) {
+        torolt.push([k, gy]);
+        uj.push([k, b.get(k)]);
+      }
+    }
+    if (torolt.length || uj.length) {
+      ki.push(`[edit${ut.length ? ' ' + ut.join(' ') : ''}]`);
+      for (const [k, gy] of torolt) ir(k, gy, 3, '-', ki);
+      for (const [k, gy] of uj) ir(k, gy, 3, '+', ki);
+    }
+    for (const [k, gy] of a) if (!ERTEKES.has(k) && b.has(k) && !azonos(gy, b.get(k))) jar(gy, b.get(k), [...ut, k]);
+  };
+  const szukit = (f) => szint.reduce((cs, k) => cs.get(k) || new Map(), f);
+  jar(szukit(fa(ervenyes)), szukit(fa(jelolt)), szint);
+  return ki;
+}
+
+/** Fa → sorok (az összehasonlításhoz). */
+function lapit(cs, elotag = []) {
+  const ki = [];
+  for (const [k, gy] of cs) {
+    if (!gy.size) ki.push([...elotag, k]);
+    else ki.push(...lapit(gy, [...elotag, k]));
+  }
+  return ki;
+}
+
+export const macPontos = (mac) => mac.toLowerCase().match(/../g).join(':');
+
+export function showVlans(sw) {
+  const ki = ['', 'Routing instance        VLAN name             Tag          Interfaces'];
+  const szamok = Object.keys(sw.vlanok).map(Number).sort((a, b) => a - b);
+  for (const v of szamok) {
+    const portok = sw.portok.filter((p) => (p.mod === 'trunk'
+      ? (!p.engedett || p.engedett.includes(v)) : p.accessVlan === v));
+    // Egy gyári switchen 28 port lenne a default VLAN-ban: csak a bekötöttek látszanak.
+    const eloPortok = portok.filter((p) => p.fent);
+    ki.push(`default-switch          ${sw.vlanok[v].nev.padEnd(22)}${String(v).padEnd(13)}`.trimEnd());
+    for (const p of eloPortok) ki.push(`${' '.repeat(59)}${p.nev}.0*`);
+  }
+  return ki;
+}
+
+export function showMacTabla(sw, tabla, mac) {
+  const ki = ['', 'MAC flags (S - static MAC, D - dynamic MAC)', '', '',
+    `Ethernet switching table : ${tabla.length} entries, ${tabla.length} learned`,
+    'Routing instance : default-switch',
+    '   Vlan                MAC                 MAC       Age    Logical',
+    '   name                address             flags            interface'];
+  for (const b of tabla) {
+    const nev = sw.vlanok[b.vlan] ? sw.vlanok[b.vlan].nev : String(b.vlan);
+    ki.push(`   ${nev.padEnd(20)}${mac(b.mac).padEnd(20)}${(b.statikus ? 'S' : 'D').padEnd(10)}-      ${b.port}.0`);
+  }
+  return ki;
+}
+
+export function showInterfacesTerse(sw) {
+  const ki = ['Interface               Admin Link Proto    Local                 Remote'];
+  for (const p of sw.portok) {
+    const admin = p.leallitva ? 'down' : 'up';
+    const link = p.fent ? 'up' : 'down';
+    ki.push(`${p.nev.padEnd(24)}${admin.padEnd(6)}${link}`);
+    if (p.fent) ki.push(`${(p.nev + '.0').padEnd(24)}${'up'.padEnd(6)}${'up'.padEnd(5)}eth-switch`);
+  }
+  return ki;
+}

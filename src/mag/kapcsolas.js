@@ -40,7 +40,7 @@ export function uzemmod(sw, port) {
   const tul = sw.halozat.szomszed(sw, port);
   // „switchport nonegotiate”: a túloldal nem küld DTP-t, a dinamikus port ezért access marad.
   // DTP-t csak a Cisco-switch beszél (a MikroTik nem): más eszköz felé nincs egyeztetett trunk.
-  if (!tul || tul.eszkoz.tipus !== 'switch' || tul.eszkoz.gyarto === 'mikrotik') return 'access';
+  if (!tul || tul.eszkoz.tipus !== 'switch' || tul.eszkoz.gyarto === 'mikrotik' || tul.eszkoz.gyarto === 'juniper') return 'access';
   if (tul.port.nonegotiate) return 'access';
   const m = tul.port.mod;
   // A DTP a VTP-tartománynevet is elküldi: eltérő nevek esetén nincs egyeztetett trunk.

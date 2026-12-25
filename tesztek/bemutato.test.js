@@ -252,3 +252,7 @@ for (const azon of ['span-1', 'netflow-1', 'forgalom-gyak']) {
     });
   }
 }
+
+test('bemutató: vlan-1 Juniperen végigjátszható, alap és véletlen adatokkal', () => {
+  for (const mag of [null, 7, 4242]) vegigjatszik('vlan-1', mag, 'juniper');
+});

@@ -121,7 +121,7 @@ export function feladatTeszt(azon, mag = null, gyarto = 'cisco') {
       const e = f.eszkoz(nev);
       const kez = f.feladat.kezeles && f.feladat.kezeles[nev];
       const mm = munkamenetKeszit(e, f.halozat.ora, kez ? { mod: 'ssh', honnan: f.eszkoz(kez.honnan), ip: kez.ip } : undefined);
-      if (e.gyarto !== 'mikrotik') fut(mm, 'enable');
+      if (!e.gyarto || e.gyarto === 'cisco') fut(mm, 'enable');
       munkamenetek.set(nev, mm);
     }
     return munkamenetek.get(nev);
