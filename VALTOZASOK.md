@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.42 (2026-12-25) – Juniper: VRRP
+
+- Juniperen is megoldható: vrrp-1 (IPv4), vrrp-2 (IPv6, VRRPv3).
+- Új Junos-szerű parancsok routeren: `vrrp-group`, `vrrp-inet6-group`, `protocols vrrp version-3`, `show vrrp summary`.
+
 ## v0.41 (2026-12-25) – Juniper: VLAN gyakorló és kapcsolás
 
 - Juniperen is megoldható: vlan-gyak, switching-1, switching-2, switching-gyak.

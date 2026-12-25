@@ -282,3 +282,87 @@
   for (var k in alap) f[k] = alap[k];
   (g.HaloszimFeladatok = g.HaloszimFeladatok || []).push(f);
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'vrrp-1'; })[0];
+  var mt = f.gyartok.mikrotik;
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.filter(function (s) { return s !== ''; }).map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  /** A MikroTik-topológia átírása: a routerek Juniperek, a portnevek a map szerint. */
+  function topo(map) {
+    var t = mt.topologia, routerek = {};
+    var e = t.eszkozok.map(function (x) {
+      if (x.tipus === 'router' && map[x.nev]) { routerek[x.nev] = 1; return Object.assign({}, x, { gyarto: 'juniper' }); }
+      return x.tipus === 'pc' || x.gyarto ? x : Object.assign({}, x, { gyarto: 'cisco' });
+    });
+    var port = function (d, p) { return routerek[d] ? map[d][p] : p; };
+    return Object.assign({}, t, { eszkozok: e, kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }) });
+  }
+  function kesz(lepesek, tobbi) {
+    var vege = mt.bemutato[mt.bemutato.length - 1];
+    f.gyartok.juniper = Object.assign({
+      lepesek: lepesek.map(function (x) { return x.teendo; }),
+      bemutato: lepesek.map(function (x) { return x.demo; }).concat([vege]),
+    }, tobbi);
+  }
+
+  var MAP = { R1: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' }, R2: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' } };
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function V(e) { return f.gyartok.mikrotik.celok.filter(function (c) { return c.tipus === 'fhrp' && c.eszkoz === e && !c.auth; })[0]; }
+  function cel(c) { c = Object.assign({}, c, { port: 'ge-0/0/0' }); c.szoveg = c.szoveg.replace('(MikroTik)', '(Juniper)'); return c; }
+  var celok = mt.celok.map(function (c) { return c.port ? cel(c) : c; });
+  function szerep(e, s) { return { tipus: 'fhrp-szerep', eszkoz: e, port: 'ge-0/0/0', proto: 'vrrp', csoport: '{CSOP}', szerep: s, csalad: 4 }; }
+  var R1KI = ['set interfaces ge-0/0/0 disable', 'set interfaces ge-0/0/1 disable'];
+  var R1BE = ['delete interfaces ge-0/0/0 disable', 'delete interfaces ge-0/0/1 disable'];
+  var pc = mt.celok.filter(function (c) { return c.tipus === 'pc-ip'; });
+
+  var UT = 'set interfaces ge-0/0/0 unit 0 family inet address 192.168.{NET}.';
+  var g1 = UT + '2/24 vrrp-group {CSOP} ', g2 = UT + '3/24 vrrp-group {CSOP} ';
+  var auth = function (g) { return [g + 'authentication-type simple', g + 'authentication-key {KULCS}']; };
+  var l = [
+    L('R1', 'Az 1. routeren vedd fel a {CSOP}. VRRP-csoportot a 192.168.{NET}.1 virtuális címmel és 120-as prioritással (ő legyen a master).',
+      konf([g1 + 'virtual-address 192.168.{NET}.1', g1 + 'priority 120', g1 + 'accept-data']),
+      'A VRRP-csoport a LAN-port IP-címe alatt van.', cel(V('R1')), 'A csoport a `family inet address … vrrp-group` ágban van.'),
+    L('R2', 'A 2. routeren ugyanez a csoport és virtuális cím, alapprioritással (100).',
+      konf([g2 + 'virtual-address 192.168.{NET}.1', g2 + 'accept-data']),
+      'A két router a csoportszám és a virtuális cím alapján tartozik össze.', cel(V('R2')), 'A prioritást nem kell megadni: alapból 100.'),
+  ];
+  kesz([], {});
+  var demo = [f.gyartok.juniper.bemutato.pop()];
+  var teendo = l.map(function (x) { return x.teendo; });
+  var lepes = [];
+  function valaszt(e) { lepes.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } }); }
+  function T(e, cl, be, miert, k, tipp) { var x = L(e, cl, be, miert, k, tipp); lepes.push(x.demo); return x.teendo; }
+  valaszt('R1'); lepes.push(l[0].demo);
+  valaszt('R2'); lepes.push(l[1].demo);
+  teendo.push({ cel: 'PC1 és PC2 kapja meg a címterv szerinti IP-címet és maszkot, átjárónak a virtuális címet.', parancsok: 'Kattints a PC-re, töltsd ki a három mezőt, majd Mentés.', tippek: ['Az átjáró a virtuális cím, nem valamelyik router saját címe.'] });
+  valaszt('PC1');
+  pc.forEach(function (c) { lepes.push({ hol: 'pc', eszkoz: c.eszkoz, szoveg: c.eszkoz + ': IP-cím ' + c.ip + ', maszk ' + c.maszk + ', átjáró ' + c.atjaro + ', majd Mentés.', miert: 'A gépek a virtuális címet használják átjárónak.', kesz: c }); });
+  teendo.push(T('PC1', 'Ellenőrizd, hogy a gépek elérik az internetet (8.8.8.8).', ['ping 8.8.8.8'], 'A forgalom a virtuális átjárón, azaz a master routeren megy.', P('PC1', 'ping'), 'Ha nem megy, nézd meg a PC átjáróját.'));
+  valaszt('R1');
+  teendo.push(T('R1', 'Nézd meg, hogy R1 a master.', ['show vrrp summary'], 'A VR state oszlop mutatja a szerepet.', P('R1', 'show vrrp summary'), 'Operációs módban: `show vrrp summary`.'));
+  teendo.push(T('R1', 'Védd a csoportot hitelesítéssel R1-en ({KULCS}).', konf(auth(g1)), 'Azonos jelszó nélkül a routerek nem fogadják el egymás hirdetéseit.', mt.celok[2] && cel(mt.celok[2]), '`authentication-type` és `authentication-key`.'));
+  valaszt('R2');
+  teendo.push(T('R2', 'Ugyanazt a jelszót add meg R2-n is.', konf(auth(g2)), 'Mindkét oldalon egyeznie kell.', cel(mt.celok[3]), 'Ugyanaz a két utasítás, mint R1-en.'));
+  valaszt('R1');
+  teendo.push(T('R1', 'Próbáld ki a hibatűrést: kapcsold le R1 interfészeit, és nézd meg, hogy R2 veszi át a szerepet.', konf(R1KI), 'Ha a master eltűnik, a backup néhány másodperc múlva átveszi.', szerep('R2', 'vezeto'), 'A port lekapcsolása: `set interfaces … disable`.'));
+  valaszt('PC2');
+  teendo.push(T('PC2', 'Pingeld meg az internetet PC2-ről is: R1 nélkül is mennie kell.', ['ping 8.8.8.8'], 'Ez a redundancia lényege.', P('PC2', 'ping'), 'Ha nem megy, várj pár másodpercet.'));
+  valaszt('R1');
+  teendo.push(T('R1', 'Kapcsold vissza R1 interfészeit: ő lesz újra a master.', konf(R1BE), 'A nagyobb prioritású router a preempt miatt visszaveszi a szerepet.', szerep('R1', 'vezeto'), 'A letiltás törlése: `delete interfaces … disable`.'));
+  f.gyartok.juniper = {
+    lepesek: teendo, bemutato: lepes.concat(demo), celok: celok, topologia: topo(MAP),
+    kiindulo: {
+      R1: { parancsok: ['set interfaces ge-0/0/0 unit 0 family inet address 192.168.{NET}.2/24', 'set interfaces ge-0/0/1 unit 0 family inet address 10.0.1.1/30', 'set routing-options static route 0.0.0.0/0 next-hop 10.0.1.2'] },
+      R2: { parancsok: ['set interfaces ge-0/0/0 unit 0 family inet address 192.168.{NET}.3/24', 'set interfaces ge-0/0/1 unit 0 family inet address 10.0.2.1/30', 'set routing-options static route 0.0.0.0/0 next-hop 10.0.2.2'] },
+      ISP: mt.kiindulo.ISP,
+    },
+    leiras: [mt.leiras[0].replace(/\(MikroTik\)/g, '(Juniper)'), mt.leiras[1], mt.leiras[2], 'A Junosban a VRRP-csoport a LAN-port IP-címe alatt van; a beállítás a véglegesítés (commit) után él.'],
+  };
+}(typeof window !== 'undefined' ? window : globalThis));

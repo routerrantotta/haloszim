@@ -306,3 +306,9 @@ test('Juniper kapcsolás bemutatók végigjátszhatók', () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
 });
+
+test('Juniper VRRP bemutatók végigjátszhatók', () => {
+  for (const azon of ['vrrp-1', 'vrrp-2']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

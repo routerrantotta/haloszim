@@ -6,7 +6,7 @@ import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
 const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'security-zone', 'rule-set', 'rule', 'from-zone', 'to-zone', 'pool', 'range', 'host', 'probe', 'test', 'policy',
-  'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
+  'vrrp-group', 'vrrp-inet6-group', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
 
 /** Több értéknél: „members [ A B ];”. */
 const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',
@@ -49,7 +49,7 @@ function fa(sorok) {
     let cs = gyoker;
     for (let i = 0; i < s.length; i++) {
       let k = s[i];
-      if (NEVES.has(k) && i + 1 < s.length) k = `${k} ${s[++i]}`;
+      if ((NEVES.has(k) || (k === 'address' && /^inet6?$|family inet6?$/.test(s[i - 1] || ''))) && i + 1 < s.length) k = `${k} ${s[++i]}`;
       if (!cs.has(k)) cs.set(k, new Map());
       cs = cs.get(k);
     }
@@ -62,6 +62,7 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'encrypted-password', 'message', 'class', 'mac', 'aging-timer', 'root-login', 'protocol-version', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
+  'virtual-address', 'virtual-inet6-address', 'virtual-link-local-address', 'authentication-type', 'authentication-key', 'advertise-interval',
   'static-mac', 'speed', 'link-mode', 'global-mac-table-aging-time',
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
@@ -74,7 +75,7 @@ function ir(k, gy, behuzas, jel, ki) {
   const be = jel + ' '.repeat(behuzas);
   if (!gy.size) {
     const [elsoSzo, ...maradek] = k.split(' ');
-    ki.push(`${be}${maradek.length === 1 && NEVES.has(elsoSzo) ? k : szoveg(k)};`);
+    ki.push(`${be}${maradek.length === 1 && (NEVES.has(elsoSzo) || elsoSzo === 'address') ? k : szoveg(k)};`);
     return;
   }
   const [[egy, alatta]] = gy;

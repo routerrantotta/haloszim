@@ -7,7 +7,7 @@ import { ospfTorol } from '../../mag/ospf.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from '../../mag/ipv6.js';
 import {
-  showRoute, showTerse, showOspfSzomszed, showOspfInterfesz, showOspfAdatbazis, showArp, showRpm, showIpMonitoring,
+  showRoute, showTerse, showOspfSzomszed, showOspfInterfesz, showOspfAdatbazis, showArp, showVrrp, showRpm, showIpMonitoring,
   pingFolyamat, traceFolyamat, showBgpSummary, showBgpNeighbor, showBgpHirdetett, showBgpKapott,
   showDhcpKotes, showDhcpStat, showDhcpKliens, showFirewall,
   showZonak, showSzabalyok, showSession, showNat,
@@ -76,10 +76,29 @@ export function routerSema(r) {
   };
   const logikaiAlak = (s) => (s.includes('.') ? s : `${s}.0`);
 
+  const vrrpKozos = {
+    priority: E('Prioritás (a nagyobb lesz a master; alap: 100)', '<1–254>', szam(1, 254)),
+    preempt: F('A nagyobb prioritású visszaveszi a master szerepet (alapból be van kapcsolva)'),
+    'no-preempt': F('Nem veszi vissza a master szerepet'),
+    'accept-data': F('A master a virtuális címre küldött csomagokat is fogadja'),
+  };
+  const vrrp4 = K('VRRP-csoport', { '*': V('<csoport>', '1–255', szam(1, 255), {
+    'virtual-address': E('A közös virtuális IP-cím', '<cím>', ip4),
+    'authentication-type': K('Hitelesítés módja', { simple: F('Egyszerű jelszó'), md5: F('MD5') }, { egyErtek: true }),
+    'authentication-key': E('Hitelesítő jelszó', '<jelszó>', (s) => s.length > 0),
+    ...vrrpKozos,
+  }, { hianyos: true }) });
+  const vrrp6 = K('IPv6-os VRRP-csoport', { '*': V('<csoport>', '1–255', szam(1, 255), {
+    'virtual-inet6-address': E('A közös virtuális IPv6-cím', '<cím>', ip6),
+    'virtual-link-local-address': E('A közös link-local cím', '<fe80::…>', ip6),
+    ...vrrpKozos,
+  }, { hianyos: true }) });
+
   const csalad = K('Protokollcsalád', {
     inet: K('IPv4', {
       address: K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {
         arp: K('Statikus ARP-bejegyzés ezen a hálózaton', { '*': V('<cím>', 'A szomszéd IP-címe', ip4, { mac: E('A MAC-címe', '<xx:xx:xx:xx:xx:xx>', macJo) }, { hianyos: true }) }),
+        'vrrp-group': vrrp4,
       }, { vege: true }) }, { lista: true }),
       dhcp: F('A címet DHCP-szervertől kéri (kliens)'),
       filter: K('Csomagszűrő az interfészen', {
@@ -89,7 +108,7 @@ export function routerSema(r) {
       mtu: E('IP MTU (bájt)', '<bájt>', szam(256, 9192)),
     }, { vege: true }),
     inet6: K('IPv6', {
-      address: K('IPv6-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 2001:db8::1/64', elotag6, {}, { vege: true, alak: cim6 }) }, { lista: true }),
+      address: K('IPv6-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 2001:db8::1/64', elotag6, { 'vrrp-inet6-group': vrrp6 }, { vege: true, alak: cim6 }) }, { lista: true }),
       mtu: E('IPv6 MTU (bájt)', '<bájt>', szam(1280, 9192)),
     }, { vege: true }),
   });
@@ -329,7 +348,10 @@ export function routerSema(r) {
       static: statikus(elotag4, halozat4, ip4),
       rib: K('Másik útvonaltábla', { 'inet6.0': K('IPv6 tábla', { static: statikus(elotag6, halozat6, ip6) }) }),
     }),
-    protocols: K('Útválasztó protokollok', { ospf: ospf(false), ospf3: ospf(true), bgp }),
+    protocols: K('Útválasztó protokollok', {
+      ospf: ospf(false), ospf3: ospf(true), bgp,
+      vrrp: K('VRRP általános beállításai', { 'version-3': F('VRRPv3 (IPv6-hoz)') }),
+    }),
     'policy-options': K('Házirendek', {
       'prefix-list': K('Előtaglista', {
         '*': V('<list-name>', 'A lista neve', nevJo, { '*': V('<előtag>', 'pl. 192.168.1.0/24', elotag4, {}, { vege: true, alak: halozat4 }) }, { hianyos: true }),
@@ -487,6 +509,7 @@ export const ROUTER_EXEC = {
       neighbor: K('Szomszédok részletesen', { '*': V('<cím>', 'Egy szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }),
     }),
     arp: K('ARP-tábla', {}, { vege: true }),
+    vrrp: K('VRRP-csoportok', { summary: F('Rövid összefoglaló') }, { vege: true }),
     firewall: K('Csomagszűrők számlálói', {}, { vege: true }),
     security: K('Biztonság', {
       zones: K('Zónák', {}, { vege: true }),
@@ -581,6 +604,9 @@ export function routerParancs(r, ut) {
       return showTerse(r);
     case 'show firewall':
       return showFirewall(r);
+    case 'show vrrp':
+    case 'show vrrp summary':
+      return showVrrp(r);
     case 'show arp':
       return showArp(r);
     case 'show services rpm probe-results':

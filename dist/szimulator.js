@@ -1,4 +1,4 @@
-/* Haloszim v0.41.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.42.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -30440,12 +30440,49 @@
     const as = ertek(c, "routing-options", "autonomous-system");
     r.bgp = van2(c, "protocols", "bgp") && as !== void 0 ? { as: Number(as), routerId: ertek(c, "routing-options", "router-id") || "", szomszedok, halozatok: [] } : null;
   }
+  function vrrpBeallit(r, c) {
+    const v3 = van2(c, "protocols", "vrrp", "version-3");
+    for (const p2 of r.portok) {
+      const [n, u = "0"] = p2.nev.split(".");
+      const kell = /* @__PURE__ */ new Set();
+      for (const csalad3 of [4, 6]) {
+        const fam = csalad3 === 4 ? "inet" : "inet6";
+        const kulcs5 = csalad3 === 4 ? "vrrp-group" : "vrrp-inet6-group";
+        const ut = ["interfaces", n, "unit", u, "family", fam, "address"];
+        for (const cim3 of nevek(c, ...ut)) {
+          for (const id of nevek(c, ...ut, cim3, kulcs5)) {
+            const g = csoportKeres(p2, "vrrp", Number(id), csalad3) || csoportLetrehoz(p2, "vrrp", Number(id), csalad3);
+            const gu = [...ut, cim3, kulcs5, id];
+            g.junos = true;
+            kell.add(g);
+            g.prio = Number(ertek(c, ...gu, "priority") || 100);
+            g.preempt = !van2(c, ...gu, "no-preempt");
+            g.v3 = v3;
+            const jelszo = ertek(c, ...gu, "authentication-key");
+            g.hitelesites = jelszo ? { mod: ertek(c, ...gu, "authentication-type") === "md5" ? "md5" : "text", kulcs: jelszo } : null;
+            if (csalad3 === 4) g.vip4 = ertek(c, ...gu, "virtual-address") || "";
+            else {
+              const vip = ertek(c, ...gu, "virtual-inet6-address");
+              const ll = ertek(c, ...gu, "virtual-link-local-address");
+              const szoveg2 = (x) => ipv6Szoveg(ipv6Elemez(x));
+              g.vip6 = vip ? [{ cim: ll ? szoveg2(ll) : ipv6Szoveg(eui64LinkLocal(vmac(p2, g, 6))), hossz: 64 }, { cim: szoveg2(vip), hossz: 64 }] : [];
+            }
+          }
+        }
+      }
+      if (p2.fhrp) {
+        for (const g of [...p2.fhrp.csoportok]) if (g.junos && !kell.has(g)) csoportTorol(p2, g);
+      }
+    }
+    if (r.halozat) fhrpValtozott(r.halozat, r);
+  }
   function routerAlkalmaz(r) {
     const c = r.junos.ervenyes;
     r.hostname = ertek(c, "system", "host-name") || "router";
     const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
     const valtozott13 = interfeszek2(r, c);
     arpBeallit(r, c);
+    vrrpBeallit(r, c);
     r.ipv6Routing = r.portok.some((p2) => p2.ipv6Be);
     const dhcpUtak = r.statikus.filter((s2) => s2.dhcp);
     statikusUtak(r, c);
@@ -31257,6 +31294,22 @@
     for (const x of n.forras) s2.push(`${x.nev.padEnd(17)}${x.rs.padEnd(17)}${x.honnan.padEnd(13)}${x.hova.padEnd(13)}${x.mod === "pool" ? `pool ${x.pool}` : x.mod}`);
     return s2;
   }
+  function showVrrp2(r) {
+    const ki2 = ["Interface     State       Group   VR state       VR Mode    Type   Address"];
+    for (const p2 of r.portok) {
+      for (const g of p2.fhrp ? p2.fhrp.csoportok : []) {
+        const fam = g.csalad === 6 ? 6 : 4;
+        const l = fhrpLeiras(r, p2, g, fam);
+        const sajat3 = fam === 6 ? p2.ipv6[0] && p2.ipv6[0].cim || "" : p2.ip;
+        const vip = fam === 6 ? (g.vip6[g.vip6.length - 1] || {}).cim || "" : g.vip4;
+        ki2.push(
+          `${p2.nev.padEnd(14)}${(p2.fent ? "up" : "down").padEnd(12)}${String(g.szam).padEnd(8)}${l.allapot.padEnd(15)}${"Active".padEnd(11)}lcl    ${sajat3}`,
+          `${" ".repeat(60)}vip    ${vip}`
+        );
+      }
+    }
+    return ki2.length > 1 ? ki2 : ["VRRP is not running"];
+  }
 
   // src/gyartok/junos/router.js
   var K = (sugo3, gyerekek = {}, egyeb = {}) => ({ sugo: sugo3, gyerekek, ...egyeb });
@@ -31315,10 +31368,28 @@
       return tobb === void 0 && fizikai2(n) && (u === void 0 || szam6(0, 16385)(u));
     };
     const logikaiAlak = (s2) => s2.includes(".") ? s2 : `${s2}.0`;
+    const vrrpKozos = {
+      priority: E("Prioritás (a nagyobb lesz a master; alap: 100)", "<1–254>", szam6(1, 254)),
+      preempt: F("A nagyobb prioritású visszaveszi a master szerepet (alapból be van kapcsolva)"),
+      "no-preempt": F("Nem veszi vissza a master szerepet"),
+      "accept-data": F("A master a virtuális címre küldött csomagokat is fogadja")
+    };
+    const vrrp4 = K("VRRP-csoport", { "*": V("<csoport>", "1–255", szam6(1, 255), {
+      "virtual-address": E("A közös virtuális IP-cím", "<cím>", ip4),
+      "authentication-type": K("Hitelesítés módja", { simple: F("Egyszerű jelszó"), md5: F("MD5") }, { egyErtek: true }),
+      "authentication-key": E("Hitelesítő jelszó", "<jelszó>", (s2) => s2.length > 0),
+      ...vrrpKozos
+    }, { hianyos: true }) });
+    const vrrp6 = K("IPv6-os VRRP-csoport", { "*": V("<csoport>", "1–255", szam6(1, 255), {
+      "virtual-inet6-address": E("A közös virtuális IPv6-cím", "<cím>", ip6),
+      "virtual-link-local-address": E("A közös link-local cím", "<fe80::…>", ip6),
+      ...vrrpKozos
+    }, { hianyos: true }) });
     const csalad3 = K("Protokollcsalád", {
       inet: K("IPv4", {
         address: K("IPv4-cím előtaghosszal", { "*": V("<cím/hossz>", "pl. 192.168.1.1/24", elotag42, {
-          arp: K("Statikus ARP-bejegyzés ezen a hálózaton", { "*": V("<cím>", "A szomszéd IP-címe", ip4, { mac: E("A MAC-címe", "<xx:xx:xx:xx:xx:xx>", macJo) }, { hianyos: true }) })
+          arp: K("Statikus ARP-bejegyzés ezen a hálózaton", { "*": V("<cím>", "A szomszéd IP-címe", ip4, { mac: E("A MAC-címe", "<xx:xx:xx:xx:xx:xx>", macJo) }, { hianyos: true }) }),
+          "vrrp-group": vrrp4
         }, { vege: true }) }, { lista: true }),
         dhcp: F("A címet DHCP-szervertől kéri (kliens)"),
         filter: K("Csomagszűrő az interfészen", {
@@ -31328,7 +31399,7 @@
         mtu: E("IP MTU (bájt)", "<bájt>", szam6(256, 9192))
       }, { vege: true }),
       inet6: K("IPv6", {
-        address: K("IPv6-cím előtaghosszal", { "*": V("<cím/hossz>", "pl. 2001:db8::1/64", elotag62, {}, { vege: true, alak: cim6 }) }, { lista: true }),
+        address: K("IPv6-cím előtaghosszal", { "*": V("<cím/hossz>", "pl. 2001:db8::1/64", elotag62, { "vrrp-inet6-group": vrrp6 }, { vege: true, alak: cim6 }) }, { lista: true }),
         mtu: E("IPv6 MTU (bájt)", "<bájt>", szam6(1280, 9192))
       }, { vege: true })
     });
@@ -31562,7 +31633,12 @@
         static: statikus(elotag42, halozat4, ip4),
         rib: K("Másik útvonaltábla", { "inet6.0": K("IPv6 tábla", { static: statikus(elotag62, halozat6, ip6) }) })
       }),
-      protocols: K("Útválasztó protokollok", { ospf: ospf(false), ospf3: ospf(true), bgp }),
+      protocols: K("Útválasztó protokollok", {
+        ospf: ospf(false),
+        ospf3: ospf(true),
+        bgp,
+        vrrp: K("VRRP általános beállításai", { "version-3": F("VRRPv3 (IPv6-hoz)") })
+      }),
       "policy-options": K("Házirendek", {
         "prefix-list": K("Előtaglista", {
           "*": V("<list-name>", "A lista neve", nevJo, { "*": V("<előtag>", "pl. 192.168.1.0/24", elotag42, {}, { vege: true, alak: halozat4 }) }, { hianyos: true })
@@ -31703,6 +31779,7 @@
         neighbor: K("Szomszédok részletesen", { "*": V("<cím>", "Egy szomszéd címe", ip4, {}, { vege: true }) }, { vege: true })
       }),
       arp: K("ARP-tábla", {}, { vege: true }),
+      vrrp: K("VRRP-csoportok", { summary: F("Rövid összefoglaló") }, { vege: true }),
       firewall: K("Csomagszűrők számlálói", {}, { vege: true }),
       security: K("Biztonság", {
         zones: K("Zónák", {}, { vege: true }),
@@ -31796,6 +31873,9 @@
         return showTerse(r);
       case "show firewall":
         return showFirewall(r);
+      case "show vrrp":
+      case "show vrrp summary":
+        return showVrrp2(r);
       case "show arp":
         return showArp(r);
       case "show services rpm probe-results":
@@ -31945,6 +32025,8 @@
     "probe",
     "test",
     "policy",
+    "vrrp-group",
+    "vrrp-inet6-group",
     "area-range",
     "qualified-next-hop",
     "neighbor-id",
@@ -32001,7 +32083,7 @@
       let cs = gyoker2;
       for (let i = 0; i < s2.length; i++) {
         let k7 = s2[i];
-        if (NEVES.has(k7) && i + 1 < s2.length) k7 = `${k7} ${s2[++i]}`;
+        if ((NEVES.has(k7) || k7 === "address" && /^inet6?$|family inet6?$/.test(s2[i - 1] || "")) && i + 1 < s2.length) k7 = `${k7} ${s2[++i]}`;
         if (!cs.has(k7)) cs.set(k7, /* @__PURE__ */ new Map());
         cs = cs.get(k7);
       }
@@ -32050,6 +32132,12 @@
     "cost",
     "mode",
     "bpdu-timeout-action",
+    "virtual-address",
+    "virtual-inet6-address",
+    "virtual-link-local-address",
+    "authentication-type",
+    "authentication-key",
+    "advertise-interval",
     "static-mac",
     "speed",
     "link-mode",
@@ -32094,7 +32182,7 @@
     const be = jel3 + " ".repeat(behuzas);
     if (!gy.size) {
       const [elsoSzo, ...maradek] = k7.split(" ");
-      ki2.push(`${be}${maradek.length === 1 && NEVES.has(elsoSzo) ? k7 : szoveg(k7)};`);
+      ki2.push(`${be}${maradek.length === 1 && (NEVES.has(elsoSzo) || elsoSzo === "address") ? k7 : szoveg(k7)};`);
       return;
     }
     const [[egy2, alatta2]] = gy;
@@ -37971,7 +38059,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.41.0" : "fejlesztői";
+  var VERZIO = true ? "0.42.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

@@ -3,6 +3,7 @@ import { ctLista } from '../../mag/tuzfal.js';
  * Junos-szerű router-kimenetek (show route, show ospf …, ping, traceroute).
  * A formák emlékezetből készültek: docs/forrasok.md (ellenőrizendő).
  */
+import { fhrpLeiras } from '../../mag/fhrp.js';
 import { tabla4, tabla6, portFent, portLinkLocal } from '../../mag/utvonal.js';
 import { ospfAllapot, ospfAdatbazis, ospfVlinkek, szomszedSzerep, halozatTipus, koltseg, idokozok, lsaKor, lsaOsszeg, ospfBeall } from '../../mag/ospf.js';
 import { ipSzam, ipSzoveg, halozatSzam, prefixHossz } from '../../mag/ip.js';
@@ -495,4 +496,20 @@ export function showNat(r, fajta) {
   const s = [`Total rules: ${n.forras.length}`, 'Rule name        Rule set         From         To           Action'];
   for (const x of n.forras) s.push(`${x.nev.padEnd(17)}${x.rs.padEnd(17)}${x.honnan.padEnd(13)}${x.hova.padEnd(13)}${x.mod === 'pool' ? `pool ${x.pool}` : x.mod}`);
   return s;
+}
+
+/** show vrrp [summary]: csoportonként az állapot, a saját és a virtuális cím. */
+export function showVrrp(r) {
+  const ki = ['Interface     State       Group   VR state       VR Mode    Type   Address'];
+  for (const p of r.portok) {
+    for (const g of (p.fhrp ? p.fhrp.csoportok : [])) {
+      const fam = g.csalad === 6 ? 6 : 4;
+      const l = fhrpLeiras(r, p, g, fam);
+      const sajat = fam === 6 ? (p.ipv6[0] && p.ipv6[0].cim) || '' : p.ip;
+      const vip = fam === 6 ? (g.vip6[g.vip6.length - 1] || {}).cim || '' : g.vip4;
+      ki.push(`${p.nev.padEnd(14)}${(p.fent ? 'up' : 'down').padEnd(12)}${String(g.szam).padEnd(8)}${l.allapot.padEnd(15)}${'Active'.padEnd(11)}lcl    ${sajat}`,
+        `${' '.repeat(60)}vip    ${vip}`);
+    }
+  }
+  return ki.length > 1 ? ki : ['VRRP is not running'];
 }

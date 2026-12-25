@@ -214,3 +214,72 @@
   for (var k in alap) f[k] = alap[k];
   (g.HaloszimFeladatok = g.HaloszimFeladatok || []).push(f);
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'vrrp-2'; })[0];
+  var mt = f.gyartok.mikrotik;
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.filter(function (s) { return s !== ''; }).map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  /** A MikroTik-topológia átírása: a routerek Juniperek, a portnevek a map szerint. */
+  function topo(map) {
+    var t = mt.topologia, routerek = {};
+    var e = t.eszkozok.map(function (x) {
+      if (x.tipus === 'router' && map[x.nev]) { routerek[x.nev] = 1; return Object.assign({}, x, { gyarto: 'juniper' }); }
+      return x.tipus === 'pc' || x.gyarto ? x : Object.assign({}, x, { gyarto: 'cisco' });
+    });
+    var port = function (d, p) { return routerek[d] ? map[d][p] : p; };
+    return Object.assign({}, t, { eszkozok: e, kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }) });
+  }
+  function kesz(lepesek, tobbi) {
+    var vege = mt.bemutato[mt.bemutato.length - 1];
+    f.gyartok.juniper = Object.assign({
+      lepesek: lepesek.map(function (x) { return x.teendo; }),
+      bemutato: lepesek.map(function (x) { return x.demo; }).concat([vege]),
+    }, tobbi);
+  }
+
+  var MAP = { R1: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' }, R2: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' } };
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function V(e) { return f.gyartok.mikrotik.celok.filter(function (c) { return c.tipus === 'fhrp' && c.eszkoz === e && !c.auth; })[0]; }
+  function cel(c) { c = Object.assign({}, c, { port: 'ge-0/0/0' }); c.szoveg = c.szoveg.replace('(MikroTik)', '(Juniper)'); return c; }
+  var celok = mt.celok.map(function (c) { return c.port ? cel(c) : c; });
+  function szerep(e, s) { return { tipus: 'fhrp-szerep', eszkoz: e, port: 'ge-0/0/0', proto: 'vrrp', csoport: '{CSOP}', szerep: s, csalad: 6 }; }
+  var R1KI = ['set interfaces ge-0/0/0 disable', 'set interfaces ge-0/0/1 disable'];
+  var R1BE = ['delete interfaces ge-0/0/0 disable', 'delete interfaces ge-0/0/1 disable'];
+  var pc = mt.celok.filter(function (c) { return c.tipus === 'pc-ip'; });
+
+  var UT = 'set interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8:{NET}:10::';
+  var g1 = UT + '2/64 vrrp-inet6-group {CSOP} ', g2 = UT + '3/64 vrrp-inet6-group {CSOP} ';
+  function csoport(g, extra) { return konf(['set protocols vrrp version-3', g + 'virtual-inet6-address 2001:db8:{NET}:10::1', g + 'virtual-link-local-address fe80::{CSOP}', g + 'accept-data'].concat(extra)); }
+  var lepes = [], teendo = [];
+  function valaszt(e) { lepes.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } }); }
+  function T(e, cl, be, miert, k, tipp) { var x = L(e, cl, be, miert, k, tipp); lepes.push(x.demo); teendo.push(x.teendo); }
+  valaszt('R1');
+  T('R1', 'Az 1. routeren vedd fel az IPv6-os VRRP-csoportot ({CSOP}) a 2001:db8:{NET}:10::1 virtuális címmel és 120-as prioritással.',
+    csoport(g1, [g1 + 'priority 120']), 'IPv6-hoz VRRPv3 kell, és egy közös link-local cím is.', cel(mt.celok[0]), 'A csoport a `family inet6 address … vrrp-inet6-group` ágban van.');
+  valaszt('R2');
+  T('R2', 'A 2. routeren ugyanez a csoport és virtuális cím, alapprioritással (100).', csoport(g2, []),
+    'A csoportszámnak és a virtuális címnek egyeznie kell.', cel(mt.celok[1]), 'Itt is kell a `set protocols vrrp version-3`.');
+  valaszt('PC1');
+  T('PC1', 'Ellenőrizd, hogy a gépek elérik az internetet (2001:db8:ffff::1).', ['ping 2001:db8:ffff::1'], 'A gépek átjárója a virtuális cím.', P('PC1', 'ping'), 'Ha nem megy, várj pár másodpercet.');
+  valaszt('R1');
+  T('R1', 'Nézd meg, hogy R1 a master.', ['show vrrp summary'], 'A VR state oszlop mutatja a szerepet.', P('R1', 'show vrrp summary'), 'Operációs módban: `show vrrp summary`.');
+  T('R1', 'Próbáld ki a hibatűrést: kapcsold le R1 interfészeit, és nézd meg, hogy R2 veszi át a szerepet.', konf(R1KI), 'Ha a master eltűnik, a backup átveszi.', szerep('R2', 'vezeto'), 'A port lekapcsolása: `set interfaces … disable`.');
+  valaszt('PC2');
+  T('PC2', 'Pingeld meg az internetet PC2-ről is: R1 nélkül is mennie kell.', ['ping 2001:db8:ffff::1'], 'Ez a redundancia lényege.', P('PC2', 'ping'), 'Ha nem megy, várj pár másodpercet.');
+  valaszt('R1');
+  T('R1', 'Kapcsold vissza R1 interfészeit: ő lesz újra a master.', konf(R1BE), 'A nagyobb prioritású router visszaveszi a szerepet.', szerep('R1', 'vezeto'), 'A letiltás törlése: `delete interfaces … disable`.');
+  lepes.push(mt.bemutato[mt.bemutato.length - 1]);
+  var cimek = function (u, h) { return ['set interfaces ge-0/0/0 unit 0 family inet6 address 2001:db8:{NET}:10::' + u + '/64', 'set interfaces ge-0/0/1 unit 0 family inet6 address 2001:db8:{NET}:' + h + '::1/64', 'set routing-options rib inet6.0 static route ::/0 next-hop 2001:db8:{NET}:' + h + '::2']; };
+  f.gyartok.juniper = {
+    lepesek: teendo, bemutato: lepes, celok: celok, topologia: topo(MAP),
+    kiindulo: { R1: { parancsok: cimek('2', 'a1') }, R2: { parancsok: cimek('3', 'a2') }, ISP: mt.kiindulo.ISP, PC1: mt.kiindulo.PC1, PC2: mt.kiindulo.PC2 },
+    leiras: [mt.leiras[0].replace(/\(MikroTik\)/g, '(Juniper)'), mt.leiras[1], mt.leiras[2], 'A Junosban az IPv6-os VRRP-csoport a LAN-port IPv6-címe alatt van, és a VRRPv3-at be kell kapcsolni.'],
+  };
+}(typeof window !== 'undefined' ? window : globalThis));

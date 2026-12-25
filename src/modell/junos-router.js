@@ -13,7 +13,8 @@ import { utFigyeloIndit } from '../mag/utfigyelo.js';
 import { bgpValtozott } from '../mag/bgp.js';
 import { ciscoKliensBe, ciscoKliensKi, ujPool } from '../mag/dhcp.js';
 import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
-import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE } from '../mag/ipv6.js';
+import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE, eui64LinkLocal } from '../mag/ipv6.js';
+import { csoportKeres, csoportLetrehoz, csoportTorol, vmac, fhrpValtozott } from '../mag/fhrp.js';
 
 /** A Junos alapértelmezett preferenciái. */
 export const JUNOS_STATIKUS = 5;
@@ -659,6 +660,42 @@ function bgpBeallit(r, c) {
     ? { as: Number(as), routerId: ertek(c, 'routing-options', 'router-id') || '', szomszedok, halozatok: [] } : null;
 }
 
+/** interfaces … address … vrrp-group / vrrp-inet6-group → az FHRP-mag VRRP-csoportjai. */
+function vrrpBeallit(r, c) {
+  const v3 = van(c, 'protocols', 'vrrp', 'version-3');
+  for (const p of r.portok) {
+    const [n, u = '0'] = p.nev.split('.');
+    const kell = new Set();
+    for (const csalad of [4, 6]) {
+      const fam = csalad === 4 ? 'inet' : 'inet6';
+      const kulcs = csalad === 4 ? 'vrrp-group' : 'vrrp-inet6-group';
+      const ut = ['interfaces', n, 'unit', u, 'family', fam, 'address'];
+      for (const cim of nevek(c, ...ut)) {
+        for (const id of nevek(c, ...ut, cim, kulcs)) {
+          const g = csoportKeres(p, 'vrrp', Number(id), csalad) || csoportLetrehoz(p, 'vrrp', Number(id), csalad);
+          const gu = [...ut, cim, kulcs, id];
+          g.junos = true;
+          kell.add(g);
+          g.prio = Number(ertek(c, ...gu, 'priority') || 100);
+          g.preempt = !van(c, ...gu, 'no-preempt');
+          g.v3 = v3;
+          const jelszo = ertek(c, ...gu, 'authentication-key');
+          g.hitelesites = jelszo ? { mod: ertek(c, ...gu, 'authentication-type') === 'md5' ? 'md5' : 'text', kulcs: jelszo } : null;
+          if (csalad === 4) g.vip4 = ertek(c, ...gu, 'virtual-address') || '';
+          else {
+            const vip = ertek(c, ...gu, 'virtual-inet6-address');
+            const ll = ertek(c, ...gu, 'virtual-link-local-address');
+            const szoveg = (x) => ipv6Szoveg(ipv6Elemez(x));
+            g.vip6 = vip ? [{ cim: ll ? szoveg(ll) : ipv6Szoveg(eui64LinkLocal(vmac(p, g, 6))), hossz: 64 }, { cim: szoveg(vip), hossz: 64 }] : [];
+          }
+        }
+      }
+    }
+    if (p.fhrp) for (const g of [...p.fhrp.csoportok]) if (g.junos && !kell.has(g)) csoportTorol(p, g);
+  }
+  if (r.halozat) fhrpValtozott(r.halozat, r);
+}
+
 /** Az érvényes konfiguráció alkalmazása a routerre. */
 export function routerAlkalmaz(r) {
   const c = r.junos.ervenyes;
@@ -666,6 +703,7 @@ export function routerAlkalmaz(r) {
   const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
   const valtozott = interfeszek(r, c);
   arpBeallit(r, c);
+  vrrpBeallit(r, c);
   r.ipv6Routing = r.portok.some((p) => p.ipv6Be);
   const dhcpUtak = r.statikus.filter((s) => s.dhcp);
   statikusUtak(r, c);
