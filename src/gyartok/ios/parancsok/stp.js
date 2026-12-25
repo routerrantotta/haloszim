@@ -18,6 +18,7 @@
  * Új parancs = új bejegyzés. A „még nincs meg” listából (meg-nincs.js) a megvalósult nevek kikerültek.
  */
 
+import { psHelyreallitasUtemez } from '../../../mag/portbiztonsag.js';
 import { SZO } from './alap.js';
 import { portKeres } from '../../../modell/switch.js';
 import { portCfg, stpValtozott, stpPel, stpPeldanyok, sajatBid, stpGyoker, vlanLista } from '../../../mag/stp.js';
@@ -286,6 +287,7 @@ export const stpParancsok = [
       { szo: 'interval', sugo: 'Ennyi másodperc után kapcsolja vissza a portot' }, { param: 'szam', kulcs: 'mp', min: 30, max: 86400, sugo: 'Másodperc (30–86400)' }],
     vegrehajt(ctx, { mp }) {
       ctx.eszkoz.stp.errdisable.idokoz = mp;
+      for (const p of ctx.eszkoz.portok) psHelyreallitasUtemez(ctx.eszkoz, p);
     },
   },
   // ---------- interfész ----------

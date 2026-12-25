@@ -146,6 +146,10 @@ export class Topologia {
       + (this.vanRouter ? '<span data-fajta="bgp" hidden><i class="hsz-potty hsz-potty--bgp"></i>BGP</span>' : '')
       + (this.vanRouter ? '<span data-fajta="tcp" hidden><i class="hsz-potty hsz-potty--tcp"></i>TCP (telnet, web)</span>' : '')
       + (this.vanRouter ? '<span data-fajta="udp" hidden><i class="hsz-potty hsz-potty--udp"></i>UDP (DNS)</span>' : '')
+      + '<span data-fajta="ntp" hidden><i class="hsz-potty hsz-potty--ntp"></i>NTP</span>'
+      + '<span data-fajta="syslog" hidden><i class="hsz-potty hsz-potty--syslog"></i>syslog</span>'
+      + '<span data-fajta="snmp" hidden><i class="hsz-potty hsz-potty--snmp"></i>SNMP</span>'
+      + '<span data-fajta="dhcp" hidden><i class="hsz-potty hsz-potty--dhcp"></i>DHCP</span>'
       + (this.vanVtp ? '<span><i class="hsz-potty hsz-potty--vtp"></i>VTP-hirdetés</span>' : '')
       + (this.vanStp ? '<span data-fajta="stp" hidden><i class="hsz-potty hsz-potty--stp"></i>STP-BPDU</span>' : '')
       + (this.vanStp ? '<span><i class="hsz-potty hsz-potty--stp-blk"></i>blokkoló port (STP)</span>' : '')
@@ -444,7 +448,7 @@ export class Topologia {
     const elore = kr.k.a.eszkoz === e.honnan.eszkoz && kr.k.a.port === e.honnan.port;
     const fajta = csomagFajta(e.keret);
     // A protokoll jelmagyarázata az első csomagjánál jelenik meg (RIP-es feladatban nem kell az OSPF, és fordítva).
-    if (['rip', 'ospf', 'eigrp', 'bgp', 'fhrp', 'stp', 'tcp', 'udp'].includes(fajta)) {
+    if (['rip', 'ospf', 'eigrp', 'bgp', 'fhrp', 'stp', 'tcp', 'udp', 'dhcp', 'ntp', 'syslog', 'snmp'].includes(fajta)) {
       const jel = this.doboz.querySelector(`.hsz-jelmagyarazat [data-fajta="${fajta}"]`);
       if (jel && jel.hidden) jel.hidden = false;
     }
@@ -454,6 +458,13 @@ export class Topologia {
       const c = svg('g', { class: 'hsz-csomag__cimke', transform: 'translate(0 -16)' });
       c.append(svg('rect', { x: -13, y: -8, width: 26, height: 15, rx: 4 }));
       c.append(svg('text', { x: 0, y: 4, class: 'hsz-kozep' }, String(e.keret.vlan)));
+      g.append(c);
+    }
+    const dh = fajta === 'dhcp' && e.keret.adat.udp.dhcp;
+    if (dh) {
+      const c = svg('g', { class: 'hsz-csomag__cimke', transform: 'translate(0 16)' });
+      c.append(svg('rect', { x: -30, y: -8, width: 60, height: 15, rx: 4 }));
+      c.append(svg('text', { x: 0, y: 4, class: 'hsz-kozep' }, dh.tipus === 'ack' || dh.tipus === 'nak' ? dh.tipus.toUpperCase() : dh.tipus[0].toUpperCase() + dh.tipus.slice(1)));
       g.append(c);
     }
     g.append(svg('title', {}, csomagLeiras(e.keret)));
@@ -523,10 +534,27 @@ export class Topologia {
   }
 }
 
+/** NTP, syslog vagy SNMP csomag? */
+function felugyeletFajta(u) {
+  return u.ntp ? 'ntp' : u.syslog ? 'syslog' : u.snmp || u.snmpValasz || u.snmptrap ? 'snmp' : null;
+}
+
+function felugyeletLeiras(a) {
+  const u = a.udp;
+  const hova = `${a.forrasIp} → ${a.celIp}`;
+  if (u.ntp) return u.ntp.mod === 'keres' ? `NTP-kérés (UDP 123): ${hova}, mennyi a pontos idő?` : `NTP-válasz: ${hova}, stratum ${u.ntp.stratum}`;
+  if (u.syslog) return `Syslog (UDP 514): ${hova}, súlyosság ${u.syslog.szint}`;
+  if (u.snmptrap) return `SNMP-trap (UDP 162): ${hova}, ${u.snmptrap.fajta} ${u.snmptrap.port}`;
+  if (u.snmpValasz) return `SNMP-válasz: ${hova}`;
+  return `SNMP-lekérdezés (UDP 161, v${u.snmp.verzio}): ${hova}`;
+}
+
 /** A csomag színe a rajzon: arp (ARP és IPv6 ND), rip (RIP, RIPng), ospf, eigrp, vtp, icmp (minden más). */
 function csomagFajta(k) {
   if (k.tipus === 'arp' || k.tipus === 'vtp' || k.tipus === 'stp') return k.tipus;
   const a = k.adat || {};
+  if (a.protokoll === 'udp' && a.udp && a.udp.dhcp) return 'dhcp';
+  if (a.protokoll === 'udp' && a.udp && felugyeletFajta(a.udp)) return felugyeletFajta(a.udp);
   if (a.protokoll === 'udp') return a.udp && (a.udp.port === 520 || a.udp.port === 521) ? 'rip' : 'udp';
   if (a.protokoll === 'tcp') return 'tcp';
   if (a.protokoll === 'ospf') return 'ospf';
@@ -609,6 +637,18 @@ function bgpLeiras(a) {
   return `${fej} – „élek még”`;
 }
 
+/** Egy DHCP-üzenet leírása (a DORA négy lépése). */
+function dhcpLeiras(a) {
+  const m = a.udp.dhcp;
+  const relay = m.giaddr ? `, relay (giaddr): ${m.giaddr}` : '';
+  const hova = `${a.forrasIp} → ${a.celIp}`;
+  if (m.tipus === 'discover') return `DHCP Discover: ${hova} – „Van itt DHCP-szerver?”${relay}`;
+  if (m.tipus === 'offer') return `DHCP Offer: ${hova} – ajánlott cím: ${m.yiaddr}${relay}`;
+  if (m.tipus === 'request') return `DHCP Request: ${hova} – „Kérem a(z) ${m.keresett} címet”${relay}`;
+  if (m.tipus === 'ack') return `DHCP ACK: ${hova} – a(z) ${m.yiaddr} cím a tiéd${relay}`;
+  return `DHCP NAK: ${hova} – elutasítva${relay}`;
+}
+
 /** A csomag rövid leírása (a pötty buboréka). */
 function csomagLeiras(k) {
   const a = k.adat || {};
@@ -622,6 +662,9 @@ function csomagLeiras(k) {
       FA: 'FIN-ACK (bontás)' }[j] || j;
     return `TCP ${nev}: ${a.forrasIp}:${a.tcp.forrasPort} → ${a.celIp}:${a.tcp.celPort}`;
   }
+  if (k.tipus === 'ipv4' && a.protokoll === 'udp' && a.udp.dhcp) return dhcpLeiras(a);
+  if (k.tipus === 'ipv4' && a.protokoll === 'udp' && a.udp.netflow) return `NetFlow v${a.udp.netflow.verzio} (folyamstatisztika) ${a.forrasIp} → ${a.celIp}`;
+  if (k.tipus === 'ipv4' && a.protokoll === 'udp' && felugyeletFajta(a.udp)) return felugyeletLeiras(a);
   if (k.tipus === 'ipv4' && a.protokoll === 'udp' && a.udp.dns) {
     const d = a.udp.dns;
     if (d.kerdes) return `DNS-kérdés (UDP 53): ${a.forrasIp} → ${a.celIp}, mi a(z) ${d.kerdes} címe?`;

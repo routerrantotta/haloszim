@@ -8,7 +8,11 @@
  * válaszok megérkeznek): ezt egy { folyamat } elem jelzi a kimenetben.
  */
 
-import { arpStatikus, egyPing, vanIp, vanIpv6, kovetkezoUgras, pcLinkLocal, tcpKapcsolodik, dnsKerdez, TCP_NYITVA } from '../mag/vegpont.js';
+import { elfogasParancs, netflowParancs, forgalomParancs } from './pc-megfigyeles.js';
+import { pcDhcpKer, pcDhcpElenged } from '../mag/dhcp.js';
+import { sshParancs } from './pc-ssh.js';
+import { snmpParancs, syslogSorok, trapSorok } from './pc-felugyelet.js';
+import { arpStatikus, egyPing, vanIp, vanIpv6, kovetkezoUgras, pcLinkLocal, tcpKapcsolodik, dnsKerdez, TCP_NYITVA, pcMacCsere, pcMacArasztas, pcArpHamisit, pcArpArasztas, pcDhcpArasztas } from '../mag/vegpont.js';
 import { ervenyesIp } from '../mag/ip.js';
 import { ipv6Normal } from '../mag/ipv6.js';
 import { macKotojeles } from '../mag/ethernet.js';
@@ -26,11 +30,32 @@ export class PcMunkamenet {
     this.halozat = halozat;
     this.lista = [];
     this.figyelok = [];
-    /** A terminál ne fogja el a ? billentyűt (itt nincs ?-súgó). */
-    this.sugoBillentyu = false;
-    /** Nincs Ctrl+Z és Tab-kiegészítés. */
-    this.vanCtrlZ = false;
-    this.vanTab = false;
+    /** SSH: a távoli eszköz munkamenete, a jelszókérés, és a bontás üzenete. */
+    this.tavoli = null;
+    this.varakozas = null;
+    this.zaras = null;
+  }
+
+  /** A terminál csak távoli (SSH) munkamenetben fogja el a ? billentyűt, és ott van Tab, Ctrl+Z. */
+  get sugoBillentyu() {
+    return !!this.tavoli && this.tavoli.sugoBillentyu !== false;
+  }
+
+  get vanCtrlZ() {
+    return !!this.tavoli && this.tavoli.vanCtrlZ !== false;
+  }
+
+  get vanTab() {
+    return !!this.tavoli;
+  }
+
+  get f1Sugo() {
+    return !!this.tavoli && !!this.tavoli.f1Sugo;
+  }
+
+  rejtett() {
+    if (this.varakozas) return true;
+    return !!(this.tavoli && this.tavoli.rejtett && this.tavoli.rejtett());
   }
 
   figyel(fn) {
@@ -38,23 +63,27 @@ export class PcMunkamenet {
   }
 
   prompt() {
+    if (this.varakozas) return this.varakozas.prompt;
+    if (this.tavoli) return this.tavoli.prompt();
     return PROMPT;
   }
 
   tortenet() {
+    if (this.tavoli) return this.tavoli.tortenet();
     return this.lista;
   }
 
   sugo(sor) {
+    if (this.tavoli) return this.tavoli.sugo(sor);
     return { kimenet: [], sor };
   }
 
-  kiegeszit() {
-    return null;
+  kiegeszit(sor) {
+    return this.tavoli ? this.tavoli.kiegeszit(sor) : null;
   }
 
   ctrlZ() {
-    return { kimenet: [] };
+    return this.tavoli && this.tavoli.ctrlZ ? this.tavoli.ctrlZ() : { kimenet: [] };
   }
 
   /**
@@ -64,6 +93,22 @@ export class PcMunkamenet {
   bevitel(sor) {
     const kimenet = [];
     const s = sor.trim();
+    if (this.varakozas) {
+      const { valasz } = this.varakozas;
+      this.varakozas = null;
+      kimenet.push(...valasz(sor));
+      for (const fn of this.figyelok) fn();
+      return { kimenet, lapozhato: false };
+    }
+    if (this.tavoli) {
+      const r = this.tavoli.bevitel(sor);
+      if (this.zaras) {
+        r.kimenet.push(this.zaras, '');
+        this.zaras = null;
+      }
+      for (const fn of this.figyelok) fn();
+      return r;
+    }
     if (s === '') return { kimenet, lapozhato: false };
     if (this.lista[this.lista.length - 1] !== s) this.lista.push(s);
     while (this.lista.length > TORTENET_MERET * 2) this.lista.shift();
@@ -76,17 +121,98 @@ export class PcMunkamenet {
     else if (parancs === 'ipconfig') kimenet.push(...this.ipconfig(arg));
     else if (parancs === 'arp') kimenet.push(...this.arp(arg));
     else if (parancs === 'telnet') kimenet.push(...this.telnet(arg));
+    else if (parancs === 'ssh') kimenet.push(...sshParancs(this, arg));
     else if (parancs === 'nslookup') kimenet.push(...this.nslookup(arg));
+    else if (parancs === 'snmpget') kimenet.push(...snmpParancs(this, arg, 'get'));
+    else if (parancs === 'snmpwalk') kimenet.push(...snmpParancs(this, arg, 'walk'));
+    else if (parancs === 'naplo') kimenet.push(...syslogSorok(this.eszkoz));
+    else if (parancs === 'trapek') kimenet.push(...trapSorok(this.eszkoz));
+    else if (parancs === 'elfogas') kimenet.push(...elfogasParancs(this, arg));
+    else if (parancs === 'netflow') kimenet.push(...netflowParancs(this, arg));
+    else if (parancs === 'forgalom') kimenet.push(...forgalomParancs(this, arg));
+    else if (parancs === 'mac-csere') kimenet.push(...this.macCsere(arg));
+    else if (parancs === 'mac-arasztas') kimenet.push(...this.macArasztas(arg));
+    else if (parancs === 'hamis-dhcp') kimenet.push(...this.hamisDhcp(arg));
+    else if (parancs === 'arp-hamisitas') kimenet.push(...this.arpHamisitas(arg));
+    else if (parancs === 'arp-arasztas') kimenet.push(...this.arasztas(arg, pcArpArasztas, 'ARP-kérés'));
+    else if (parancs === 'dhcp-arasztas') kimenet.push(...this.arasztas(arg, pcDhcpArasztas, 'DHCP Discover'));
     else if (parancs === 'hostname') kimenet.push(this.eszkoz.hostname, '');
     else if (parancs === 'cls') kimenet.push({ torles: true });
     else if (parancs === 'help' || parancs === '?' || parancs === '/?') kimenet.push(...sugoSzoveg());
     else {
       kimenet.push(`'${szavak[0]}' is not recognized as an internal or external command,`,
         'operable program or batch file.', '',
-        '[Szimulátor] A gépen használható parancsok: ping, tracert, telnet, nslookup, ipconfig, arp, hostname, cls, help', '');
+        '[Szimulátor] A gépen használható parancsok: ping, tracert, telnet, ssh, nslookup, ipconfig, arp, snmpget, snmpwalk, naplo, trapek, elfogas, netflow, forgalom, mac-csere, mac-arasztas, hamis-dhcp, arp-hamisitas, arp-arasztas, dhcp-arasztas, hostname, cls, help', '');
     }
     for (const fn of this.figyelok) fn();
     return { kimenet, lapozhato: false };
+  }
+
+  /** @private – [Szimulátor] mac-csere <MAC>|vissza: úgy viselkedik, mintha idegen eszközt dugtak volna a kábelre */
+  macCsere(arg) {
+    const pc = this.eszkoz;
+    const a = (arg[0] || '').toLowerCase();
+    const hex = a.replace(/[-:.]/g, '');
+    if (a !== 'vissza' && !/^[0-9a-f]{12}$/.test(hex)) {
+      return ['', '[Szimulátor] Használat: mac-csere <MAC-cím> (idegen eszköz utánzása, pl. mac-csere 0200.0000.0099)',
+        '[Szimulátor]           mac-csere vissza (a gép eredeti MAC-címe)', ''];
+    }
+    if (a !== 'vissza' && parseInt(hex.slice(0, 2), 16) % 2 === 1) return ['', '[Szimulátor] Forráscím nem lehet csoport- vagy szórási cím (az első bájt legyen páros).', ''];
+    pcMacCsere(pc, a === 'vissza' ? null : hex);
+    return ['', `[Szimulátor] A gép hálózati kártyája mostantól ezzel a címmel küld: ${macKotojeles(pc.mac)}`, ''];
+  }
+
+  /** @private – [Szimulátor] mac-arasztas [db]: MAC flooding támadás utánzása */
+  macArasztas(arg) {
+    const db = arg[0] === undefined ? 20 : Number(arg[0]);
+    if (!Number.isInteger(db) || db < 1 || db > 100) return ['', '[Szimulátor] Használat: mac-arasztas [1-100] (alapból 20 keret)', ''];
+    if (!this.eszkoz.portok[0].fent) return ['', '[Szimulátor] Nincs link: a keretek el sem indulnak.', ''];
+    return [`[Szimulátor] ${db} keret indul, mindegyik más kitalált forrás-MAC-címmel...`, {
+      folyamat: (kiir, kesz) => pcMacArasztas(this.halozat, this.eszkoz, db, () => {
+        kiir('[Szimulátor] Kész. Nézd meg a switchen, mi történt.');
+        kiir('');
+        kesz();
+      }),
+    }];
+  }
+
+  /** @private – [Szimulátor] hamis-dhcp be|ki */
+  hamisDhcp(arg) {
+    const a = (arg[0] || '').toLowerCase();
+    if (a !== 'be' && a !== 'ki') return ['', '[Szimulátor] Használat: hamis-dhcp be | hamis-dhcp ki (hamis DHCP-szerver ezen a gépen)', ''];
+    this.eszkoz.hamisDhcp = a === 'be';
+    return ['', a === 'be'
+      ? `[Szimulátor] Elindult a hamis DHCP-szerver: aki tőle kap címet, annak az átjárója és a DNS-e ez a gép (${this.eszkoz.ip}) lesz.`
+      : '[Szimulátor] A hamis DHCP-szerver leállt.', ''];
+  }
+
+  /** @private – [Szimulátor] arp-hamisitas <áldozat IP> <hamisított IP> */
+  arpHamisitas(arg) {
+    const [aldozat, hamis] = arg;
+    if (!aldozat || !hamis || !ervenyesIp(aldozat) || !ervenyesIp(hamis)) {
+      return ['', '[Szimulátor] Használat: arp-hamisitas <áldozat IP> <hamisított IP>', '[Szimulátor] Az áldozat azt fogja hinni, hogy a hamisított IP-cím ennek a gépnek a MAC-címén van.', ''];
+    }
+    return [`[Szimulátor] Hamis ARP-válaszok küldése ${aldozat} felé: „${hamis} az én MAC-címemen van (${macKotojeles(this.eszkoz.mac)})”...`, {
+      folyamat: (kiir, kesz) => pcArpHamisit(this.halozat, this.eszkoz, aldozat, hamis, (ok) => {
+        kiir(ok ? '[Szimulátor] Elküldve. Nézd meg az áldozat ARP-tábláját.' : '[Szimulátor] Az áldozat nem válaszolt az ARP-kérdésre, nem sikerült megszólítani.');
+        kiir('');
+        kesz();
+      }),
+    }];
+  }
+
+  /** @private – [Szimulátor] arp-arasztas [db] / dhcp-arasztas [db] */
+  arasztas(arg, indit, mi) {
+    const db = arg[0] === undefined ? 30 : Number(arg[0]);
+    if (!Number.isInteger(db) || db < 1 || db > 100) return ['', '[Szimulátor] A darabszám 1 és 100 közötti lehet (alapból 30).', ''];
+    if (!this.eszkoz.portok[0].fent) return ['', '[Szimulátor] Nincs link: a csomagok el sem indulnak.', ''];
+    return [`[Szimulátor] ${db} ${mi} indul gyors egymásutánban...`, {
+      folyamat: (kiir, kesz) => indit(this.halozat, this.eszkoz, db, () => {
+        kiir('[Szimulátor] Kész. Nézd meg a switchen, mi történt.');
+        kiir('');
+        kesz();
+      }),
+    }];
   }
 
   /** @private */
@@ -437,8 +563,15 @@ export class PcMunkamenet {
   /** @private */
   ipconfig(arg) {
     const pc = this.eszkoz;
-    const minden = arg.some((a) => a.toLowerCase() === '/all');
-    if (arg.length && !minden) return ['', `Error: unrecognized or incomplete command line.`, '', '[Szimulátor] Használat: ipconfig vagy ipconfig /all', ''];
+    const kapcsolo = (arg[0] || '').toLowerCase();
+    if (kapcsolo === '/renew') return this.ipconfigRenew();
+    if (kapcsolo === '/release') {
+      if (!pc.dhcpKliens) return ['', 'The operation failed as no adapter is in the state permissible for', 'this operation.', '', '[Szimulátor] Ennek a gépnek fix (kézzel beállított) címe van. DHCP-re a fenti gombbal vagy az ipconfig /renew paranccsal állíthatod.', ''];
+      pcDhcpElenged(this.halozat, pc);
+      return this.ipconfig([]);
+    }
+    const minden = kapcsolo === '/all';
+    if (arg.length && !minden) return ['', `Error: unrecognized or incomplete command line.`, '', '[Szimulátor] Használat: ipconfig, ipconfig /all, ipconfig /renew, ipconfig /release', ''];
     const s = [''];
     if (minden) s.push(`   Host Name . . . . . . . . . . . . : ${pc.hostname}`, '');
     s.push('Ethernet adapter FastEthernet0:', '');
@@ -446,7 +579,10 @@ export class PcMunkamenet {
       s.push('   Media State . . . . . . . . . . . : Media disconnected');
     }
     s.push('   Connection-specific DNS Suffix  . :');
-    if (minden) s.push(`   Physical Address. . . . . . . . . : ${macKotojeles(pc.mac)}`);
+    if (minden) {
+      s.push(`   Physical Address. . . . . . . . . : ${macKotojeles(pc.mac)}`);
+      s.push(`   DHCP Enabled. . . . . . . . . . . : ${pc.dhcpKliens ? 'Yes' : 'No'}`);
+    }
     const v6 = vanIpv6(pc) || !!pc.ipv6Atjaro;
     if (v6 && pc.ipv6) s.push(`   IPv6 Address. . . . . . . . . . . : ${pc.ipv6.toLowerCase()}`);
     if (v6) s.push(`   Link-local IPv6 Address . . . . . : ${pcLinkLocal(pc).toLowerCase()}`);
@@ -458,8 +594,29 @@ export class PcMunkamenet {
     } else {
       s.push(`   Default Gateway . . . . . . . . . : ${pc.atjaro}`.trimEnd());
     }
+    const b = pc.dhcpKliens && pc.dhcpBerlet;
+    if (minden && b) s.push(`   DHCP Server . . . . . . . . . . . : ${b.szerver}`, `   Lease Duration (seconds). . . . . : ${b.berlet}`);
+    if (minden && pc.dns) s.push(`   DNS Servers . . . . . . . . . . . : ${pc.dns}`);
+    if (pc.dhcpKliens && !b && pc.ip.startsWith('169.254.')) {
+      s.push('', '[Szimulátor] A 169.254.x.x cím azt jelenti: a gép DHCP-t kért, de egyetlen szerver sem válaszolt (automatikus, „APIPA” cím).');
+    }
     s.push('');
     return s;
+  }
+
+  /** @private – ipconfig /renew: cím kérése DHCP-vel */
+  ipconfigRenew() {
+    const pc = this.eszkoz;
+    if (!pc.portok[0].fent) return ['', 'No operation can be performed on FastEthernet0 while it has its media disconnected.', ''];
+    return ['', {
+      folyamat: (kiir, kesz) => {
+        pcDhcpKer(this.halozat, pc, (ok) => {
+          if (!ok) kiir('An error occurred while renewing interface FastEthernet0 : unable to contact your DHCP server. Request has timed out.');
+          for (const sor of this.ipconfig([])) kiir(sor);
+          kesz();
+        });
+      },
+    }];
   }
 
   /** @private – arp -a [cím], arp -d [cím|*], arp -s <cím> <MAC> (statikus bejegyzés; a MAC-cím 00-11-22-33-44-55 alakú) */
@@ -514,11 +671,14 @@ function sugoSzoveg() {
     '[Szimulátor] A gépen használható parancsok:',
     '[Szimulátor]   ping <IP-cím>      – elér-e egy másik gépet (ping -n 2 … = csak 2 csomag; IPv6-címmel is)',
     '[Szimulátor]   tracert <IP-cím>   – merre, mely routereken át jut el a csomag a célig',
-    '[Szimulátor]   ipconfig           – a gép IP-beállításai (ipconfig /all: MAC-címmel együtt)',
+    '[Szimulátor]   ipconfig           – a gép IP-beállításai (/all: részletesen; /renew: cím kérése DHCP-vel; /release: elengedés)',
     '[Szimulátor]   telnet <cím> <port> – TCP-kapcsolódás egy szolgáltatáshoz (pl. telnet 192.168.30.10 80 = webszerver)',
+    '[Szimulátor]   ssh -l <név> <cím>  – titkosított távoli belépés egy routerre',
     '[Szimulátor]   nslookup <név> <szerver> – névfeloldás egy DNS-szervertől (UDP 53)',
     '[Szimulátor]   arp -a             – az ARP-gyorstár: melyik IP-címhez melyik MAC tartozik',
     '[Szimulátor]   arp -d             – az ARP-gyorstár törlése (arp -d <IP>: egy bejegyzés; arp -s <IP> <MAC>: statikus)',
+    '[Szimulátor]   mac-csere <MAC>    – idegen eszköz utánzása: a gép más MAC-címmel küld (mac-csere vissza: az eredeti)',
+    '[Szimulátor]   mac-arasztas [db]  – MAC flooding utánzása: sok keret kitalált forrás-MAC-címmel',
     '[Szimulátor]   hostname           – a gép neve',
     '[Szimulátor]   cls                – a képernyő törlése',
     '',

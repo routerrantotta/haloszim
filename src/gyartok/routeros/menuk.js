@@ -14,6 +14,7 @@
  * A súgószövegek saját megfogalmazások (magyarul), nem a gyártói dokumentáció szövegei.
  */
 
+import { switchChipLista, switchPortLista, switchSzabalyLista } from './menuk-megfigyeles.js';
 import {
   KERETTIPUSOK, ujHid, ujHidPort, hidKeres, interfeszKeres, interfeszek, sorVlanjai, macSzoveg,
 } from '../../modell/mikrotik.js';
@@ -123,6 +124,7 @@ const bridgeLista = {
   elemek: (sw) => sw.hidak,
   tulajdonsagok: [
     { nev: 'name', tipus: 'nev', mezo: 'nev', sugo: 'A bridge neve', alapNev: 'bridge' },
+    { nev: 'dhcp-snooping', tipus: 'bool', mezo: 'dhcpSnooping', alap: false, sugo: 'DHCP snooping: szerverválaszt csak trusted portról enged' },
     { nev: 'vlan-filtering', tipus: 'bool', mezo: 'vlanSzures', alap: false, sugo: 'VLAN-szűrés: csak bekapcsolva számít a PVID és a VLAN-tábla' },
     { nev: 'pvid', tipus: 'szam', min: 1, max: 4094, mezo: 'pvid', alap: 1, sugo: 'A bridge saját (a switch processzora felé néző) VLAN-ja' },
     { nev: 'frame-types', tipus: 'enum', ertekek: KERETTIPUSOK, ertekSugo: KERETTIPUS_SUGO, mezo: 'kerettipus', alap: 'admit-all', sugo: 'Milyen kereteket fogad a bridge a processzortól' },
@@ -196,7 +198,7 @@ const bridgeLista = {
       ['vlan-filtering', e.vlanSzures ? 'yes' : 'no']);
     if (e.vlanSzures) r.push(['ether-type', '0x8100'], ['pvid', String(e.pvid)], ['frame-types', e.kerettipus], ['ingress-filtering', e.bemenetiSzures ? 'yes' : 'no']);
     if (sw.stp.mod === 'mstp') r.push(['region-name', `"${sw.stp.regio.nev}"`], ['region-revision', String(sw.stp.regio.revizio)]);
-    r.push(['dhcp-snooping', 'no']);
+    r.push(['dhcp-snooping', e.dhcpSnooping ? 'yes' : 'no']);
     return r;
   },
   exportExtra: (e) => (e.adminMac ? [['admin-mac', macSzoveg(e.adminMac)], ['auto-mac', 'no']] : []),
@@ -248,6 +250,16 @@ const bridgePortLista = {
       olvas: (e, sw) => !!portCfg(sw, e.interfesz).bpduguard,
       ir: (e, v, sw) => { portCfg(sw, e.interfesz).bpduguard = v; },
     },
+    {
+      nev: 'learn', tipus: 'enum', ertekek: ['auto', 'yes', 'no'], alap: 'auto',
+      ertekSugo: { auto: 'automatikus (gyári): tanul', yes: 'tanulja a MAC-címeket', no: 'nem tanul: csak a statikus host-sorok érvényesek' },
+      sugo: 'Tanuljon-e MAC-címeket a porton', olvas: (e) => e.tanulas || 'auto', ir: (e, v) => { e.tanulas = v; },
+    },
+    {
+      nev: 'unknown-unicast-flood', tipus: 'bool', alap: true, sugo: 'Ismeretlen célcímű (unicast) keretek kiküldése erre a portra',
+      olvas: (e) => e.ismeretlenElaraszt !== false, ir: (e, v) => { e.ismeretlenElaraszt = v; },
+    },
+    { nev: 'trusted', tipus: 'bool', mezo: 'megbizhato', alap: false, sugo: 'DHCP snooping: megbízható port (a DHCP-szerver felé)' },
     KOMMENT,
     LETILTVA,
   ],
@@ -288,9 +300,9 @@ const bridgePortLista = {
     return [
       ['interface', e.interfesz], ['bridge', e.hid], ['priority', hexSzoveg(c.portPrio !== undefined ? c.portPrio : 128)], ['path-cost', String(c.koltseg !== undefined ? c.koltseg : 10)],
       ['internal-path-cost', String(c.belsoKoltseg !== undefined ? c.belsoKoltseg : 10)],
-      ['edge', { igen: 'yes', nem: 'no' }[c.edge] || 'auto'], ['point-to-point', { p2p: 'yes', osztott: 'no' }[c.linkTipus] || 'auto'], ['bpdu-guard', c.bpduguard ? 'yes' : 'no'], ['learn', 'auto'], ['horizon', 'none'], ['hw', 'yes'],
+      ['edge', { igen: 'yes', nem: 'no' }[c.edge] || 'auto'], ['point-to-point', { p2p: 'yes', osztott: 'no' }[c.linkTipus] || 'auto'], ['bpdu-guard', c.bpduguard ? 'yes' : 'no'], ['learn', e.tanulas || 'auto'], ['horizon', 'none'], ['hw', 'yes'],
       ['pvid', String(e.pvid)], ['frame-types', e.kerettipus], ['ingress-filtering', e.bemenetiSzures ? 'yes' : 'no'],
-      ['unknown-unicast-flood', 'yes'], ['unknown-multicast-flood', 'yes'], ['broadcast-flood', 'yes'], ['tag-stacking', 'no'],
+      ['trusted', e.megbizhato ? 'yes' : 'no'], ['unknown-unicast-flood', e.ismeretlenElaraszt === false ? 'no' : 'yes'], ['unknown-multicast-flood', 'yes'], ['broadcast-flood', 'yes'], ['tag-stacking', 'no'],
     ];
   },
 };
@@ -490,6 +502,76 @@ function macElemez(v, sw, t) {
 }
 
 /** /interface bridge host – a MAC-tábla: a dinamikus sorok csak olvashatók, statikus sort fel lehet venni és törölni. */
+const SZURO_LANCOK = ['forward', 'input'];
+const teljesMaszk = 'ffffffffffff';
+const nagyMac = (m) => macSzoveg(m).toUpperCase();
+
+/** „[!]AA:BB:CC:DD:EE:FF[/maszk]” */
+function macFeltetelElemez(v, sw, t) {
+  if (v === '') return { ok: true, ertek: null };
+  const m = /^(!?)((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2})(?:\/((?:[0-9a-fA-F]{2}:){5}[0-9a-fA-F]{2}))?$/.exec(v);
+  if (!m) return { ok: false, hiba: `invalid value for argument ${t.nev}` };
+  return { ok: true, ertek: { neg: m[1] === '!', mac: m[2].replace(/:/g, '').toLowerCase(), maszk: m[3] ? m[3].replace(/:/g, '').toLowerCase() : teljesMaszk } };
+}
+
+const SZURO_TULAJDONSAGOK = [
+  { nev: 'chain', tipus: 'enum', ertekek: SZURO_LANCOK, mezo: 'lanc', kotelezo: true, sugo: 'forward: portról portra menő keret; input: a switchnek szóló keret',
+    ertekSugo: { forward: 'portról portra menő keret', input: 'a switch processzorának szóló keret' } },
+  { nev: 'action', tipus: 'enum', ertekek: ['accept', 'drop'], mezo: 'muvelet', alap: 'accept', sugo: 'Mi történjen az illeszkedő kerettel',
+    ertekSugo: { accept: 'átengedi', drop: 'eldobja' } },
+  { nev: 'in-interface', tipus: 'interfesz', fajtak: ['ether', 'bond'], mezo: 'beIf', alap: '', sugo: 'Melyik porton érkezett a keret' },
+  {
+    nev: 'src-mac-address', tipus: 'szoveg', alap: '', sugo: 'Forrás-MAC-cím (/maszk); ! = minden MÁS cím',
+    olvas: (e) => (e.srcMac ? `${e.srcMac.neg ? '!' : ''}${nagyMac(e.srcMac.mac)}/${nagyMac(e.srcMac.maszk)}` : ''),
+    ir: (e, v) => { e.srcMac = v; }, elemez: macFeltetelElemez,
+  },
+  KOMMENT,
+  LETILTVA,
+];
+
+const szuroParok = (e) => SZURO_TULAJDONSAGOK.filter((t) => !['comment', 'disabled'].includes(t.nev))
+  .map((t) => [t.nev, t.olvas ? t.olvas(e) : e[t.mezo]]).filter(([, v]) => v);
+
+const bridgeSzuroLista = {
+  lista: true,
+  nevMezo: null,
+  szekcio: '/interface bridge filter',
+  reszletesKiiras: true,
+  elemek: (sw) => (sw.hidSzurok = sw.hidSzurok || []),
+  tulajdonsagok: SZURO_TULAJDONSAGOK,
+  zaszlok: [
+    { betu: 'X', nev: 'disabled', fn: (e) => e.letiltva, csoport: 0 },
+    { betu: 'I', nev: 'invalid', fn: () => false, csoport: 0 },
+    { betu: 'D', nev: 'dynamic', fn: () => false, csoport: 1 },
+  ],
+  reszletesFejlec: 'Flags: X - disabled, I - invalid; D - dynamic ',
+  mindigFejlec: true,
+  hozzaad(sw, ertekek) {
+    const sz = { lanc: '', muvelet: 'accept', beIf: '', srcMac: null, komment: '', letiltva: false, bajt: 0, csomag: 0 };
+    sw.hidSzurok = sw.hidSzurok || [];
+    sw.hidSzurok.push(sz);
+    return { elem: sz };
+  },
+  torol(sw, e) {
+    sw.hidSzurok = sw.hidSzurok.filter((x) => x !== e);
+  },
+  szamlalokNullaz(sw) {
+    for (const s of sw.hidSzurok || []) { s.bajt = 0; s.csomag = 0; }
+  },
+  reszletek: (sw, e) => szuroParok(e).map(([n, v]) => [n, String(v)]),
+  statisztika(sw, adat) {
+    const elemek = adat.elemek(sw);
+    const sor = (a, b, c, d, e) => `${a.padStart(3)}    ${b.padEnd(9)}${c.padEnd(9)}${d.padStart(7)}${e.padStart(9)}`;
+    const ki = ['Flags: X - disabled, I - invalid; D - dynamic ', sor('#', 'CHAIN', 'ACTION', 'BYTES', 'PACKETS')];
+    elemek.forEach((e, i) => {
+      const n = String(adat.eredetiSorszam ? adat.eredetiSorszam(e) : i);
+      if (e.komment) ki.push(`${n.padStart(3)}    ;;; ${e.komment}`);
+      ki.push(sor(e.komment ? '' : n, e.lanc, e.muvelet, String(e.bajt), String(e.csomag)));
+    });
+    return ki;
+  },
+};
+
 const bridgeHostLista = {
   lista: true,
   nevMezo: null,
@@ -650,10 +732,24 @@ export const MENUFA = {
       adat: interfaceLista,
       almenuk: [
         {
+          nev: 'ethernet',
+          sugo: 'Ethernet-portok és a switch chip',
+          almenuk: [
+            {
+              nev: 'switch', sugo: 'A switch chip: porttükrözés célportja, RSPAN', adat: switchChipLista,
+              almenuk: [
+                { nev: 'port', sugo: 'Portonként: melyik irány tükröződjön', adat: switchPortLista, almenuk: [] },
+                { nev: 'rule', sugo: 'Switch-szabályok (pl. egy VLAN tükrözése)', adat: switchSzabalyLista, almenuk: [] },
+              ],
+            },
+          ],
+        },
+        {
           nev: 'bridge',
           sugo: 'Bridge-ek: a portokat összekapcsoló „szoftveres switch” és beállításai',
           adat: bridgeLista,
           almenuk: [
+            { nev: 'filter', sugo: 'Bridge-szűrő: keretek eldobása port és forrás-MAC szerint', adat: bridgeSzuroLista, almenuk: [] },
             { nev: 'host', sugo: 'A bridge MAC-táblája: melyik MAC-cím melyik porton (és VLAN-ban) van', adat: bridgeHostLista, almenuk: [] },
             { nev: 'port', sugo: 'A bridge portjai és VLAN-beállításaik (PVID, kerettípus, bemeneti szűrés)', adat: bridgePortLista, almenuk: [] },
             { nev: 'vlan', sugo: 'A bridge VLAN-táblája: VLAN-onként a címkézett és címkézetlen tagok', adat: bridgeVlanLista, almenuk: [] },
@@ -705,12 +801,16 @@ export function menuUtbol(ut, fa = MENUFA) {
 export const EXPORT_SORREND = [
   ['interface', 'bridge'],
   ['interface', 'ethernet'],
+  ['interface', 'ethernet', 'switch'],
+  ['interface', 'ethernet', 'switch', 'port'],
+  ['interface', 'ethernet', 'switch', 'rule'],
   ['interface', 'bonding'],
   ['interface', 'vlan'],
   ['interface', 'bridge', 'port'],
   ['interface', 'bridge', 'msti'],
   ['interface', 'bridge', 'vlan'],
   ['interface', 'bridge', 'host'],
+  ['interface', 'bridge', 'filter'],
   ['ip', 'address'],
   ['ip', 'route'],
   ['system', 'identity'],

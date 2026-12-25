@@ -20,6 +20,8 @@
 
 import { SZORAS, ujKeretAzon } from './ethernet.js';
 import { egyHalozat } from './ip.js';
+import { dhcpKliensFogad } from './dhcp.js';
+import { elfogasSor } from './tukrozes.js';
 import {
   ipv6Elemez, ipv6Normal, ipv6Szoveg, ipv6EgyHalozat, linkLocalE, eui64LinkLocal, solicitedNode, ipv6CsoportMac,
 } from './ipv6.js';
@@ -58,6 +60,27 @@ function nic(pc) {
 
 function kuld(h, pc, keret) {
   h.kuld(pc, nic(pc), { azon: ujKeretAzon(), forrasMac: pc.mac, ...keret });
+}
+
+/** [Szimulátor] „Idegen eszköz”: a PC hálózati kártyája más MAC-címmel jelentkezik (mac = null: vissza a gyárira). */
+export function pcMacCsere(pc, mac) {
+  if (!pc.gyariMac) pc.gyariMac = pc.mac;
+  pc.mac = mac || pc.gyariMac;
+  pc.portok[0].mac = pc.mac;
+}
+
+/** [Szimulátor] MAC flooding: sok keret, mindegyik más kitalált forrás-MAC-címmel (szórás, 100 ms-onként egy). */
+export function pcMacArasztas(h, pc, db, kesz) {
+  let i = 0;
+  const egy = () => {
+    if (i >= db) return kesz && kesz();
+    i += 1;
+    pc.arasztasSzaml = (pc.arasztasSzaml || 0) + 1;
+    const mac = `0666${String(pc.arasztasSzaml).padStart(8, '0')}`;
+    kuld(h, pc, { forrasMac: mac, celMac: SZORAS, tipus: 'arp', adat: { muvelet: 'keres', kuldoMac: mac, kuldoIp: '0.0.0.0', celMac: '000000000000', celIp: '0.0.0.0' } });
+    return h.ora.utemez(100, egy);
+  };
+  egy();
 }
 
 /** Van-e használható IP-beállítás. */
@@ -193,6 +216,22 @@ function ipKuld(h, pc, celIp, adat, hibaCb) {
       kuld(h, pc, { celMac: mac, tipus: 'ipv4', adat: { forrasIp: pc.ip, celIp, ttl: ALAP_TTL, keses: 0, ...adat } });
     }
   });
+}
+
+/**
+ * [Szimulátor] Forgalomgenerátor: `db` darab, egyenként `meret` bájtos UDP-csomag a célnak (db = 0: folyamatosan).
+ * @returns {void}
+ */
+export function pcForgalom(h, pc, { cim, port, db = 20, meret = 1400, koz = 200 }, kesz) {
+  const forrasPort = kliensPort(pc);
+  let i = 0;
+  const egy = () => {
+    if (db && i >= db) return kesz && kesz();
+    i += 1;
+    if (vanIp(pc) && nic(pc).fent) ipKuld(h, pc, cim, { protokoll: 'udp', udp: { port, forrasPort, meret } });
+    return h.ora.utemez(koz, egy);
+  };
+  egy();
 }
 
 /**
@@ -341,6 +380,47 @@ function udpFogad(h, pc, ip) {
     return;
   }
   const sz = szolgaltatas(pc, 'udp', u.port);
+  if (sz && u.netflow) {
+    if (u.netflow.megjott) return;
+    u.netflow.megjott = true;
+    // A gyűjtő csak az általa ismert exportverziót érti.
+    if (sz.verziok && !sz.verziok.includes(u.netflow.verzio)) {
+      pc.netflowHibas = { verzio: u.netflow.verzio, gep: u.netflow.gep };
+    } else {
+      pc.netflow = pc.netflow || {};
+      for (const f of u.netflow.folyamok) {
+        pc.netflow[[u.netflow.gep, f.be, f.forras, f.cel, f.proto, f.fport, f.cport].join('|')] = { ...f, gep: u.netflow.gep, verzio: u.netflow.verzio };
+      }
+    }
+    h.esemeny({ tipus: 'allapot' });
+    return;
+  }
+  if (sz && u.syslog) {
+    if (!u.syslog.megjott) {
+      u.syslog.megjott = true;
+      pc.syslogNaplo = [...(pc.syslogNaplo || []), { kuldo: ip.forrasIp, gep: u.syslog.gep, szint: u.syslog.szint, szoveg: u.syslog.szoveg }].slice(-200);
+      h.esemeny({ tipus: 'allapot' });
+    }
+    return;
+  }
+  if (sz && u.snmptrap) {
+    if (!u.snmptrap.megjott) {
+      u.snmptrap.megjott = true;
+      const t = u.snmptrap;
+      pc.trapek = [...(pc.trapek || []), { kuldo: ip.forrasIp, gep: t.gep, verzio: t.verzio, nev: t.nev, fajta: t.fajta, port: t.port }].slice(-100);
+      h.esemeny({ tipus: 'allapot' });
+    }
+    return;
+  }
+  if (sz && u.ntp && u.ntp.mod === 'keres') {
+    const jelszo = u.ntp.kulcsAzon ? (sz.kulcsok || {})[u.ntp.kulcsAzon] : undefined;
+    const alairt = jelszo !== undefined && jelszo === u.ntp.jelszo;
+    ipKuld(h, pc, ip.forrasIp, {
+      protokoll: 'udp',
+      udp: { port: u.forrasPort, forrasPort: u.port, ntp: { mod: 'valasz', stratum: sz.stratum || 2, kulcsAzon: alairt ? u.ntp.kulcsAzon : null, jelszo: alairt ? jelszo : null } },
+    });
+    return;
+  }
   if (!sz) {
     // Zárt UDP-port: ICMP „port unreachable” a feladónak.
     const eredeti = { forrasIp: ip.forrasIp, celIp: ip.celIp, protokoll: 'udp', forrasPort: u.forrasPort, celPort: u.port };
@@ -355,6 +435,30 @@ function udpFogad(h, pc, ip) {
       protokoll: 'udp', udp: { port: u.forrasPort, forrasPort: u.port, dns: { azon: u.dns.azon, nev: u.dns.kerdes, cim } }, keses: ip.keses || 0,
     });
   }
+}
+
+/** SNMP-kérés a gépről (snmpget / snmpwalk): 1 s-onként, háromszor próbálja. cb(válasz | null). */
+export function snmpKerdez(h, pc, cim, keres, cb) {
+  if (!nic(pc).fent || !vanIp(pc)) return cb(null);
+  const port = kliensPort(pc);
+  const a = allapot(pc);
+  let probak = 0;
+  let idozito = null;
+  const vege = (v) => {
+    a.udpVarok.delete(port);
+    if (idozito) h.ora.lemond(idozito);
+    cb(v);
+  };
+  a.udpVarok.set(port, (e) => {
+    if (e.fajta === 'udp' && e.adat.snmpValasz) vege(e.adat.snmpValasz);
+  });
+  const kuld1 = () => {
+    if (probak >= 3) return vege(null);
+    probak++;
+    idozito = h.ora.utemez(1000, kuld1);
+    ipKuld(h, pc, cim, { protokoll: 'udp', udp: { port: 161, forrasPort: port, snmp: keres } });
+  };
+  kuld1();
 }
 
 /** Egy szabad kliensport. */
@@ -463,6 +567,12 @@ export function dnsKerdez(h, pc, szerver, nev, cb, { varakozas = DNS_VARAKOZAS }
 
 /** Egy keret megérkezett a PC hálózati kártyájára. */
 export function vegpontFogad(h, pc, port, keret) {
+  // Megfigyelő gép: minden beérkező keretet eltesz (mint a Wireshark), a tükrözött másolatokkal nem foglalkozik tovább.
+  if (pc.elfogo) {
+    pc.elfogott = [...(pc.elfogott || []), elfogasSor(keret, h.ora.ido)].slice(-200);
+    h.esemeny({ tipus: 'allapot' });
+  }
+  if (keret.tukor) return;
   if (keret.vlan !== undefined) return h.eldob(pc, port, keret, 'A PC nem ismeri a 802.1Q-címkés keretet.');
   const csoport = keret.celMac.startsWith('3333');
   if (keret.celMac !== pc.mac && keret.celMac !== SZORAS && !csoport) return; // nem neki szól: a kártya eldobja
@@ -495,8 +605,15 @@ export function vegpontFogad(h, pc, port, keret) {
     return;
   }
 
+  // [Szimulátor] hamis DHCP-szerver (támadó gép).
+  if (keret.tipus === 'ipv4' && pc.hamisDhcp && keret.adat.protokoll === 'udp' && keret.adat.udp.dhcp && vanIp(pc)) return hamisDhcpValasz(h, pc, keret.adat.udp.dhcp);
+
   if (keret.tipus === 'ipv4') {
     const ip = keret.adat;
+    if (ip.protokoll === 'udp' && ip.udp.dhcp) {
+      if (ip.udp.port === 68) dhcpKliensFogad(h, pc, port, ip.udp.dhcp);
+      return;
+    }
     if (!vanIp(pc) || ip.celIp !== pc.ip) return;
     if (ip.protokoll === 'icmp' && ip.icmp.tipus === 'echo-keres') {
       ipKuld(h, pc, ip.forrasIp, { protokoll: 'icmp', icmp: { tipus: 'echo-valasz', sorszam: ip.icmp.sorszam }, keses: ip.keses || 0 });
@@ -575,4 +692,67 @@ export function ipBeallit(pc, { ip, maszk, atjaro, ipv6, ipv6Hossz, ipv6Atjaro, 
   if (ipv6Atjaro !== undefined) pc.ipv6Atjaro = ipv6Atjaro ? ipv6Normal(ipv6Atjaro) || '' : '';
   pc.arpTabla = {};
   pc.ndTabla = {};
+}
+
+// ---------------------------------------------------------------------------
+// [Szimulátor] támadások (v0.29): hamis DHCP-szerver, ARP-hamisítás, árasztás
+// ---------------------------------------------------------------------------
+
+/** A hamis szerver a saját hálózatából ad címet, átjárónak és DNS-nek önmagát adja meg. */
+function hamisDhcpValasz(h, pc, m) {
+  if (m.tipus !== 'discover' && !(m.tipus === 'request' && m.serverId === pc.ip)) return;
+  const alap = pc.ip.split('.').slice(0, 3).join('.');
+  const yiaddr = m.keresett || `${alap}.${200 + (parseInt(m.mac.slice(-2), 16) % 50)}`;
+  const valasz = {
+    tipus: m.tipus === 'discover' ? 'offer' : 'ack', xid: m.xid, mac: m.mac, giaddr: '', serverId: pc.ip, yiaddr,
+    opciok: { maszk: pc.maszk, atjaro: pc.ip, dns: [pc.ip], domain: '', berlet: 86400 },
+  };
+  kuld(h, pc, {
+    celMac: m.mac,
+    tipus: 'ipv4',
+    adat: { forrasIp: pc.ip, celIp: yiaddr, ttl: 128, keses: 0, protokoll: 'udp', udp: { port: 68, forrasPort: 67, dhcp: valasz } },
+  });
+}
+
+/** Hamis ARP-válaszok az áldozatnak: „a hamisított IP az én MAC-címemen van”. cb(sikerult) */
+export function pcArpHamisit(h, pc, aldozatIp, hamisIp, cb) {
+  arpFelold(h, pc, aldozatIp, (mac) => {
+    if (!mac) return cb(false);
+    let i = 0;
+    const egy = () => {
+      if (i++ >= 3) return cb(true);
+      kuld(h, pc, { celMac: mac, tipus: 'arp', adat: { muvelet: 'valasz', kuldoMac: pc.mac, kuldoIp: hamisIp, celMac: mac, celIp: aldozatIp } });
+      return h.ora.utemez(200, egy);
+    };
+    return egy();
+  });
+}
+
+/** db keret, 20 ms-onként egy (ARP- vagy DHCP-árasztás). */
+function arasztas(h, db, egyKeret, kesz) {
+  let i = 0;
+  const egy = () => {
+    if (i++ >= db) return kesz();
+    egyKeret(i);
+    return h.ora.utemez(20, egy);
+  };
+  egy();
+}
+
+export function pcArpArasztas(h, pc, db, kesz) {
+  arasztas(h, db, () => kuld(h, pc, {
+    celMac: SZORAS, tipus: 'arp', adat: { muvelet: 'keres', kuldoMac: pc.mac, kuldoIp: pc.ip || '0.0.0.0', celMac: '000000000000', celIp: pc.atjaro || '0.0.0.0' },
+  }), kesz);
+}
+
+/** DHCP starvation: sok Discover, mind más kitalált MAC-címmel. */
+export function pcDhcpArasztas(h, pc, db, kesz) {
+  arasztas(h, db, (i) => {
+    const mac = `0666d0${String(i).padStart(6, '0')}`;
+    kuld(h, pc, {
+      forrasMac: mac, celMac: SZORAS, tipus: 'ipv4',
+      adat: { forrasIp: '0.0.0.0', celIp: '255.255.255.255', ttl: 255, keses: 0, protokoll: 'udp',
+        udp: { port: 67, forrasPort: 68, dhcp: { tipus: 'discover', xid: 9000 + i, mac, giaddr: '', nev: 'x' } } },
+    });
+  }, kesz);
 }

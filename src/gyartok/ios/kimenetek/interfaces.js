@@ -3,6 +3,7 @@
  * A forma leírása és forrásai: docs/forrasok.md.
  */
 
+import { spanCelE } from '../../../mag/tukrozes.js';
 import { uzemmod, vlanAktiv, vlanEngedett } from '../../../mag/kapcsolas.js';
 import { stpAllapot } from '../../../mag/stp.js';
 import { portLink } from '../../../mag/linkparam.js';
@@ -61,7 +62,7 @@ export function showInterfacesStatus(sw) {
     let allapot;
     if (p.errdisabled) allapot = 'err-disabled';
     else if (p.leallitva) allapot = 'disabled';
-    else if (p.fent) allapot = 'connected';
+    else if (p.fent) allapot = spanCelE(sw, p.nev) ? 'monitoring' : 'connected';
     else allapot = 'notconnect';
     const vlan = p.routed ? 'routed' : p.fent && uzemmod(sw, p) === 'trunk' ? 'trunk' : String(p.accessVlan);
     const giga = p.tipus === 'GigabitEthernet';

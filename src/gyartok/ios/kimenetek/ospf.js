@@ -12,7 +12,7 @@ import { ipSzam, ipSzoveg, prefixHossz } from '../../../mag/ip.js';
 import { ipv6Szoveg } from '../../../mag/ipv6.js';
 import { portFent, portLinkLocal } from '../../../mag/utvonal.js';
 import {
-  ospfBeall, ospfAllapot, ospfAdatbazis, ospfTerulet, szomszedSzerep, koltseg, interfeszAzon,
+  ospfBeall, ospfAllapot, ospfAdatbazis, ospfVlinkek, teruletBeall, ospfTerulet, szomszedSzerep, koltseg, interfeszAzon,
   lsaKor, lsaOsszeg, passzivE,
 } from '../../../mag/ospf.js';
 
@@ -80,6 +80,9 @@ export function showOspfNeighbor(r, csalad) {
       s.push(`${n.rid.padEnd(15)}${String(n.prioritas).padStart(4)}   ${allapot.padEnd(16)}${dead.padEnd(12)}${kozep}${I.port}`);
     }
   }
+  ospfVlinkek(r, csalad).forEach((v, i) => {
+    s.push(`${v.rid.padEnd(15)}${'0'.padStart(4)}   ${'FULL/  -'.padEnd(16)}${'-'.padEnd(12)}${'-'.padEnd(16)}OSPF_VL${i}`);
+  });
   if (csalad === 6) s.push('');
   return s;
 }
@@ -194,19 +197,25 @@ export function showOspfDatabase(r, csalad) {
   const s = ['', fejlec(r, csalad)];
   const kor = (l) => String(lsaKor(r, l)).padEnd(12);
   if (csalad === 4) {
+    const cim = (l) => (l.torzs.prefix ? l.torzs.prefix.split('/')[0] : l.tipus === 'asbr' ? l.torzs.asbr : l.lsId);
+    const rendez = (x, y) => ipSzam(cim(x)) - ipSzam(cim(y)) || ipSzam(x.adv) - ipSzam(y.adv);
     for (const { terulet, lsak } of db.teruletek) {
-      const rt = lsak.filter((l) => l.tipus === 'router').sort((x, y) => ipSzam(x.lsId) - ipSzam(y.lsId));
-      const nt = lsak.filter((l) => l.tipus === 'network').sort((x, y) => ipSzam(x.lsId) - ipSzam(y.lsId));
-      s.push('', `                Router Link States (Area ${terulet})`, '', 'Link ID         ADV Router      Age         Seq#       Checksum Link count');
-      for (const l of rt) s.push(`${l.lsId.padEnd(16)}${l.adv.padEnd(16)}${kor(l)}${seq(l.sorszam)} ${lsaOsszeg(l)} ${l.torzs.linkek.length}`);
-      if (nt.length) {
-        s.push('', `                Net Link States (Area ${terulet})`, '', 'Link ID         ADV Router      Age         Seq#       Checksum');
-        for (const l of nt) s.push(`${l.lsId.padEnd(16)}${l.adv.padEnd(16)}${kor(l)}${seq(l.sorszam)} ${lsaOsszeg(l)}`);
-      }
+      const csoport = (tipus) => lsak.filter((l) => l.tipus === tipus).sort(rendez);
+      const resz = (cimsor, fejsor, lista, veg = () => '') => {
+        if (!lista.length) return;
+        s.push('', `                ${cimsor} (Area ${terulet})`, '', fejsor);
+        for (const l of lista) s.push(`${cim(l).padEnd(16)}${l.adv.padEnd(16)}${kor(l)}${seq(l.sorszam)} ${lsaOsszeg(l)}${veg(l)}`);
+      };
+      const F = 'Link ID         ADV Router      Age         Seq#       Checksum';
+      resz('Router Link States', `${F} Link count`, csoport('router'), (l) => ` ${l.torzs.linkek.length}`);
+      resz('Net Link States', F, csoport('network'));
+      resz('Summary Net Link States', F, csoport('osszegzo'));
+      resz('Summary ASB Link States', F, csoport('asbr'));
+      resz('Type-7 AS External Link States', `${F} Tag`, csoport('nssa'), (l) => ` ${l.torzs.tag}`);
     }
     if (db.kulso.length) {
       s.push('', '                Type-5 AS External Link States', '', 'Link ID         ADV Router      Age         Seq#       Checksum Tag');
-      for (const l of db.kulso) s.push(`${l.lsId.padEnd(16)}${l.adv.padEnd(16)}${kor(l)}${seq(l.sorszam)} ${lsaOsszeg(l)} ${l.torzs.tag}`);
+      for (const l of [...db.kulso].sort(rendez)) s.push(`${cim(l).padEnd(16)}${l.adv.padEnd(16)}${kor(l)}${seq(l.sorszam)} ${lsaOsszeg(l)} ${l.torzs.tag}`);
     }
     s.push('');
     return s;
@@ -229,6 +238,16 @@ export function showOspfDatabase(r, csalad) {
     if (lt.length) {
       s.push('', `                Link (Type-8) Link States (Area ${terulet})`, '', 'ADV Router       Age         Seq#        Link ID    Interface');
       for (const l of lt) s.push(`${l.adv.padEnd(17)}${kor6(l)}${seq(l.sorszam).padEnd(12)}${l.lsId.padEnd(11)}${rovid(l.link || '')}`);
+    }
+    for (const [tipus, cimsor, fejsor, veg] of [
+      ['osszegzo', 'Inter Area Prefix Link States', 'ADV Router       Age         Seq#        Prefix', (l) => l.torzs.prefix],
+      ['asbr', 'Inter Area Router Link States', 'ADV Router       Age         Seq#        Dest RtrID', (l) => l.torzs.asbr],
+      ['nssa', 'Type-7 AS External Link States', 'ADV Router       Age         Seq#        Prefix', (l) => l.torzs.prefix],
+    ]) {
+      const lista = lsak.filter((l) => l.tipus === tipus).sort((x, y) => ipSzam(x.adv) - ipSzam(y.adv) || String(x.lsId).localeCompare(String(y.lsId)));
+      if (!lista.length) continue;
+      s.push('', `                ${cimsor} (Area ${terulet})`, '', fejsor);
+      for (const l of lista) s.push(`${l.adv.padEnd(17)}${kor6(l)}${seq(l.sorszam).padEnd(12)}${veg(l)}`);
     }
     if (pt.length) {
       s.push('', `                Intra Area Prefix Link States (Area ${terulet})`, '', 'ADV Router       Age         Seq#        Link ID    Ref-lstype  Ref-LSID');
@@ -257,17 +276,30 @@ export function showOspf(r, csalad) {
   const s = [csalad === 4 ? ` Routing Process "ospf ${o.folyamat}" with ID ${a.rid}` : ` Routing Process "ospfv3 ${o.folyamat}" with ID ${a.rid}`];
   s.push(` Start time: ${hmsEzred(a.indulas)}, Time elapsed: ${hmsEzred(most(r) - a.indulas)}`);
   if (csalad === 4) s.push(' Supports only single TOS(TOS0) routes');
-  const asbr = db.kulso.some((l) => l.adv === a.rid);
+  const sajatLsa = (l) => l.adv === a.rid;
+  const asbr = db.kulso.some(sajatLsa) || db.teruletek.some((t) => t.lsak.some((l) => l.tipus === 'nssa' && sajatLsa(l) && !l.torzs.alap));
+  const teruletek = [...new Set([...a.ifek.map((I) => I.terulet), ...(ospfVlinkek(r, csalad).length ? [0] : [])])].sort((x, y) => x - y);
+  if (teruletek.length > 1) s.push(' It is an area border router');
   if (asbr) s.push(' It is an autonomous system boundary router', ' Redistributing External Routes from,');
   s.push(` Number of external LSA ${db.kulso.length}`);
-  const teruletek = [...new Set(a.ifek.map((I) => I.terulet))].sort((x, y) => x - y);
-  s.push(` Number of areas in this router is ${teruletek.length}. ${teruletek.length} normal 0 stub 0 nssa`);
+  const fajta = (T) => (T === 0 ? '' : teruletBeall(o, T).tipus);
+  const darab = (f) => teruletek.filter((T) => fajta(T) === f).length;
+  s.push(` Number of areas in this router is ${teruletek.length}. ${darab('')} normal ${darab('stub')} stub ${darab('nssa')} nssa`);
   s.push(` Reference bandwidth unit is ${o.referencia} mbps`);
   for (const T of teruletek) {
     const lsak = (db.teruletek.find((x) => x.terulet === T) || { lsak: [] }).lsak;
     const ifSzam = a.ifek.filter((I) => I.terulet === T).length;
     s.push(`    Area ${T === 0 ? 'BACKBONE(0)' : T}`);
     s.push(`        Number of interfaces in this area is ${ifSzam}`);
+    const tb = teruletBeall(o, T);
+    if (fajta(T)) {
+      s.push(`        It is a ${fajta(T) === 'nssa' ? 'NSSA' : 'stub'} area${tb.nincsOsszegzes ? ', no summary LSA in this area' : ''}`);
+      if (teruletek.length > 1) s.push(`          Generates ${fajta(T) === 'nssa' ? 'NSSA' : 'stub'} default route with cost ${tb.alapKoltseg}`);
+    }
+    if (tb.tartomanyok.length) {
+      s.push('        Area ranges are');
+      for (const x of tb.tartomanyok) s.push(`           ${x.prefix} ${x.nemHirdet ? 'DoNotAdvertise' : 'Active'}(${x.koltseg || 1}) ${x.nemHirdet ? '' : 'Advertise'}`.trimEnd());
+    }
     if (csalad === 4) {
       const md5 = r.portok.some((p) => a.ifek.some((I) => I.port === p.nev && I.terulet === T) && p.ospf.hitelesites === 'md5');
       s.push(md5 ? '        Area has no authentication (interface-level authentication is configured)' : '        Area has no authentication');
@@ -283,6 +315,24 @@ export function showOspf(r, csalad) {
 // ---------------------------------------------------------------------------
 // show ip protocols / show ipv6 protocols – az OSPF-rész
 // ---------------------------------------------------------------------------
+
+export function showOspfVirtualLinks(r, csalad) {
+  if (!fut(r, csalad)) return [];
+  const o = ospfBeall(r, csalad);
+  const fel = ospfVlinkek(r, csalad);
+  const s = [];
+  let i = 0;
+  for (const [T, t] of Object.entries(o.teruletek || {})) {
+    for (const rid of t.virtualLink) {
+      const v = fel.find((x) => x.rid === rid);
+      s.push(`Virtual Link OSPF${csalad === 6 ? 'v3' : ''}_VL${i++} to router ${rid} is ${v ? 'up' : 'down'}`);
+      s.push('  Run as demand circuit');
+      s.push(`  Transit area ${T}${v ? `, via interface ${v.port}, Cost of using ${v.koltseg}` : ''}`);
+      if (v) s.push('    Adjacency State FULL (Hello suppressed)');
+    }
+  }
+  return s;
+}
 
 export function ipProtocolsOspf(r) {
   const o = r.ospf;

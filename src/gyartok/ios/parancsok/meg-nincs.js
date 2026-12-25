@@ -24,9 +24,9 @@ const LISTA = {
     'spanning-tree loopguard', 'spanning-tree mst forward-time', 'spanning-tree mst hello-time', 'spanning-tree mst max-age',
     'spanning-tree mst max-hops', 'vtp pruning', 'vtp interface', 'vtp file'],
   'konfig-if': ['cdp', 'description', 'ip', 'spanning-tree etherchannel',
-    'switchport port-security', 'switchport voice'],
+    'switchport voice'],
   'konfig-if-tartomany': ['cdp', 'description', 'spanning-tree etherchannel',
-    'switchport port-security', 'switchport voice'],
+    'switchport voice'],
 };
 
 /** A „még nincs meg” parancsok egy listából (mód → nevek). */
@@ -49,21 +49,20 @@ export const megNincsParancsok = megNincsBol(LISTA);
 
 /** A router még hiányzó parancsai. */
 export const routerMegNincsParancsok = megNincsBol({
-  felhasznalo: ['connect', 'disconnect', 'ssh', 'telnet', 'terminal', 'show version', 'show clock', 'show cdp',
+  felhasznalo: ['connect', 'disconnect', 'ssh', 'telnet', 'terminal', 'show version', 'show cdp',
     'show ipv6 neighbors'],
-  priv: ['clock', 'connect', 'copy', 'delete', 'dir', 'disconnect', 'erase', 'more', 'reload', 'setup', 'ssh', 'telnet', 'terminal',
-    'show version', 'show clock', 'show cdp', 'show startup-config', 'show ipv6 neighbors',
+  priv: ['clock', 'connect', 'delete', 'dir', 'disconnect', 'erase', 'more', 'setup', 'ssh', 'telnet', 'terminal',
+    'show version', 'show cdp', 'show ipv6 neighbors',
     'debug ip ospf events', 'debug ip ospf packet', 'clear ip ospf counters'],
-  konfig: ['aaa', 'banner', 'boot', 'cdp', 'clock', 'crypto', 'enable', 'line', 'logging', 'ntp', 'service',
-    'snmp-server', 'username', 'ip dhcp', 'ip domain-name', 'ip ssh', 'ip name-server',
+  konfig: ['aaa', 'boot', 'cdp', 'ip name-server',
     'ipv6 dhcp', 'ipv6 access-list', 'parameter-map'],
-  'konfig-if': ['cdp', 'duplex', 'speed', 'ip helper-address',
+  'konfig-if': ['cdp', 'duplex', 'speed',
     'ipv6 traffic-filter', 'ip summary-address', 'ipv6 nd', 'ip ospf retransmit-interval', 'ip ospf transmit-delay',
     'ipv6 ospf retransmit-interval', 'ipv6 ospf transmit-delay'],
   'konfig-router': ['distance', 'distribute-list', 'maximum-paths', 'neighbor', 'offset-list', 'redistribute'],
   'konfig-rtr': ['distance', 'maximum-paths', 'redistribute', 'split-horizon', 'poison-reverse', 'timers'],
-  'konfig-ospf': ['area', 'distance', 'distribute-list', 'log-adjacency-changes', 'neighbor', 'redistribute', 'summary-address', 'timers'],
-  'konfig-ospf6': ['area', 'distance', 'log-adjacency-changes', 'redistribute', 'summary-prefix', 'timers'],
+  'konfig-ospf': ['distance', 'distribute-list', 'log-adjacency-changes', 'neighbor', 'timers'],
+  'konfig-ospf6': ['distance', 'log-adjacency-changes', 'timers'],
   'konfig-eigrp': ['distance', 'distribute-list', 'eigrp stub', 'eigrp log-neighbor-changes', 'maximum-paths',
     'metric', 'neighbor', 'offset-list', 'redistribute', 'variance', 'traffic-share'],
   'konfig-bgp': ['address-family', 'aggregate-address', 'auto-summary', 'bgp bestpath', 'bgp default', 'default-information',

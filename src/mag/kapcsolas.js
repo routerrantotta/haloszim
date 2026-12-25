@@ -12,6 +12,8 @@
  */
 
 import { SZORAS } from './ethernet.js';
+import { psFogad, psOregit } from './portbiztonsag.js';
+import { snoopFogad, snoopCelSzuro } from './snooping.js';
 import { vtpFogad } from './vtp.js';
 import { esRag, nevelo } from '../magyar.js';
 import { hidUzemmod } from './hid.js';
@@ -75,6 +77,7 @@ export function macOregedesIdo(sw) {
 
 /** Az élő (még el nem öregedett) MAC-bejegyzések; a régieket közben törli. A statikus bejegyzés nem öregszik. */
 export function macTabla(sw) {
+  if (sw.portok.some((p) => p.ps && p.ps.be && p.ps.agingIdo > 0)) psOregit(sw);
   const ido = sw.halozat ? sw.halozat.ora.ido : 0;
   const el = macOregedesIdo(sw);
   sw.macTabla = (sw.macTabla || []).filter((b) => b.statikus || el === 0 || ido - b.ido < el);
@@ -148,6 +151,9 @@ export function kapcsoloFogad(h, sw, port, keret) {
     return h.eldob(sw, port, keret, `${nevelo(vlan) === 'az' ? 'Az' : 'A'} ${esRag(vlan)} VLAN nem létezik ezen a switchen (${sw.hostname}), ezért a keretet eldobta.`);
   }
 
+  // Port security: ismeretlen forrás-MAC a védett porton sértés.
+  if (!psFogad(h, sw, port, vlan, keret)) return;
+
   // STP: blokkolt (vagy csak tanuló) porton nem megy át adatkeret.
   const stpAll = stpAllapot(sw, port, vlan);
   if (stpAll !== 'fwd') {
@@ -155,6 +161,10 @@ export function kapcsoloFogad(h, sw, port, keret) {
     return h.eldob(sw, port, keret, `A(z) ${port.rovid} port STP-állapota most ${stpAll === 'lrn' ? 'learning (csak a MAC-címeket tanulja)' : 'blokkolt'}, ezért nem továbbít adatkeretet.`);
   }
   if (keret.forrasMac !== SZORAS) macTanul(sw, vlan, keret.forrasMac, port.nev, h.ora.ido);
+
+  // DHCP snooping és ARP inspection: a gyanús üzenet itt megáll.
+  keret = snoopFogad(h, sw, port, vlan, keret);
+  if (!keret) return;
 
   // L3 switch: ha ebben a VLAN-ban van (működő) SVI, a keret a switch routerrészéhez is eljut.
   // A switch saját MAC-címére küldött keret csak oda megy, a kapcsolóba nem kerül vissza.
@@ -172,6 +182,7 @@ export function kapcsoloFogad(h, sw, port, keret) {
   } else {
     kimenok = sw.portok.filter((p) => p !== port && !p.csatornaBe);
   }
+  kimenok = snoopCelSzuro(h, sw, port, vlan, keret, kimenok.filter((p) => p.fent && portTagja(sw, p, vlan)));
 
   for (const p of kimenok) {
     if (!p.fent || !portTagja(sw, p, vlan) || stpAllapot(sw, p, vlan) !== 'fwd') continue;

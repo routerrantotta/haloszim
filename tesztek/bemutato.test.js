@@ -67,7 +67,8 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
         // A PC IP-címének átírása (a hálózati kezelés lépéseihez) az ipBeallit-tal megy, nem itt.
       }
       // Routereknél a RIP 30 másodperces frissítését, OSPF-nél a 40 másodperces Wait- és Dead-időt is ki kell várni.
-      f.lep(f.feladat.stp ? 60000 // a feszítőfa összeállása (PVST+: ~30–50 s)
+      f.lep(azon === 'portsec-2' ? 40000 // port security: a 30 mp-es automatikus helyreállítást ki kell várni
+        : f.feladat.stp ? 60000 // a feszítőfa összeállása (PVST+: ~30–50 s)
         : !vanRouter ? (gyarto === 'mikrotik' || f.feladat.gyarto === 'mikrotik' ? 20000 : 10000)
         : azon.startsWith('ospf') || /^(hsrp|vrrp|glbp|fhrp)/.test(azon) ? 60000 : azon.startsWith('eigrp') ? 30000 : 40000);
     } else if (l.hol === 'eszkoz') {
@@ -181,6 +182,20 @@ for (const azon of ['ibgp-1', 'bgp-gyak', 'bgp-szures']) {
   }
 }
 
+for (const gyarto of ['cisco', 'mikrotik']) {
+  test(`alap-1 (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('alap-1', mag, gyarto) >= 14);
+  });
+}
+
+for (const azon of ['statikus-1', 'statikus-2', 'statikus-3', 'statikus-gyak']) {
+  for (const gyarto of ['cisco', 'mikrotik']) {
+    test(`${azon} (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+      for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gyarto) >= 8);
+    });
+  }
+}
+
 test('előreszaladás: ha a tanuló már túl van a lépéseken, a bemutató átugorja őket', () => {
   const f = feladatTeszt('vlan-1');
   const mm = new Munkamenet({ szemelyiseg: ios, eszkoz: f.eszkoz('SW1'), ora: f.halozat.ora });
@@ -191,3 +206,49 @@ test('előreszaladás: ha a tanuló már túl van a lépéseken, a bemutató át
   v.frissit();
   assert.equal(v.aktualis().szoveg.startsWith('A második VLAN'), true);
 });
+
+for (const [azon, gy] of [['dhcp-1', 'cisco'], ['dhcp-1', 'mikrotik'], ['dhcp-2', 'cisco'], ['dhcp-2', 'mikrotik'], ['dhcp-2', 'vegyes'], ['dhcp-gyak', 'cisco'], ['dhcp-gyak', 'mikrotik']]) {
+  test(`${azon} (${gy}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gy) >= 10);
+  });
+}
+
+for (const azon of ['portsec-1', 'portsec-2', 'portsec-gyak']) {
+  for (const gy of ['cisco', 'mikrotik']) {
+    test(`${azon} (${gy}): a bemutató végigjátszható`, () => {
+      for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gy) >= 7);
+    });
+  }
+}
+
+for (const azon of ['snoop-1', 'dai-1', 'snoop-gyak']) {
+  for (const gy of ['cisco', 'mikrotik']) {
+    test(`${azon} (${gy}): a bemutató végigjátszható`, () => {
+      for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gy) >= 7);
+    });
+  }
+}
+
+for (const azon of ['ospf-ter-1', 'ospf-ter-2', 'ospf-ter-gyak']) {
+  for (const gy of ['cisco', 'mikrotik', 'vegyes']) {
+    test(`${azon} (${gy}): a bemutató végigjátszható`, () => {
+      assert.ok(vegigjatszik(azon, null, gy) >= 8);
+    });
+  }
+}
+
+for (const azon of ['felugyelet-1', 'felugyelet-2', 'felugyelet-gyak']) {
+  for (const gyarto of ['cisco', 'mikrotik', 'vegyes']) {
+    test(`bemutató végigjátszható: ${azon} (${gyarto})`, () => {
+      vegigjatszik(azon, 1, gyarto);
+    });
+  }
+}
+
+for (const azon of ['span-1', 'netflow-1', 'forgalom-gyak']) {
+  for (const gyarto of ['cisco', 'mikrotik']) {
+    test(`bemutató végigjátszható: ${azon} (${gyarto})`, () => {
+      vegigjatszik(azon, 1, gyarto);
+    });
+  }
+}

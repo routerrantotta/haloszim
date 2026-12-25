@@ -2,6 +2,82 @@
 
 A legújabb van felül.
 
+## v0.32 – 2026-12-23 – Porttükrözés (SPAN) és NetFlow
+
+- **Új feladattípus: „Megfigyelés: SPAN és NetFlow”** (Cisco és MikroTik változat, bemutatóval):
+  `span-1` (helyi tükrözés, irány, VLAN mint forrás, RSPAN), `netflow-1` (gyűjtő, v5/v9, top talkers,
+  Flexible NetFlow), `forgalom-gyak` (hibakeresés és a legnagyobb forgalmazó lekapcsolása).
+- **Tükrözés:** Cisco `monitor session` (port / VLAN forrás, rx/tx/both, RSPAN, `remote-span`), `show monitor`;
+  MikroTik `/interface ethernet switch` (`mirror-target`, `rspan`), `port` (`mirror-ingress/egress`), `rule`.
+- **Forgalomelemzés:** Cisco `ip flow ingress|egress`, `ip flow-export`, `ip flow-top-talkers`,
+  `show ip cache flow`, Flexible NetFlow (record, exporter, monitor); MikroTik `/ip traffic-flow` és `target`.
+- **Gépek:** elfogott keretek ablaka és `elfogas`; NetFlow-gyűjtő ablaka és `netflow`, `netflow top`;
+  `forgalom <cím> <port> <db>` próbaforgalom.
+
+## v0.31 – 2026-12-23 – NTP, syslog, SNMP
+
+- **Három új feladat („Felügyelet”, Cisco, MikroTik és vegyes, bemutatóval):** `felugyelet-1` (hitelesített NTP, router mint időszerver, syslog), `felugyelet-2` (SNMP v2c ACL-lel, trapek, SNMPv3), `felugyelet-gyak` (hibakeresés).
+- **IOS (router):** `clock timezone`, `show clock`, `ntp server|master|authenticate|authentication-key|trusted-key`, `show ntp status|associations`, `logging host|trap|buffered|source-interface`, `service timestamps log datetime`, `show logging`, `snmp-server community|location|contact|host|enable traps|group|user`, `show snmp [community|group|user|host]`.
+- **RouterOS:** új menük: `/system clock`, `/system ntp client|server|key`, `/system logging [action]`, `/snmp [community]`.
+- **Megfigyelő szerver:** NTP-, syslog- és trap-fogadás, naplóablak; parancsok: `snmpget`, `snmpwalk`, `naplo`, `trapek`.
+- **Motor:** src/mag/felugyelet.js. A portváltozások a MikroTik /log-jába is bekerülnek.
+- Egyszerűsítések: a syslog- és trap-csomag megismétlődik, ha nem ért célba; a parancsok a routeren működnek (switchen még nem); a kimenetek eszközön nem ellenőrzöttek.
+
+## v0.30 – 2026-12-22 – Többterületű OSPF (összevonás, stub, NSSA, virtual link)
+
+- **Három új feladat (Cisco, MikroTik és vegyes, bemutatóval, IPv4 + IPv6):** `ospf-ter-1` (területek, virtual link, összevonás, külső útvonalak), `ospf-ter-2` (stub, totally stubby, NSSA, totally NSSA), `ospf-ter-gyak` (hibakeresés).
+- **Motor:** több terület, ABR és ASBR, 3/4/5/7-es LSA, „O IA / E2 / N2” útvonalak, Null0 az összevont útvonalhoz, virtual link. Javítva: két terület router-LSA-ja eddig felülírta egymást.
+- **IOS:** `area … range`, `summary-address` / `summary-prefix`, `area … stub|nssa [no-summary|default-information-originate]`, `area … default-cost`, `area … virtual-link`, `redistribute connected|static`, `show ip ospf virtual-links`, bővebb `show ip ospf` és `database`.
+- **RouterOS:** új `/routing ospf` menük (instance, area, area range, interface-template, neighbor, lsa); OSPF-útvonalak az `/ip route print` és `/ipv6 route print` kimenetben.
+- Egyszerűsítések: a külső útvonalak mindig E2 / N2 típusúak; RouterOS-ben nincs külső összevonás és NSSA-alapútvonal no-summaries nélkül; a kimenetek eszközön nem ellenőrzöttek.
+
+## v0.29 – 2026-12-22 – DHCP snooping és Dynamic ARP Inspection
+
+- **Három új feladat („DHCP snooping és DAI”, Cisco és MikroTik, bemutatóval):** `snoop-1` (hamis DHCP-szerver, Option 82, csomagkorlát), `dai-1` (ARP-hamisítás elleni védelem, statikus IP-s szerver), `snoop-gyak` (hibakeresés).
+- **IOS:** `ip dhcp snooping` (vlan, information option, verify mac-address, trust, limit rate, binding), `ip arp inspection` (vlan, trust, limit rate, validate, filter), `arp access-list`, `errdisable recovery cause dhcp-rate-limit|arp-inspection`, `show ip dhcp snooping [binding]`, `show ip arp inspection [statistics|interfaces]`, `show arp access-list`, `clear ip dhcp snooping binding *`; routeren `ip dhcp relay information trust-all` / `trusted`.
+- **RouterOS:** bridge `dhcp-snooping=yes`, bridge port `trusted=yes`, `/ip dhcp-server` `add-arp=yes`, valódibb `arp=reply-only`, `H` jelző az `/ip arp print`-ben.
+- **PC (szimulátor-parancsok):** `hamis-dhcp be|ki`, `arp-hamisitas`, `arp-arasztas`, `dhcp-arasztas`.
+- Egyszerűsítések: MikroTiken nincs Dynamic ARP Inspection (az átjárót az add-arp + reply-only védi); az Option 82 kérdés csak a Cisco-változatban szerepel.
+
+## v0.28 – 2026-12-22 – Port security
+
+- **Három új feladat („Port security”, Cisco és MikroTik, bemutatóval):** `portsec-1` (alapok: sticky és kézi cím, letiltás, helyreállítás), `portsec-2` (protect / restrict / shutdown, aging, errdisable recovery, támadás-próba), `portsec-gyak` (hibakeresés).
+- **IOS:** `switchport port-security` (`maximum`, `violation`, `mac-address [sticky]`, `aging time|type`), `errdisable recovery cause psecure-violation`, `clear port-security`, `show port-security [interface|address]`, `show interfaces status err-disabled`, `show running-config interface`.
+- **RouterOS:** `/interface bridge filter` (chain, action, in-interface, src-mac-address maszkkal és `!` tagadással), bridge port `learn` és `unknown-unicast-flood`.
+- **PC (szimulátor-parancsok):** `mac-csere` (idegen eszköz utánzása), `mac-arasztas` (MAC flooding).
+- **Motor:** src/mag/portbiztonsag.js, src/mag/hid-szuro.js; a biztonságos címek a MAC-táblában statikus sorok.
+- Egyszerűsítések: a sticky és kézi címek nem évülnek el; MikroTiken nincs err-disabled és aging (ilyen funkció ott nincs); a switch chip szabályai nem modellezettek.
+
+## v0.27 – 2026-12-22 – Statikus routing
+
+- **Négy új feladat („Statikus routing”, Cisco és MikroTik, bemutatóval):** `statikus-1` (alapértelmezett és tartalék útvonal, IP SLA / check-gateway), `statikus-2` (ECMP), `statikus-3` (IPv6), `statikus-gyak` (hibakeresés).
+- **IOS:** `ip route … [AD] [track N]`, `ipv6 route … [AD]`, `ip sla`, `icmp-echo`, `frequency`, `ip sla schedule`, `track N ip sla M reachability`, `show ip sla statistics`.
+- **RouterOS:** `distance`, `check-gateway=ping`, `scope`, `target-scope` (rekurzív útvonal), `+` (ECMP) jelző, `/ipv6 route` distance.
+- **Motor:** src/mag/utfigyelo.js (próbapingek), azonos hálózatra a legkisebb AD nyer, egyenlő AD = ECMP.
+- Egyszerűsítések: az ECMP csomagonként oszt el; az IP SLA csak icmp-echo, mindig „life forever”.
+
+## v0.26 – 2026-12-22 – DHCP szerver és relay
+
+- **Három új feladat („DHCP”, bemutatóval):** `dhcp-1` (szerver a routeren, fix cím MAC alapján, router mint DHCP-kliens; Cisco, MikroTik), `dhcp-2` (relay, a szerver másik hálózatban; Cisco, MikroTik, vegyes), `dhcp-gyak` (hibakeresés; Cisco, MikroTik).
+- **Motor:** src/mag/dhcp.js – Discover / Offer / Request / ACK valódi csomagokkal, relay (giaddr), APIPA-cím, ha nincs válasz.
+- **IOS (router):** `ip dhcp excluded-address`, `ip dhcp pool` (network, default-router, dns-server, domain-name, lease, host, hardware-address, client-identifier), `ip address dhcp`, `ip helper-address`, `show ip dhcp binding|pool|conflict|server statistics`, `clear ip dhcp binding`, `debug ip dhcp server packet|events`.
+- **RouterOS (router):** `/ip pool`, `/ip dhcp-server` (network, lease, make-static), `/ip dhcp-relay`, `/ip dhcp-client`.
+- **PC:** `ipconfig /renew`, `/release`, `/all`; „Cím kérése DHCP-vel” gomb.
+- **Rajz:** lila DHCP-csomag, fölötte az üzenet neve.
+- Egyszerűsítések: a szerver nem pingeli a címet kiosztás előtt; a megújítás teljes DORA; a bérlet nem jár le; a router által kezelt DHCP-csomagra a bejövő ACL nem hat.
+
+## v0.25 – 2026-12-22 – Alapbeállítás és SSH
+
+- **Új feladat („Alapbeállítás és SSH”, Cisco és MikroTik, bemutatóval):** `alap-1` – gépnév, IP-cím, jelszavak, felhasználó, banner, SSH belépés a PC-ről, mentés, újraindítás.
+- **IOS (csak a routeren):** `enable secret` / `enable password`, `username`, `service password-encryption`, `security passwords min-length`, `banner motd`, `ip domain-name`, `ip domain-lookup`,
+  `crypto key generate rsa`, `ip ssh version`, `line console 0` (`logging synchronous`, `exec-timeout`), `copy running-config startup-config`, `show startup-config`, `reload`, `show ip ssh`.
+- **Mentés:** újraindításkor a Cisco router a startup-configot tölti be, a nem mentett beállítás elveszik.
+- **RouterOS:** `/user`, `/system note`, `/ip ssh`, `/file`, `/system backup save`, `/export file=`, `/system reboot`.
+- **PC:** `ssh -l felhasználó cím` (vagy `ssh felhasználó@cím`), a jelszó gépelés közben nem látszik.
+- **Céltípusok:** `gepnev`, `port-ip`, `ssh-belepett`, `mentve`, `ujraindult`, `ios-*`, `mt-*` (src/feladat/ellenorzo-alap.js).
+- Egyszerűsítések: a jelszó-hash és a 7-es típusú jelszó csak a formát utánozza; a switchen ezek a parancsok még nincsenek.
+- Tesztek: új tesztek/alap.test.js; 496 teszt.
+
 ## v0.24 – 2026-12-19 – Hálózati réteg: ARP, ICMP, ping, TTL, traceroute
 
 - **Új feladatok („Hálózati réteg”, Cisco és MikroTik, bemutatóval):** `retegek-1` (ARP és ping: ARP-tábla a PC-n és a routeren, statikus ARP, hibás statikus sor, ARP-időkorlát, proxy ARP),

@@ -6,6 +6,10 @@
  * A kódmagyarázó fejlécet (Codes: …) rövidítve adjuk: csak a szimulátorban előforduló kódok.
  */
 
+import { dhcpKonfigSorok } from './dhcp.js';
+import { enableSorok, azonositasSorok, bannerKonfigSorok, vonalSorok, jelszoSzoveg } from '../biztonsag.js';
+import { slaKonfigSorok } from '../parancsok/sla.js';
+import { felugyeletKonfigSorok } from '../parancsok/felugyelet.js';
 import { fhrpInterfeszSorok, trackKonfigSorok } from './fhrp.js';
 import { ipSzam, ipSzoveg, prefixHossz, maszkSzoveg, osztalyos, halozatSzam } from '../../../mag/ip.js';
 import { ipv6Szoveg, ipv6Elemez } from '../../../mag/ipv6.js';
@@ -25,6 +29,7 @@ import { l3Portok } from '../../../mag/l3.js';
 import { aclKonfigSorok, vtyKonfigSorok } from '../parancsok/acl.js';
 import { zbfKonfigSorok } from '../parancsok/zbf.js';
 import { natKonfigSorok } from '../parancsok/nat.js';
+import { flowObjektumSorok, flowInterfeszSorok, flowExportSorok } from '../parancsok/megfigyeles.js';
 import { arpGlobalisSorok, arpInterfeszSorok } from '../parancsok/arp.js';
 import { portHalozataban, arpIdoHatar } from '../../../mag/router.js';
 
@@ -63,7 +68,7 @@ export function showIpIntBrief(r) {
   const s = ['Interface              IP-Address      OK? Method Status                Protocol'];
   for (const p of ifLista(r)) {
     const ip = p.ip || 'unassigned';
-    const mod = p.ip ? 'manual' : 'unset ';
+    const mod = p.dhcpKliens ? 'DHCP' : p.ip ? 'manual' : 'unset ';
     const allapot = allapotSzoveg(p);
     const proto = portFent(p) ? 'up' : 'down';
     s.push(`${p.nev.padEnd(22)} ${ip.padEnd(16)}YES ${mod.padEnd(7)}${allapot.padEnd(22)}${proto}`.trimEnd());
@@ -91,6 +96,7 @@ export function showIpv6IntBrief(r) {
 
 const KODOK4 = [
   'Codes: L - local, C - connected, S - static, R - RIP, B - BGP, O - OSPF, D - EIGRP',
+  '       IA - OSPF inter area, N2 - OSPF NSSA external type 2',
   '       E1 - OSPF external type 1, E2 - OSPF external type 2',
   '       * - candidate default',
 ];
@@ -98,6 +104,7 @@ const KODOK4 = [
 /** Egy útvonal első sora (a hálózat után) és a további utak sorai. */
 function utSorok(r, e, eleje) {
   if (e.kod === 'C' || e.kod === 'L') return [`${eleje} is directly connected, ${e.utak[0].port}`];
+  if (e.osszeg) return [`${eleje} is a summary, ${kor(most(r) - e.utak[0].ido)}, Null0`];
   // Az auto-summary miatt keletkező saját összevont útvonal a Null0-ra megy.
   if (e.osszegzes) return [`${eleje} is a summary, ${kor(most(r) - e.utak[0].ido)}, Null0`];
   if (e.lehetLe) {
@@ -153,7 +160,7 @@ export function showIpRoute(r, szuro = null) {
     if (!csoportok.has(k)) csoportok.set(k, { o, elemek: [] });
     csoportok.get(k).elemek.push(e);
   }
-  const kod = (e) => `${e.kod}${e.alap ? '*' : ''}${e.alKod || ''}`;
+  const kod = (e) => `${e.kod}${e.alap ? '*' : e.alKod ? ' ' : ''}${e.alKod || ''}`;
   for (const { o, elemek } of [...csoportok.values()].sort((a, b) => a.o.halozat - b.o.halozat)) {
     const latszik = elemek.filter(kell);
     if (!latszik.length) continue;
@@ -187,7 +194,8 @@ export function showIpv6Route(r, szuro = null) {
   const null0 = !szuro || szuro === 'connected';
   const s = [`IPv6 Routing Table - default - ${t.length + 1} entries`,
     'Codes: C - Connected, L - Local, S - Static, R - RIP, O - OSPF Intra, D - EIGRP',
-    '       OE1 - OSPF ext 1, OE2 - OSPF ext 2',
+    '       OI - OSPF Inter, OE1 - OSPF ext 1, OE2 - OSPF ext 2,',
+    '       ON1 - OSPF NSSA ext 1, ON2 - OSPF NSSA ext 2',
     ''];
   for (const e of latszik) {
     const cim = `${ipv6Szoveg(e.halozat)}/${e.hossz}`;
@@ -195,7 +203,8 @@ export function showIpv6Route(r, szuro = null) {
       s.push(`${e.kod.padEnd(4)}${cim} [${e.ad}/16]`, `     via ${ipv6Szoveg(e.utak[0].kovetkezo)}, ${e.utak[0].port}`);
       continue;
     }
-    s.push(`${(e.kod + (e.alKod || '')).padEnd(4)}${cim} [${e.ad}/${e.metrika}]${e.alKod ? ', tag 1' : ''}`);
+    s.push(`${(e.kod + (e.alKod === 'IA' ? 'I' : e.alKod || '')).padEnd(4)}${cim} [${e.ad}/${e.metrika}]${e.alKod === 'E2' ? `, tag ${e.hossz === 0 ? 1 : 0}` : ''}`);
+    if (e.osszeg) { s.push('     via Null0, directly connected'); continue; }
     for (const u of e.utak) {
       if (e.kod === 'C') s.push(`     via ${u.port}, directly connected`);
       else if (e.kod === 'L') s.push(`     via ${u.port}, receive`);
@@ -429,27 +438,32 @@ export function showInterfaces(r, nev = null) {
 // ---------------------------------------------------------------------------
 
 export function routerKonfiguracio(r) {
-  const s = ['!', 'version 16.9', 'service timestamps debug datetime msec', 'service timestamps log datetime msec',
+  const s = ['!', 'version 16.9', 'service timestamps debug datetime msec', `service timestamps log datetime msec${r.naploz && r.naploz.localtime ? ' localtime' : ''}`,
     'platform qfp utilization monitor load 80', 'no platform punt-keepalive disable-kernel-core', '!',
-    `hostname ${r.hostname}`, '!', 'boot-start-marker', 'boot-end-marker', '!', '!', 'no aaa new-model', '!'];
+    ...(r.biztonsag && r.biztonsag.titkositas ? ['service password-encryption', '!'] : []),
+    `hostname ${r.hostname}`, '!', 'boot-start-marker', 'boot-end-marker', '!', '!', ...enableSorok(r), 'no aaa new-model', '!', ...azonositasSorok(r)];
   if (r.ipv6Routing) s.push('ipv6 unicast-routing');
   if (r.vrrpV3) s.push('fhrp version vrrp v3');
   s.push(...trackKonfigSorok(r));
   s.push('!', '!', '!', '!');
   s.push(...zbfKonfigSorok(r));
+  s.push(...dhcpKonfigSorok(r));
   s.push(...arpGlobalisSorok(r));
+  s.push(...flowObjektumSorok(r));
   for (const p of r.portok) {
     s.push(`interface ${p.nev}`);
     if (p.leiras) s.push(` description ${p.leiras}`);
     if (p.al && p.vlan !== null) s.push(` encapsulation dot1Q ${p.vlan}${p.nativ ? ' native' : ''}`);
     if (p.savszel) s.push(` bandwidth ${p.savszel}`);
     if (p.keses) s.push(` delay ${Math.round(p.keses / 10)}`);
-    s.push(p.ip ? ` ip address ${p.ip} ${p.maszk}` : ' no ip address');
+    s.push(p.dhcpKliens ? ' ip address dhcp' : p.ip ? ` ip address ${p.ip} ${p.maszk}` : ' no ip address');
+    for (const h of p.helperek || []) s.push(` ip helper-address ${h}`);
     if (p.aclBe) s.push(` ip access-group ${p.aclBe} in`);
     if (p.aclKi) s.push(` ip access-group ${p.aclKi} out`);
     if (p.mtu) s.push(` ip mtu ${p.mtu}`);
     if (p.natOldal) s.push(` ip nat ${p.natOldal}`);
     s.push(...arpInterfeszSorok(p));
+    s.push(...flowInterfeszSorok(p));
     if (p.zona) s.push(` zone-member security ${p.zona}`);
     s.push(...ospfInterfeszSorok(p.ospf, 'ip'));
     if (p.leallitva) s.push(' shutdown');
@@ -486,20 +500,26 @@ export function routerKonfiguracio(r) {
   }
   s.push(...bgpKonfigSorok(r));
   s.push('ip forward-protocol nd', 'no ip http server', 'ip http secure-server');
-  for (const st of r.statikus) {
-    s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);
+  for (const st of r.statikus.filter((x) => !x.dhcp)) {
+    s.push(`ip route ${st.halozat} ${st.maszk}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}${st.ad ? ` ${st.ad}` : ''}${st.track ? ` track ${st.track}` : ''}`);
   }
+  s.push(...flowExportSorok(r));
   s.push(...natKonfigSorok(r));
   s.push(...routeMapKonfigSorok(r));
   s.push('!');
   s.push(...aclKonfigSorok(r));
   for (const st of r.statikus6) {
-    s.push(`ipv6 route ${st.prefix}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}`);
+    s.push(`ipv6 route ${st.prefix}${st.interfesz ? ` ${st.interfesz}` : ''}${st.kovetkezo ? ` ${st.kovetkezo}` : ''}${st.ad ? ` ${st.ad}` : ''}`);
   }
+  s.push(...slaKonfigSorok(r));
+  s.push(...felugyeletKonfigSorok(r));
   for (const nev of Object.keys(r.ripng)) s.push(`ipv6 router rip ${nev}`);
   if (r.eigrp6) s.push(...eigrpKonfigSorok(r.eigrp6, 'ipv6 router eigrp', 6));
   if (r.ospf6) s.push(...ospfFolyamatSorok(r.ospf6, 'ipv6 router ospf'));
-  s.push('!', '!', '!', 'control-plane', '!', '!', 'line con 0', ' transport input none', ' stopbits 1',
+  const con = (r.biztonsag && r.biztonsag.con) || {};
+  s.push('!', '!', '!', 'control-plane', '!', ...bannerKonfigSorok(r), '!', 'line con 0', ...vonalSorok(r, con),
+    ...(con.jelszo ? [` password ${jelszoSzoveg(r, con.jelszo)}`] : []),
+    ...(con.login ? [con.login === 'local' ? ' login local' : ' login'] : []), ' transport input none', ' stopbits 1',
     'line aux 0', ' stopbits 1', ...vtyKonfigSorok(r), '!', '!', 'end');
   return s;
 }
@@ -533,6 +553,24 @@ function ospfFolyamatSorok(o, fej) {
     for (const p of o.nemPassziv) s.push(` no passive-interface ${p}`);
   } else {
     for (const p of o.passziv) s.push(` passive-interface ${p}`);
+  }
+  for (const [T, t] of Object.entries(o.teruletek || {}).sort((a, b) => a[0] - b[0])) {
+    if (t.tipus) s.push(` area ${T} ${t.tipus}${t.nssaAlap && t.tipus === 'nssa' ? ' default-information-originate' : ''}${t.nincsOsszegzes ? ' no-summary' : ''}`);
+    if (t.alapKoltseg !== 1) s.push(` area ${T} default-cost ${t.alapKoltseg}`);
+    for (const x of t.tartomanyok) {
+      const [c, h] = x.prefix.split('/');
+      const hol = fej === 'router ospf' ? `${c} ${maszkSzoveg(Number(h))}` : x.prefix;
+      s.push(` area ${T} range ${hol}${x.nemHirdet ? ' not-advertise' : ''}${x.koltseg ? ` cost ${x.koltseg}` : ''}`);
+    }
+    for (const rid of t.virtualLink) s.push(` area ${T} virtual-link ${rid}`);
+  }
+  for (const mit of ['connected', 'static']) {
+    const u = (o.ujraeloszt || {})[mit];
+    if (u) s.push(` redistribute ${mit}${u.metrika !== null && u.metrika !== undefined ? ` metric ${u.metrika}` : ''}${fej === 'router ospf' ? ' subnets' : ''}`);
+  }
+  for (const x of o.kulsoOsszegzes || []) {
+    const [c, h] = x.split('/');
+    s.push(fej === 'router ospf' ? ` summary-address ${c} ${maszkSzoveg(Number(h))}` : ` summary-prefix ${x}`);
   }
   for (const n of o.halozatok || []) s.push(` network ${n.cim} ${n.wildcard} area ${n.terulet}`);
   if (o.alapUtvonal) s.push(` default-information originate${o.alapUtvonal === 'always' ? ' always' : ''}`);

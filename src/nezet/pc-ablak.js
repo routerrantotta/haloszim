@@ -4,8 +4,12 @@
  * A beállítás a „Mentés” gombra vagy Enterre lép életbe.
  */
 
+import { elfogasSzoveg } from '../cli/pc-megfigyeles.js';
+import { gyujtoFolyamok } from '../mag/netflow.js';
+import { pcDhcpKer, dhcpMegszakit } from '../mag/dhcp.js';
 import { Terminal } from './terminal.js';
 import { PcMunkamenet } from '../cli/pc-munkamenet.js';
+import { SULYOSSAGOK } from '../mag/felugyelet.js';
 import { gepcimHiba, ervenyesIp, egyHalozat, ipSzoveg } from '../mag/ip.js';
 import { ipBeallit, gratuitousArp } from '../mag/vegpont.js';
 import { ipv6Elemez, ipv6Normal, linkLocalE, csoportcimE } from '../mag/ipv6.js';
@@ -32,7 +36,7 @@ export class PcAblak {
    *          ipv6?: boolean, atjaroKell?: boolean}} p
    *   ipv6: legyenek-e IPv6-mezők; atjaroKell: a feladatban kell-e átjáró (a mező mintaszövegéhez)
    */
-  constructor(szulo, { eszkoz, halozat, valtozott = () => {}, parancsUtan, ipv6 = false, atjaroKell = false }) {
+  constructor(szulo, { eszkoz, halozat, valtozott = () => {}, parancsUtan, ipv6 = false, atjaroKell = false, dhcp = false }) {
     this.pc = eszkoz;
     this.valtozott = valtozott;
     this.doboz = elem('section', 'hsz-pc-ablak');
@@ -59,7 +63,14 @@ export class PcAblak {
     mentes.type = 'submit';
     this.uzenet = elem('span', 'hsz-pc-urlap__uzenet');
     this.uzenet.setAttribute('role', 'status');
-    sor.append(mentes, this.uzenet);
+    sor.append(mentes);
+    if (dhcp) {
+      const gomb = elem('button', 'hsz-gomb', 'Cím kérése DHCP-vel');
+      gomb.type = 'button';
+      gomb.addEventListener('click', () => this.dhcpKer());
+      sor.append(gomb);
+    }
+    sor.append(this.uzenet);
     urlap.append(sor);
     urlap.addEventListener('submit', (e) => {
       e.preventDefault();
@@ -68,12 +79,79 @@ export class PcAblak {
 
     this.terminalHely = elem('div', 'hsz-pc-ablak__terminal');
     this.doboz.append(urlap, this.terminalHely);
+    // Megfigyelő szerver (syslog / trap szolgáltatás): élő naplóablak.
+    if ((eszkoz.szolgaltatasok || []).some((s) => s.proto === 'udp' && (s.port === 514 || s.port === 162))) this.naploAblak(halozat);
+    if (eszkoz.elfogo) {
+      this.listaAblak(halozat, 'Elfogott keretek (mint a Wiresharkban)', 'Még egy keret sem érkezett.',
+        () => (this.pc.elfogott || []).slice(-60).map((e) => ({ o: e.tukor ? 'figy' : 'info', s: elfogasSzoveg(e) })));
+    }
+    if ((eszkoz.szolgaltatasok || []).some((s) => s.nev === 'NetFlow')) {
+      this.listaAblak(halozat, 'NetFlow-gyűjtő: a legnagyobb forgalmú folyamok', 'Még nem érkezett folyamadat.',
+        () => gyujtoFolyamok(this.pc).slice(0, 40).map((f) => ({ o: 'info', s: `${f.gep} v${f.verzio} · ${f.forras} → ${f.cel}${f.cport ? ':' + f.cport : ''} ${String(f.proto).toUpperCase()} · ${f.db} csomag, ${f.bajt} bájt` })));
+    }
     szulo.append(this.doboz);
 
     this.munkamenet = new PcMunkamenet({ eszkoz, halozat });
     this.terminal = new Terminal(this.terminalHely, this.munkamenet, { parancsUtan });
     this.terminal.cim(`${eszkoz.hostname} – parancssor`);
+    // DHCP-s gépen a mezők maguktól frissülnek, amikor megjön a cím.
+    halozat.figyel((e) => {
+      if (e.tipus === 'allapot' && this.pc.dhcpKliens && !this.doboz.hidden) this.betolt();
+    });
     this.betolt();
+  }
+
+  /** @private – a beérkezett syslog-üzenetek és trapek */
+  naploAblak(halozat) {
+    const doboz = elem('div', 'hsz-naplo');
+    doboz.append(elem('h3', 'hsz-pc-urlap__cim', 'Beérkezett naplóüzenetek és trapek'));
+    const lista = elem('ol', 'hsz-naplo__lista');
+    doboz.append(lista);
+    this.doboz.append(doboz);
+    let db = -1;
+    const frissit = () => {
+      const sorok = [
+        ...(this.pc.syslogNaplo || []).map((e) => ({ o: e.szint <= 3 ? 'hiba' : e.szint === 4 ? 'figy' : 'info', s: `${e.kuldo} · ${SULYOSSAGOK[e.szint]} · ${e.szoveg}` })),
+        ...(this.pc.trapek || []).map((t) => ({ o: t.fajta === 'linkDown' ? 'hiba' : 'info', s: `${t.kuldo} · trap v${t.verzio} · ${t.fajta}: ${t.gep} ${t.port}` })),
+      ];
+      if (sorok.length === db) return;
+      db = sorok.length;
+      lista.replaceChildren(...(db ? sorok.map((x) => elem('li', `hsz-naplo__sor hsz-naplo__sor--${x.o}`, x.s)) : [elem('li', 'hsz-naplo__ures', 'Még semmi nem érkezett.')]));
+      lista.scrollTop = lista.scrollHeight;
+    };
+    halozat.figyel((e) => { if (e.tipus === 'allapot') frissit(); });
+    frissit();
+  }
+
+  /** @private – élő lista (elfogott keretek, NetFlow-folyamok) */
+  listaAblak(halozat, cim, ures, adat) {
+    const doboz = elem('div', 'hsz-naplo hsz-naplo--oszlopos');
+    doboz.append(elem('h3', 'hsz-pc-urlap__cim', cim));
+    const lista = elem('ol', 'hsz-naplo__lista');
+    doboz.append(lista);
+    this.doboz.append(doboz);
+    let regi = null;
+    const frissit = () => {
+      const sorok = adat();
+      const kulcs = JSON.stringify(sorok);
+      if (kulcs === regi) return;
+      regi = kulcs;
+      lista.replaceChildren(...(sorok.length ? sorok.map((x) => elem('li', `hsz-naplo__sor hsz-naplo__sor--${x.o}`, x.s)) : [elem('li', 'hsz-naplo__ures', ures)]));
+    };
+    halozat.figyel((e) => { if (e.tipus === 'allapot') frissit(); });
+    frissit();
+  }
+
+  /** @private */
+  dhcpKer() {
+    this.jelez('Címet kérek a DHCP-szervertől…');
+    pcDhcpKer(this.munkamenet.halozat, this.pc, (ok) => {
+      this.betolt();
+      this.jelez(ok ? `Kapott cím: ${this.pc.ip}` : 'Nem válaszolt DHCP-szerver (169.254.x.x cím).', !ok);
+      this.valtozott();
+    });
+    this.betolt();
+    this.valtozott();
   }
 
   /** @private */
@@ -115,6 +193,12 @@ export class PcAblak {
     const maszk = maszkAlak(this.mezok.maszk.value);
     const atjaro = this.mezok.atjaro.value.trim();
     this.mezok.maszk.value = maszk;
+    // Kézi mentés: a gép már nem DHCP-kliens.
+    if (this.pc.dhcpKliens) {
+      dhcpMegszakit(this.munkamenet.halozat, this.pc.portok[0]);
+      this.pc.dhcpKliens = false;
+      this.pc.dhcpBerlet = null;
+    }
 
     // IPv6 (ha van ilyen mező): „cím/hossz” vagy csak cím (ekkor /64).
     const v6 = {};

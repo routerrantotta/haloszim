@@ -10,13 +10,18 @@ import { lepesAlak, idoSzoveg, MODOK } from '../src/nezet/panel.js';
 import { feladatValtozat } from '../src/feladat/veletlen.js';
 
 const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'alinterfesz', 'pc-ip', 'vtp', 'vtp-szinkron', 'ping', 'szoras',
-  'rip', 'ripng', 'ipv6-routing', 'utvonal', 'ospf', 'ospf-szomszed', 'ospf-interfesz', 'kezelo-ip',
+  'rip', 'ripng', 'ipv6-routing', 'utvonal', 'ospf', 'ospf-szomszed', 'ospf-interfesz', 'ospf-terulet', 'ospf-range', 'ospf-kulso-osszegzes', 'ospf-vlink', 'ospf-utvonal', 'ospf-ujraeloszt', 'kezelo-ip',
   'eigrp', 'eigrp-szomszed', 'eigrp-topologia', 'bgp', 'bgp-szomszed', 'bgp-ut', 'bgp-nem-hirdet', 'svi', 'routed-port', 'ip-routing',
   'stp-mod', 'stp-gyoker', 'stp-szerep', 'stp-edge', 'stp-guard', 'stp-regio', 'stp-hibaport', 'stp-prioritas', 'stp-koltseg',
   'tcp', 'dns', 'szures', 'acl-interfesz', 'acl-nincs', 'zona', 'zona-letezik', 'zbf-osztaly', 'zbf-szabalyzat', 'zbf-par', 'mt-cimlista', 'mt-lanc',
   'mt-szabaly', 'mt-zaro', 'ec-csatorna', 'ec-hiba', 'ec-hash', 'ec-trunk', 'ec-l3', 'nat', 'nat-oldal', 'arp-statikus', 'arp-idokorlat', 'proxy-arp',
   'fhrp', 'fhrp-szerep', 'glbp-fwd', 'track-obj', 'glbp-terheles',
-  'mac-statikus', 'mac-tanult', 'mac-oregedes', 'link', 'port-mod'];
+  'mac-statikus', 'tukor', 'rspan-forras', 'rspan-cel', 'elfogott', 'elfogas-ures', 'flow-interfesz', 'flow-export', 'flow-monitor', 'gyujto', 'top-talkers', 'port-letiltva', 'mac-tanult', 'mac-oregedes', 'link', 'port-mod',
+  'gepnev', 'port-ip', 'ssh-belepett', 'mentve', 'ujraindult', 'ios-titkos', 'ios-titkositas', 'ios-minhossz', 'ios-felhasznalo', 'ios-banner', 'ios-konzol', 'ios-domain', 'ios-ssh', 'ios-vty',
+  'dhcp-kizart', 'dhcp-pool', 'dhcp-fix', 'dhcp-helper', 'mt-pool', 'mt-dhcp-halozat', 'mt-dhcp-szerver', 'mt-lease', 'mt-relay', 'mt-kliens', 'dhcp-kliens', 'dhcp-port', 'dhcp-utvonal',
+  'mt-felhasznalo', 'mt-admin-tiltva', 'mt-note', 'mt-service', 'mt-eros-ssh', 'mt-fajl', 'statikus', 'statikus-nincs', 'sla',
+  'portsec', 'portsec-cim', 'portsec-sertes', 'portsec-recovery', 'portsec-letiltva', 'mt-rogzites', 'mt-hidszuro', 'hamis-dhcp', 'dhcp-sikertelen', 'snooping', 'trust', 'opt82', 'snoop-korlat', 'snoop-recovery', 'snoop-sertes', 'dai-be', 'dai-acl', 'dai-validate', 'dai-eldobott', 'arp-hamis', 'arp-tiszta', 'mt-snooping', 'mt-trusted', 'mt-add-arp', 'mt-arp-mod', 'mt-statikus-arp',
+  'ntp-szinkron', 'ntp-hitelesitett', 'idozona', 'idobelyeg', 'syslog-cel', 'syslog-szint', 'syslog-erkezett', 'snmp-lekerdezes', 'snmp-korlatozott', 'snmp-v3', 'snmp-adat', 'snmp-trap', 'trap-erkezett'];
 
 // Minden feladat minden gyártói változata (pl. a vlan-1 Cisco és MikroTik változata is).
 const valtozatok = feladatLista().flatMap((f) => feladatGyartok(f).map((g) => ({ ...gyartoValtozat(f, g), azon: `${f.azon} (${g})` })));

@@ -147,8 +147,14 @@ export class Terminal {
     this.kepernyo.scrollTop = this.kepernyo.scrollHeight;
   }
 
+  rejtettBevitel() {
+    return !!(this.mm.rejtett && this.mm.rejtett());
+  }
+
   frissitPrompt() {
     this.promptElem.textContent = this.mm.prompt();
+    // Jelszónál a beírt szöveg nem látszik.
+    this.bevitel.type = this.rejtettBevitel() ? 'password' : 'text';
   }
 
   /** @private */
@@ -331,9 +337,11 @@ export class Terminal {
     const prompt = this.mm.prompt();
     this.bevitel.value = '';
     this.tortenetIndex = null;
-    this.visszhang(prompt, szoveg);
+    const rejtett = this.rejtettBevitel();
+    this.visszhang(prompt, rejtett ? '' : szoveg);
     const r = this.mm.bevitel(szoveg);
-    if (this.beallitasok.parancsUtan && szoveg.trim() !== '') this.beallitasok.parancsUtan(szoveg);
+    // A jelszót nem adjuk tovább (a bemutató a parancsokat figyeli).
+    if (this.beallitasok.parancsUtan && !rejtett && szoveg.trim() !== '') this.beallitasok.parancsUtan(szoveg);
     this.kiirMind(r.kimenet, r.lapozhato);
   }
 

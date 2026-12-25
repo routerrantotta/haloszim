@@ -25,7 +25,7 @@ function cimElemez(v, sw, t) {
 
 /** A statikus lista és a mag ARP-táblája összehangolása. */
 export function mtArpSzinkron(r) {
-  for (const k of Object.keys(r.arpTabla)) if (r.arpTabla[k].statikus) delete r.arpTabla[k];
+  for (const k of Object.keys(r.arpTabla)) if (r.arpTabla[k].statikus && !r.arpTabla[k].dhcp) delete r.arpTabla[k];
   for (const s of r.mtArpStatikus || []) {
     if (!s.ip || !s.mac || s.letiltva) continue;
     r.arpTabla[s.ip] = { mac: s.mac, port: s.port || '', ido: 0, statikus: true };
@@ -34,8 +34,8 @@ export function mtArpSzinkron(r) {
 }
 
 function dinamikusok(r) {
-  return Object.entries(r.arpTabla).filter(([, b]) => !b.statikus).map(([ip, b]) => ({
-    ip, mac: b.mac, port: b.port, komment: '', letiltva: false, _dinamikus: true,
+  return Object.entries(r.arpTabla).filter(([, b]) => !b.statikus || b.dhcp).map(([ip, b]) => ({
+    ip, mac: b.mac, port: b.port, komment: '', letiltva: false, _dinamikus: true, _dhcp: !!b.dhcp,
   }));
 }
 
@@ -57,6 +57,7 @@ export const arpLista = {
   zaszlok: [
     { betu: 'X', nev: 'disabled', fn: (e) => !!e.letiltva, csoport: 0 },
     { betu: 'I', nev: 'invalid', fn: (e, r) => !e._dinamikus && !!e.ip && !l3Portok(r).some((p) => p.ip && portHalozataban(p, e.ip)), csoport: 0 },
+    { betu: 'H', nev: 'DHCP', fn: (e) => !!e._dhcp, csoport: 0 },
     { betu: 'D', nev: 'dynamic', fn: (e) => !!e._dinamikus, csoport: 0 },
     { betu: 'C', nev: 'complete', fn: (e) => !!e._dinamikus, csoport: 0 },
   ],
@@ -76,6 +77,7 @@ export const arpLista = {
     return e._dinamikus ? 'failure: can not modify dynamic entry' : null;
   },
   torol(r, e) {
+    if (e._dinamikus) delete r.arpTabla[e.ip];
     r.mtArpStatikus = (r.mtArpStatikus || []).filter((x) => x !== e);
   },
   utana: (r) => mtArpSzinkron(r),

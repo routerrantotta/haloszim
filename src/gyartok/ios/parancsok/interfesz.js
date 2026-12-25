@@ -47,6 +47,7 @@ export const interfeszKozos = [
       for (const nev of ctx.kontextus.portok) {
         const p = portKeres(ctx.eszkoz, nev);
         p.errdisabled = null;
+        if (p.ps) p.ps.sertes = 0;
         csatornaHibaTorol(ctx.eszkoz, p);
         if (!p.leallitva) {
           p.leallitva = true;
@@ -65,6 +66,8 @@ export const interfeszKozos = [
       // kábel nélkül a port „down” marad, és nincs üzenet.
       for (const nev of ctx.kontextus.portok) {
         const p = portKeres(ctx.eszkoz, nev);
+        // A port security által letiltott portot a „no shutdown” egymagában nem hozza vissza (előbb shutdown kell).
+        if (['psecure-violation', 'dhcp-rate-limit', 'arp-inspection'].includes(p.errdisabled) && !p.leallitva) continue;
         p.errdisabled = null;
         csatornaHibaTorol(ctx.eszkoz, p);
         if (!p.leallitva) {

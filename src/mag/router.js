@@ -37,6 +37,9 @@ import { l3Portok, tovabbitE } from './l3.js';
 import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam } from './tuzfal.js';
 import { natElott, natUtan, natArpCim } from './nat.js';
 import { erkezoAlinterfesz } from './alinterfesz.js';
+import { dhcpRouterFogad } from './dhcp.js';
+import { netflowRogzit } from './netflow.js';
+import { routerFelugyelet } from './felugyelet.js';
 import { fhrpFogad, fhrpArp, fhrpNd, fhrpMacSajat, fhrpSajatIp4, fhrpSajatIp6 } from './fhrp.js';
 
 /** A routernek szóló IPv4-csoportcímek: RIPv2, OSPF (minden router, DR-ek), EIGRP. */
@@ -363,8 +366,13 @@ function arpFogad(h, r, p, arp) {
   const proxy = !virt && proxyArpE(r, p, arp);
   if (arp.celIp !== p.ip && !virt && !proxy && !natArpCim(r, p, arp.celIp)) return;
   const regi = r.arpTabla[arp.kuldoIp];
-  // Statikus sort a dinamikus tanulás nem írja felül; reply-only interfészen a router nem tanul a kérdésekből.
-  if (!(regi && regi.statikus) && !(p.arp === 'reply-only' && arp.muvelet === 'keres')) {
+  // reply-only: csak az ismert (statikus, vagy DHCP-ből add-arp-pal felvett) IP–MAC párnak felel, és semmit nem tanul.
+  if (p.arp === 'reply-only' && !(regi && regi.statikus && regi.mac === arp.kuldoMac)) {
+    if (arp.muvelet === 'keres') h.eldob(r, p, { tipus: 'arp', adat: arp }, `${r.hostname}: arp=reply-only, és a(z) ${arp.kuldoIp} – ${macPontos(arp.kuldoMac)} pár nincs az ARP-táblában, ezért nem válaszol.`);
+    return;
+  }
+  // Statikus sort a dinamikus tanulás nem írja felül.
+  if (!(regi && regi.statikus)) {
     r.arpTabla[arp.kuldoIp] = { mac: arp.kuldoMac, port: p.nev, ido: h.ora.ido };
   }
   const sor = allapot(r).arpSor.get(`${p.nev}|${arp.kuldoIp}`);
@@ -382,6 +390,10 @@ function arpFogad(h, r, p, arp) {
 }
 
 function ipv4Fogad(h, r, p, cs, keret) {
+  // DHCP: a címet még nem ismerő (ip address dhcp) port is fogadja, a szórást a szerver / relay dolgozza fel.
+  if (cs.protokoll === 'udp' && cs.udp.dhcp) {
+    if (dhcpRouterFogad(h, r, p, cs)) return;
+  }
   if (!p.ip) return; // IP-cím nélküli porton a router nem dolgoz fel IPv4-et
   // Cisco: a bejövő ACL még az útkeresés előtt dönt – a routernek szóló csomagokról is.
   if (!szuroBe(h, r, p, cs)) return;
@@ -419,6 +431,7 @@ function ipv4Fogad(h, r, p, cs, keret) {
   };
   const tovabb = szuroAt(h, r, p, ki, cs, forditas);
   if (!tovabb) return;
+  netflowRogzit(h, r, p, ki, cs);
   if (!kuld4Porton(h, r, ki, kov, { ...tovabb, ttl })) {
     h.eldob(r, ki, { tipus: 'ipv4', adat: cs }, `${r.hostname} még nem ismeri ${kov} MAC-címét: ARP-kérdést küldött, ezt a csomagot pedig eldobta.`);
   }
@@ -441,6 +454,7 @@ function helyi4(h, r, p, cs, keret) {
     if (v) v({ tipus: t, kitol: cs.forrasIp, ttl: cs.ttl, keses: cs.keses || 0 });
     return;
   }
+  if (cs.protokoll === 'udp' && (cs.udp.ntp || cs.udp.snmp) && routerFelugyelet(h, r, cs)) return;
   if (cs.protokoll === 'udp' && cs.udp.port === 520) ripFogad4(h, r, p, cs);
   else if (cs.protokoll === 'udp' && sajat4(r, cs.celIp)) icmpHiba4(h, r, p, cs, 'elerhetetlen', 3, cs.celIp);
   if (cs.protokoll === 'tcp' && sajat4(r, cs.celIp)) routerTcp(h, r, p, cs);
@@ -706,6 +720,8 @@ export function routerFigyel(r, port, forrasIp) {
   const v = r.vty || { transport: 'all', accessClass: '' };
   const proto = port === 23 ? 'telnet' : port === 22 ? 'ssh' : null;
   if (!proto) return false;
+  // Ha a feladat valósághű SSH-t kér: RSA-kulcs nélkül a 22-es port zárva van.
+  if (proto === 'ssh' && r.sshSzigoru && !(r.biztonsag && r.biztonsag.rsaBit)) return false;
   if (v.transport === 'none' || (v.transport !== 'all' && !v.transport.split(' ').includes(proto))) return false;
   if (v.accessClass) {
     const d = aclDont(r, v.accessClass, { forrasIp, celIp: '0.0.0.0', protokoll: 'tcp', tcp: { forrasPort: 0, celPort: port, jelzok: 'S' } });

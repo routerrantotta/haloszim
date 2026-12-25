@@ -11,6 +11,7 @@
 
 import { KONFIG_MODOK, ALMODOK } from '../modok.js';
 import { ALAP_HOSTNAME } from '../../../modell/switch.js';
+import { bejelentkezes, enableBelepes } from '../biztonsag.js';
 
 /** Közös súgószövegek (több parancs is használja őket). */
 export const SZO = {
@@ -19,9 +20,15 @@ export const SZO = {
 
 /** Kilépés az eszközről: a konzol „felszabadul”, Enterre újra a felhasználói mód jön. */
 function kijelentkezes(ctx) {
+  if (ctx.tavoli) {
+    ctx.bezar();
+    return;
+  }
   ctx.kiir('', `${ctx.eszkoz.hostname} con0 is now available`, '', '', '', '', '', 'Press RETURN to get started.', '');
   ctx.modValt('felhasznalo');
-  ctx.kerdez('', () => {});
+  ctx.kerdez('', (_, c) => {
+    if (c.eszkoz.biztonsag) bejelentkezes(c);
+  });
 }
 
 /** Belépés konfigurációs módba (a configure terminal és a kérdésre adott válasz is ezt hívja). */
@@ -41,8 +48,10 @@ export const alapParancsok = [
     modok: ['felhasznalo', 'priv'],
     szavak: [{ szo: 'enable', sugo: 'Belépés privilegizált (rendszergazdai) módba' }],
     vegrehajt(ctx) {
-      // Jelszó még nincs beállítva → azonnal beenged. Privilegizált módban nem csinál semmit.
-      if (ctx.mod === 'felhasznalo') ctx.modValt('priv');
+      // Ha nincs jelszó, azonnal beenged. Privilegizált módban nem csinál semmit.
+      if (ctx.mod !== 'felhasznalo') return;
+      if (ctx.eszkoz.biztonsag || ctx.tavoli) enableBelepes(ctx);
+      else ctx.modValt('priv');
     },
   },
   {

@@ -14,6 +14,7 @@
 
 import { faEpites, illeszt, sugo, kiegeszit } from './ertelmezo.js';
 import { naploIdobelyeg, Ora } from '../mag/ido.js';
+import { esemenyNaplo } from '../mag/felugyelet.js';
 
 /** @typedef {string | {varj: number}} KimenetElem */
 
@@ -27,7 +28,9 @@ export class Munkamenet {
    * @param {Object} p.eszkoz      – az eszköz állapota (modell)
    * @param {Ora} [p.ora]          – szimulált óra (a naplóüzenetek időbélyegéhez)
    */
-  constructor({ szemelyiseg, eszkoz, ora }) {
+  constructor({ szemelyiseg, eszkoz, ora, bezar }) {
+    /** Ha nem null: távoli (SSH) munkamenet; a kilépés ezt hívja. */
+    this.bezar = bezar || null;
     this.szemelyiseg = szemelyiseg;
     this.eszkoz = eszkoz;
     this.ora = ora || new Ora();
@@ -52,6 +55,11 @@ export class Munkamenet {
   prompt() {
     if (this.varakozas) return this.varakozas.prompt;
     return this.szemelyiseg.modok[this.mod].prompt(this.eszkoz.hostname, this.kontextus);
+  }
+
+  /** Jelszót vár-e (a beírt szöveg nem látszik). */
+  rejtett() {
+    return !!(this.varakozas && this.varakozas.rejtett);
   }
 
   /** Az eszköz adatai, amelyekre az értelmezőnek szüksége van (pl. milyen portok vannak). */
@@ -83,12 +91,18 @@ export class Munkamenet {
     return {
       eszkoz: mm.eszkoz,
       ora: mm.ora,
+      tavoli: !!mm.bezar,
+      bezar: () => mm.bezar && mm.bezar(),
       get mod() { return mm.mod; },
       get kontextus() { return mm.kontextus; },
       /** Sorok kiírása. */
       kiir: (...sorok) => kimenet.push(...sorok),
       /** Időbélyeges naplóüzenet, pl. „*Mar  1 00:01:02.345: %SYS-5-…”. */
-      naplo: (uzenet) => kimenet.push(`${naploIdobelyeg(mm.ora.ido)}: ${uzenet}`),
+      naplo: (uzenet) => {
+        const h = mm.eszkoz.halozat;
+        const sor = h ? esemenyNaplo(h, mm.eszkoz, uzenet) : `${naploIdobelyeg(mm.ora.ido)}: ${uzenet}`;
+        if (sor) kimenet.push(sor);
+      },
       /** Várakozás a kiírás közben (pl. névfeloldás). */
       varj: (ms) => kimenet.push({ varj: ms }),
       /** Módváltás; a személyiség „modValtasKor” része is lefut (pl. naplóüzenet). */
@@ -99,8 +113,8 @@ export class Munkamenet {
         if (mm.szemelyiseg.modValtasKor) mm.szemelyiseg.modValtasKor(regi, uj, mm.ctx(kimenet), mm);
       },
       /** Kérdés az eszköz részéről: a következő beírt sort a `valasz` kapja meg. */
-      kerdez: (promptSzoveg, valasz) => {
-        mm.varakozas = { prompt: promptSzoveg, valasz };
+      kerdez: (promptSzoveg, valasz, { rejtett = false } = {}) => {
+        mm.varakozas = { prompt: promptSzoveg, valasz, rejtett };
       },
       /** Az aktuális prompt (pl. a naplóüzenet előtti sorhoz). */
       prompt: () => mm.prompt(),

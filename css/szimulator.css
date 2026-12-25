@@ -103,6 +103,10 @@
 .hsz-csomag--bgp circle { fill: #e8590c; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--tcp circle { fill: #15aabf; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--udp circle { fill: #a9e34b; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--ntp circle { fill: #20c997; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--syslog circle { fill: #ff922b; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--snmp circle { fill: #f06595; stroke: var(--hsz-fekete); stroke-width: 2; }
+.hsz-csomag--dhcp circle { fill: #7048e8; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--stp circle { fill: #f1b0c8; stroke: var(--hsz-fekete); stroke-width: 2; }
 .hsz-csomag--vtp circle { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 2.5; stroke-dasharray: 3 2; }
 .hsz-csomag__cimke rect { fill: var(--hsz-feher); stroke: var(--hsz-fekete); stroke-width: 1.5; }
@@ -132,6 +136,10 @@
 .hsz-potty--bgp { background: #e8590c; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--tcp { background: #15aabf; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--udp { background: #a9e34b; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--ntp { background: #20c997; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--syslog { background: #ff922b; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--snmp { background: #f06595; border: 2px solid var(--hsz-fekete); }
+.hsz-potty--dhcp { background: #7048e8; border: 2px solid var(--hsz-fekete); }
 .hsz-potty--icmp { background: var(--hsz-fekete); border: 2px solid var(--hsz-sarga); }
 .hsz-cimke-minta { font-size: .75rem; border: 1.5px solid var(--hsz-fekete); border-radius: .3rem; padding: 0 .25rem; background: var(--hsz-feher); }
 .hsz-x-minta { display: inline-grid; place-items: center; width: 1rem; height: 1rem; border-radius: 50%; background: #b3261e; color: #fff; font-size: .65rem; }
@@ -418,3 +426,14 @@ g.hsz-kiemelt .hsz-eszkoz__haz { stroke: var(--hsz-yolk); stroke-width: 6; }
   margin-top: .6rem; font-size: .9rem;
 }
 .hsz-jelzo { color: inherit; font-weight: bold; }
+
+/* A megfigyelő szerver naplóablaka (syslog + SNMP-trap). */
+.hsz-naplo { grid-column: 1 / -1; }
+.hsz-naplo__lista { list-style: none; margin: .3rem 0 0; padding: .4rem .6rem; max-height: 14rem; overflow: auto;
+  border: 2px solid var(--hsz-fekete); border-radius: 6px; background: #fff; color: #111; font-family: monospace; font-size: .8rem; }
+.hsz-naplo__sor { padding: .1rem 0 .1rem .5rem; border-left: 4px solid #4c6ef5; margin-bottom: .2rem; overflow-wrap: anywhere; }
+.hsz-naplo__sor--figy { border-left-color: #f59f00; }
+.hsz-naplo__sor--hiba { border-left-color: #e03131; }
+
+/* Elfogott keretek / NetFlow-gyűjtő: az oszlopok megmaradnak. */
+.hsz-naplo--oszlopos .hsz-naplo__sor { white-space: pre-wrap; }

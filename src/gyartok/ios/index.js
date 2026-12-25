@@ -4,6 +4,7 @@
  * később egy ugyanilyen felépítésű, saját fájlt kap.
  */
 
+import { dhcpParancsok } from './parancsok/dhcp.js';
 import { MODOK } from './modok.js';
 import { formazHiba, formazSugo } from './uzenetek.js';
 import { alapParancsok } from './parancsok/alap.js';
@@ -25,7 +26,13 @@ import { aclParancsok } from './parancsok/acl.js';
 import { zbfParancsok } from './parancsok/zbf.js';
 import { natParancsok } from './parancsok/nat.js';
 import { arpParancsok } from './parancsok/arp.js';
+import { alapBiztonsagParancsok } from './parancsok/alapbiztonsag.js';
 import { etherchannelParancsok } from './parancsok/etherchannel.js';
+import { portBiztonsagParancsok } from './parancsok/portbiztonsag.js';
+import { snoopingParancsok } from './parancsok/snooping.js';
+import { slaParancsok } from './parancsok/sla.js';
+import { felugyeletParancsok } from './parancsok/felugyelet.js';
+import { spanSwitchParancsok, netflowRouterParancsok } from './parancsok/megfigyeles.js';
 import { fhrpParancsok } from './parancsok/fhrp.js';
 import { portTipusok } from '../../modell/switch.js';
 import { routerPortTipusok } from '../../modell/router.js';
@@ -45,7 +52,7 @@ export const ios = {
   felirat: 'IOS-szerű parancssor',
   modok: MODOK,
   kezdoMod: 'felhasznalo',
-  parancsok: [...alapParancsok, ...vlanParancsok, ...interfeszParancsok, ...switchportParancsok, ...macLinkParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...etherchannelParancsok, ...megNincsParancsok],
+  parancsok: [...alapParancsok, ...vlanParancsok, ...interfeszParancsok, ...switchportParancsok, ...macLinkParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...etherchannelParancsok, ...portBiztonsagParancsok, ...snoopingParancsok, ...spanSwitchParancsok, ...megNincsParancsok],
   formazHiba,
   formazSugo,
 
@@ -78,7 +85,7 @@ export const ios = {
 export const iosRouter = {
   ...ios,
   parancsok: [...alapParancsok, ...interfeszKozos, ...routerKonfigParancsok, ...routerExecParancsok, ...ospfParancsok, ...eigrpParancsok, ...bgpParancsok,
-    ...aclParancsok, ...zbfParancsok, ...natParancsok, ...arpParancsok, ...fhrpParancsok, ...routerMegNincsParancsok],
+    ...aclParancsok, ...zbfParancsok, ...natParancsok, ...arpParancsok, ...fhrpParancsok, ...slaParancsok, ...alapBiztonsagParancsok, ...dhcpParancsok, ...felugyeletParancsok, ...netflowRouterParancsok, ...routerMegNincsParancsok],
   kornyezet(eszkoz) {
     return { portTipusok: routerPortTipusok(eszkoz), tipusLeirasok: TIPUS_LEIRASOK };
   },
@@ -91,7 +98,7 @@ export const iosRouter = {
 export const iosL3Switch = {
   ...ios,
   parancsok: [
-    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...macLinkParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...etherchannelParancsok],
+    ...[...alapParancsok, ...vlanParancsok, ...interfeszKozos, ...switchportParancsok, ...macLinkParancsok, ...showParancsok, ...vtpParancsok, ...stpParancsok, ...etherchannelParancsok, ...snoopingParancsok, ...spanSwitchParancsok],
     ...l3SwitchParancsok,
     ...l3MegNincsParancsok,
   ],

@@ -6,12 +6,14 @@
  * Így új feladathoz nem kell újraépíteni a szimulátort, és file://-on is működik.
  */
 
+import { pcDhcpMod, pcDhcpKer } from '../mag/dhcp.js';
+import { pillanatkep, rejtettMezo } from '../modell/ios-mentes.js';
 import { Halozat } from '../mag/halozat.js';
 import { ujSwitch2960, ujSwitch3560 } from '../modell/switch.js';
 import { ujCrs326, mtUtSzinkron } from '../modell/mikrotik.js';
 import { sviLetrehoz } from '../mag/l3.js';
 import { ujPc } from '../modell/pc.js';
-import { ipBeallit } from '../mag/vegpont.js';
+import { ipBeallit, pcForgalom } from '../mag/vegpont.js';
 import { vtpIdozitoIndit } from '../mag/vtp.js';
 import { stpIndit } from '../mag/stp.js';
 import { ujRouter4331, routerPort, loopbackLetrehoz, ujOspf, ujEigrp, ujBgp } from '../modell/router.js';
@@ -106,6 +108,12 @@ export function feladatBetolt(feladat, beallitasok = {}) {
       }
       // Szerver: a szolgáltatásai (pl. [{ proto: 'tcp', port: 80, nev: 'HTTP' }, { proto: 'udp', port: 53, nev: 'DNS', rekordok }])
       if (beall.szolgaltatasok) eszkoz.szolgaltatasok = beall.szolgaltatasok.map((sz) => ({ ...sz, rekordok: sz.rekordok ? { ...sz.rekordok } : undefined }));
+      // DHCP-kliens: cím nélkül indul (169.254.x.x); 'ker' = a feladat elején már kér is címet.
+      if (beall.dhcp) pcDhcpMod(eszkoz);
+      if (beall.hamisDhcp) eszkoz.hamisDhcp = true;
+      // Megfigyelő gép (elfogja a kereteket), illetve folyamatos háttérforgalom.
+      if (beall.elfogo) eszkoz.elfogo = true;
+      if (beall.forgalom) eszkoz.hatterForgalom = { ...beall.forgalom };
       continue;
     }
     if (eszkoz.tipus === 'router' && eszkoz.gyarto === 'mikrotik') {
@@ -164,7 +172,22 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     ospfValtozott(e);
     eigrpValtozott(e);
     bgpValtozott(e);
+    if (e.gyarto !== 'mikrotik') {
+      // Mentés nélküli „reload” ide tér vissza; sshSzigoru: RSA-kulcs nélkül nincs SSH.
+      if (feladat.sshSzigoru) e.sshSzigoru = true;
+      rejtettMezo(e, 'indulo', pillanatkep(e));
+    }
   }
+  for (const e of halozat.eszkozok) {
+    if (e.hatterForgalom) pcForgalom(halozat, e, { db: 0, koz: 1000, ...e.hatterForgalom });
+  }
+  // A „már működő” DHCP-kliensek címet kérnek, és az óra előre fut, amíg megkapják.
+  const kerok = Object.entries(feladat.kiindulo || {}).filter(([, b]) => b.dhcp === 'ker').map(([nev]) => nevek.get(nev));
+  if (kerok.length) {
+    halozat.ora.lep(3000);
+    for (const pc of kerok) pcDhcpKer(halozat, pc);
+  }
+  if (feladat.dhcpElore) halozat.ora.lep(feladat.dhcpElore);
   return {
     feladat,
     halozat,

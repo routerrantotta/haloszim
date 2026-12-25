@@ -8,6 +8,8 @@
  * a súgószövegek saját megfogalmazások.
  */
 
+import { tabla6 } from '../../mag/utvonal.js';
+import { ospfValtozott } from '../../mag/ospf.js';
 import { interfeszKeres, macSzoveg } from '../../modell/mikrotik.js';
 import { mtCimSzinkron } from '../../modell/mikrotik-router.js';
 import { fhrpLeiras, vmac } from '../../mag/fhrp.js';
@@ -17,6 +19,7 @@ import { KOMMENT, LETILTVA } from './menuk.js';
 
 function valtozott(r) {
   mtCimSzinkron(r);
+  ospfValtozott(r);
   if (r.halozat) r.halozat.esemeny({ tipus: 'allapot' });
 }
 
@@ -230,24 +233,38 @@ export const ipv6RouteLista = {
   lista: true,
   nevMezo: null,
   szekcio: '/ipv6 route',
-  elemek: (r) => r.mtUtak6,
+  dinamikusSzamNelkul: true,
+  elemek: (r) => [
+    ...tabla6(r).filter((e) => e.kod === 'O' && !e.osszeg).map((e) => ({
+      dst: `${ipv6Szoveg(e.halozat)}/${e.hossz}`, gateway: e.utak.map((u) => `${ipv6Szoveg(u.kovetkezo)}%${u.port}`).join(','), tav: 110, _dinamikus: true,
+    })),
+    ...r.mtUtak6,
+  ],
   tulajdonsagok: [
     { nev: 'dst-address', tipus: 'cim6', kotelezo: true, elemez: elotag6Elemez, mezo: 'dst', sugo: 'A célhálózat előtaghosszal, pl. 2001:db8:20::/64' },
     {
       nev: 'gateway', tipus: 'atjaro6', kotelezo: true, elemez: atjaro6Elemez, mezo: 'gateway',
       sugo: 'Merre: a következő ugrás IPv6-címe (link-local címnél %interfész), vagy az interfész neve',
     },
+    {
+      nev: 'distance', tipus: 'nev', alap: 1, sugo: 'Adminisztratív távolság: tartalék útvonalhoz nagyobb szám (alap: 1)',
+      elemez: (v) => (/^\d+$/.test(v) && v >= 1 && v <= 255 ? { ok: true, ertek: v } : { ok: false, hiba: 'value of distance out of range (1..255)' }),
+      olvas: (e) => String(e.tav === undefined ? 1 : e.tav),
+      ir: (e, v) => { e.tav = Number(v); },
+    },
     KOMMENT,
     LETILTVA,
   ],
   zaszlok: [
     { betu: 'X', nev: 'DISABLED', fn: (e) => !!e.letiltva, csakHaVan: true },
-    { betu: 'S', nev: 'STATIC', fn: () => true },
+    { betu: 'D', nev: 'DYNAMIC', fn: (e) => !!e._dinamikus, csakHaVan: true },
+    { betu: 'o', nev: 'OSPF', fn: (e) => !!e._dinamikus, csakHaVan: true },
+    { betu: 'S', nev: 'STATIC', fn: (e) => !e._dinamikus },
   ],
   oszlopok: [
     { cim: 'DST-ADDRESS', ertek: (e) => e.dst.toLowerCase() },
     { cim: 'GATEWAY', ertek: (e) => e.gateway.toLowerCase() },
-    { cim: 'DISTANCE', ertek: () => '1', jobbra: true },
+    { cim: 'DISTANCE', ertek: (e) => String(e.tav === undefined ? 1 : e.tav), jobbra: true },
   ],
   hozzaad(r) {
     const u = { dst: '', gateway: '', komment: '', letiltva: false };

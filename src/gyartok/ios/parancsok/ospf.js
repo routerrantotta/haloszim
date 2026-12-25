@@ -20,12 +20,15 @@
  * A hibaüzenetek formája a valódi eszközt követi (docs/forrasok.md), a súgószövegek saját szövegek.
  */
 
+import { teruletIr, teruletBeall } from '../../../mag/ospf.js';
+import { mentes } from './alapbiztonsag.js';
 import { SZO } from './alap.js';
 import { routerPort, ujOspf } from '../../../modell/router.js';
 import { ospfValtozott, ospfVanSzomszed, ospfTorol } from '../../../mag/ospf.js';
-import { ipSzam, ipSzoveg } from '../../../mag/ip.js';
+import { ipSzam, ipSzoveg, prefixHossz, halozatSzam } from '../../../mag/ip.js';
+import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from '../../../mag/ipv6.js';
 import {
-  showOspfNeighbor, showOspfIntBrief, showOspfInterface, showOspfDatabase, showOspf,
+  showOspfNeighbor, showOspfIntBrief, showOspfInterface, showOspfDatabase, showOspf, showOspfVirtualLinks,
 } from '../kimenetek/ospf.js';
 
 const IF_MODOK = ['konfig-if', 'konfig-if-tartomany'];
@@ -299,6 +302,181 @@ const almodParancsok = [
 ];
 
 // ---------------------------------------------------------------------------
+// Több terület: area …, redistribute, külső útvonalak összevonása
+// ---------------------------------------------------------------------------
+
+const SZ_AREA = { szo: 'area', sugo: 'Egy terület beállításai' };
+const P_T = { param: 'terulet', kulcs: 'terulet', sugo: 'A terület azonosítója' };
+const SZ_RANGE = { szo: 'range', sugo: 'Összevonás: a terület hálózatait egyetlen nagyobb hálózatként hirdeti (ABR-en)' };
+const SZ_STUB = { szo: 'stub', sugo: 'Stub terület: nem jönnek be külső útvonalak, helyettük alapútvonal' };
+const SZ_NSSA = { szo: 'nssa', sugo: 'NSSA: stub-szerű terület, amelyben mégis lehet ASBR' };
+const SZ_NOSUM = { szo: 'no-summary', sugo: 'A más területek hálózatai sem jönnek be (totally) – csak az ABR-en kell' };
+const SZ_DIO = { szo: 'default-information-originate', sugo: 'Az ABR alapútvonalat hirdet az NSSA területbe' };
+const SZ_VL = { szo: 'virtual-link', sugo: 'Virtuális link a gerinchez egy tranzit területen át' };
+
+/** A terület módosítása; a gerinc (0) nem lehet stub / NSSA / tranzit. */
+function teruletParancs(ctx, terulet, fn, tiltottGerinc = null) {
+  const c = csaladja(ctx);
+  if (terulet === 0 && tiltottGerinc) {
+    ctx.kiir(`% OSPF${c === 6 ? 'v3' : ''}: ${tiltottGerinc}`);
+    return;
+  }
+  fn(teruletIr(beall(ctx), terulet), c);
+  valtozott(ctx, c);
+}
+
+const RANGE4 = [{ param: 'ipv4', kulcs: 'cim', sugo: 'Az összevont hálózat címe' }, { param: 'ipv4', kulcs: 'maszk', sugo: 'Az összevont hálózat maszkja' }];
+const RANGE6 = [{ param: 'ipv6-prefix', kulcs: 'prefix', sugo: 'Az összevont előtag, pl. 2001:DB8:1::/48' }];
+
+function elotag4(cim, maszk) {
+  const h = prefixHossz(maszk);
+  return `${ipSzoveg(halozatSzam(ipSzam(cim), h))}/${h}`;
+}
+
+function elotag6(prefix) {
+  const [c, h] = prefix.split('/');
+  return `${ipv6Szoveg(ipv6Halozat(ipv6Elemez(c), Number(h)))}/${h}`;
+}
+
+const teruletParancsok = [
+  ...[4, 6].flatMap((cs) => {
+    const mod = [cs === 4 ? 'konfig-ospf' : 'konfig-ospf6'];
+    const hol = cs === 4 ? RANGE4 : RANGE6;
+    const kulcs = (e) => (cs === 4 ? elotag4(e.cim, e.maszk) : elotag6(`${e.prefix.cim}/${e.prefix.hossz}`));
+    const range = (nemHirdet, koltsegSzoval) => ({
+      modok: mod,
+      szavak: [SZ_AREA, P_T, SZ_RANGE, ...hol,
+        ...(nemHirdet ? [{ szo: 'not-advertise', sugo: 'A tartomány egyáltalán ne kerüljön hirdetésre' }] : []),
+        ...(koltsegSzoval ? [{ szo: 'cost', sugo: 'Az összevont útvonal költsége' }, { param: 'szam', kulcs: 'n', min: 1, max: 65535, nev: '<1-65535>', sugo: 'Költség' }] : [])],
+      vegrehajt(ctx, e) {
+        teruletParancs(ctx, e.terulet, (t) => {
+          const prefix = kulcs(e);
+          t.tartomanyok = t.tartomanyok.filter((x) => x.prefix !== prefix).concat({ prefix, nemHirdet, koltseg: koltsegSzoval ? e.n : null });
+        });
+      },
+    });
+    const summary = {
+      modok: mod,
+      szavak: [cs === 4 ? { szo: 'summary-address', sugo: 'A behozott külső útvonalak összevonása (ASBR-en)' }
+        : { szo: 'summary-prefix', sugo: 'A behozott külső útvonalak összevonása (ASBR-en)' }, ...hol],
+      vegrehajt(ctx, e) {
+        const o = beall(ctx);
+        const prefix = kulcs(e);
+        if (!o.kulsoOsszegzes.includes(prefix)) o.kulsoOsszegzes = [...o.kulsoOsszegzes, prefix];
+        valtozott(ctx, cs);
+      },
+    };
+    return [
+      range(false, false), range(true, false), range(false, true),
+      {
+        modok: mod,
+        szavak: [SZ_AREA, P_T, { szo: 'authentication', sugo: 'Hitelesítés a terület összes interfészén' }],
+        vegrehajt(ctx) {
+          ctx.kiir('[Szimulátor] Az „area … authentication” a szimulátorban még nincs meg. Az interfészen állíts be hitelesítést: ip ospf authentication', '');
+        },
+      },
+      {
+        modok: mod,
+        szavak: [SZO.no, SZ_AREA, P_T, SZ_RANGE, ...hol],
+        vegrehajt(ctx, e) {
+          teruletParancs(ctx, e.terulet, (t) => { t.tartomanyok = t.tartomanyok.filter((x) => x.prefix !== kulcs(e)); });
+        },
+      },
+      summary,
+      {
+        modok: mod,
+        szavak: [SZO.no, ...summary.szavak],
+        vegrehajt(ctx, e) {
+          const o = beall(ctx);
+          o.kulsoOsszegzes = o.kulsoOsszegzes.filter((x) => x !== kulcs(e));
+          valtozott(ctx, cs);
+        },
+      },
+    ];
+  }),
+  ...[false, true].map((nincs) => ({
+    modok: MINDKET_MOD,
+    szavak: [SZ_AREA, P_T, SZ_STUB, ...(nincs ? [SZ_NOSUM] : [])],
+    vegrehajt(ctx, { terulet }) {
+      teruletParancs(ctx, terulet, (t) => Object.assign(t, { tipus: 'stub', nincsOsszegzes: nincs, virtualLink: [] }),
+        'Backbone can not be configured as stub area');
+    },
+  })),
+  ...[[false, false], [true, false], [false, true]].map(([nincs, dio]) => ({
+    modok: MINDKET_MOD,
+    szavak: [SZ_AREA, P_T, SZ_NSSA, ...(nincs ? [SZ_NOSUM] : []), ...(dio ? [SZ_DIO] : [])],
+    vegrehajt(ctx, { terulet }) {
+      teruletParancs(ctx, terulet, (t) => Object.assign(t, { tipus: 'nssa', nincsOsszegzes: nincs, nssaAlap: dio, virtualLink: [] }),
+        'Backbone can not be configured as NSSA area');
+    },
+  })),
+  ...['stub', 'nssa'].map((tipus) => ({
+    modok: MINDKET_MOD,
+    szavak: [SZO.no, SZ_AREA, P_T, tipus === 'stub' ? SZ_STUB : SZ_NSSA],
+    vegrehajt(ctx, { terulet }) {
+      teruletParancs(ctx, terulet, (t) => {
+        if (t.tipus === tipus) Object.assign(t, { tipus: '', nincsOsszegzes: false, nssaAlap: false });
+      });
+    },
+  })),
+  ...['stub', 'nssa'].map((tipus) => ({
+    modok: MINDKET_MOD,
+    szavak: [SZO.no, SZ_AREA, P_T, tipus === 'stub' ? SZ_STUB : SZ_NSSA, SZ_NOSUM],
+    vegrehajt(ctx, { terulet }) {
+      teruletParancs(ctx, terulet, (t) => { t.nincsOsszegzes = false; });
+    },
+  })),
+  {
+    modok: MINDKET_MOD,
+    szavak: [SZ_AREA, P_T, { szo: 'default-cost', sugo: 'A stub/NSSA területbe küldött alapútvonal költsége' },
+      { param: 'szam', kulcs: 'n', min: 0, max: 16777214, nev: '<0-16777214>', sugo: 'Költség (alapból 1)' }],
+    vegrehajt(ctx, { terulet, n }) {
+      teruletParancs(ctx, terulet, (t) => { t.alapKoltseg = n; });
+    },
+  },
+  ...[false, true].map((torol) => ({
+    modok: MINDKET_MOD,
+    szavak: [...(torol ? [SZO.no] : []), SZ_AREA, P_T, SZ_VL, { param: 'ipv4', kulcs: 'rid', sugo: 'A túlsó ABR router ID-je' }],
+    vegrehajt(ctx, { terulet, rid }) {
+      const t0 = teruletBeall(beall(ctx), terulet);
+      if (!torol && t0.tipus) {
+        ctx.kiir('% OSPF: Virtual links cannot be configured through a stub or NSSA area');
+        return;
+      }
+      teruletParancs(ctx, terulet, (t) => {
+        t.virtualLink = t.virtualLink.filter((x) => x !== rid);
+        if (!torol) t.virtualLink.push(rid);
+      }, 'Virtual link cannot be configured through the backbone area');
+    },
+  })),
+  ...['connected', 'static'].flatMap((mit) => {
+    const SZ = [{ szo: 'redistribute', sugo: 'Más forrásból származó útvonalak behirdetése (a router ASBR lesz)' },
+      { szo: mit, sugo: mit === 'connected' ? 'A közvetlenül kapcsolt (OSPF-en kívüli) hálózatok' : 'A statikus útvonalak' }];
+    const METRIKA = [{ szo: 'metric', sugo: 'A behirdetett útvonalak költsége' }, { param: 'szam', kulcs: 'n', min: 0, max: 16777214, nev: '<0-16777214>', sugo: 'Költség (alapból 20)' }];
+    const SUBNETS = { szo: 'subnets', sugo: 'Az alhálózatokat is (nem csak az osztályos hálózatokat)' };
+    const be = (metrikaval) => (ctx, e) => {
+      beall(ctx).ujraeloszt[mit] = { metrika: metrikaval ? e.n : null };
+      valtozott(ctx, csaladja(ctx));
+    };
+    return [
+      { modok: ['konfig-ospf'], szavak: SZ, vegrehajt: be(false) },
+      { modok: ['konfig-ospf'], szavak: [...SZ, SUBNETS], vegrehajt: be(false) },
+      { modok: ['konfig-ospf'], szavak: [...SZ, ...METRIKA, SUBNETS], vegrehajt: be(true) },
+      { modok: MINDKET_MOD, szavak: [...SZ, ...METRIKA], vegrehajt: be(true) },
+      { modok: ['konfig-ospf6'], szavak: SZ, vegrehajt: be(false) },
+      {
+        modok: MINDKET_MOD,
+        szavak: [SZO.no, ...SZ],
+        vegrehajt(ctx) {
+          delete beall(ctx).ujraeloszt[mit];
+          valtozott(ctx, csaladja(ctx));
+        },
+      },
+    ];
+  }),
+];
+
+// ---------------------------------------------------------------------------
 // Interfész-parancsok
 // ---------------------------------------------------------------------------
 
@@ -517,6 +695,7 @@ function showParancsok(csalad) {
     lista(EXEC, [...ELO, IFACE], (r) => showOspfInterface(r, csalad)),
     lista(EXEC, [...ELO, IFACE, { szo: 'brief', sugo: 'Rövid táblázat interfészenként' }], (r) => showOspfIntBrief(r, csalad)),
     lista(EXEC, [...ELO, IFACE, { param: 'interfesz', kulcs: 'interfesz', sugo: 'Az interfész neve' }], (r, e) => showOspfInterface(r, csalad, e.interfesz)),
+    lista(EXEC, [...ELO, { szo: 'virtual-links', sugo: 'A virtuális linkek állapota' }], (r) => showOspfVirtualLinks(r, csalad)),
     lista(EXEC, [...ELO, { szo: 'database', sugo: 'A link-state adatbázis (LSDB): az összegyűjtött LSA-k' }], (r) => showOspfDatabase(r, csalad)),
   ];
 }
@@ -560,9 +739,6 @@ function debugParancsok() {
   return l;
 }
 
-function mentes(ctx) {
-  ctx.kiir('Building configuration...', '[OK]');
-}
 
 const execParancsok = [
   ...showParancsok(4),
@@ -575,7 +751,7 @@ const execParancsok = [
 ];
 
 export const ospfParancsok = [
-  ...folyamatParancsok, ...almodParancsok, ...kozosInterfesz(4), ...kozosInterfesz(6), ...hitelesitesParancsok,
+  ...folyamatParancsok, ...teruletParancsok, ...almodParancsok, ...kozosInterfesz(4), ...kozosInterfesz(6), ...hitelesitesParancsok,
   ...egyebInterfesz, ...execParancsok,
 ];
 

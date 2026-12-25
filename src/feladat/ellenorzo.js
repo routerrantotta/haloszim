@@ -14,12 +14,13 @@
  * parancssorával is megoldható).
  */
 
+import { prefixHossz } from '../mag/ip.js';
 import { uzemmod } from '../mag/kapcsolas.js';
 import { egyPing, szorasProba } from '../mag/vegpont.js';
 import { routerPing } from '../mag/router.js';
 import { bejegyzes } from '../mag/utvonal.js';
 import { ipSzam, ipSzoveg, osztalyos, maszkSzoveg } from '../mag/ip.js';
-import { ipv6Szoveg, ipv6Elemez as ipv6ElemezSzoveg } from '../mag/ipv6.js';
+import { ipv6Szoveg, ipv6Elemez as ipv6ElemezSzoveg, ipv6Normal } from '../mag/ipv6.js';
 import {
   ospfBeall, ospfAllapot, ospfTerulet, passzivE, szomszedSzerep, halozatTipus as ospfHalozatTipus, koltseg as ospfKoltseg,
   idokozok as ospfIdokozok,
@@ -29,15 +30,22 @@ import {
 } from '../mag/eigrp.js';
 import { bgpKonfig, bgpAllapot, bgpSzomszedok, bgpBejegyzes, bgpHirdetett } from '../mag/bgp.js';
 import { portKeres } from '../modell/switch.js';
+import { OSPF_CELOK } from './ellenorzo-ospf.js';
 import { MT_CELOK } from './ellenorzo-mikrotik.js';
 import { STP_CELOK } from './ellenorzo-stp.js';
 import { CSATORNA_CELOK } from './ellenorzo-csatorna.js';
 import { KAPCSOLAS_CELOK } from './ellenorzo-kapcsolas.js';
 import { NAT_CELOK } from './ellenorzo-nat.js';
 import { ARP_CELOK } from './ellenorzo-arp.js';
+import { ALAP_CELOK } from './ellenorzo-alap.js';
+import { PORTSEC_CELOK } from './ellenorzo-portbiztonsag.js';
 import { alinterfeszek } from '../mag/alinterfesz.js';
 import { TUZFAL_ALLAPOT_CELOK, TUZFAL_PROBA_CELOK } from './ellenorzo-tuzfal.js';
 import { FHRP_CELOK, FHRP_PROBA_CELOK } from './ellenorzo-fhrp.js';
+import { DHCP_CELOK } from './ellenorzo-dhcp.js';
+import { SNOOPING_CELOK } from './ellenorzo-snooping.js';
+import { FELUGYELET_CELOK } from './ellenorzo-felugyelet.js';
+import { MEGFIGYELES_CELOK } from './ellenorzo-megfigyeles.js';
 import { esRag, nevelo } from '../magyar.js';
 
 /** „a 10-es” / „az 5-ös” */
@@ -62,16 +70,27 @@ function kovSzoveg(k) {
 
 /** A próba nélküli (azonnal eldönthető) célok. */
 const ALLAPOT_CELOK = {
+  /** SPAN / port mirroring és NetFlow – lásd ellenorzo-megfigyeles.js. */
+  ...MEGFIGYELES_CELOK,
+  /** Többterületű OSPF – lásd ellenorzo-ospf.js. */
+  ...OSPF_CELOK,
   /** Feszítőfa (STP) célok – lásd ellenorzo-stp.js. */
   ...STP_CELOK,
   /** EtherChannel / bonding célok – lásd ellenorzo-csatorna.js. */
   ...CSATORNA_CELOK,
   /** MAC-tábla, öregedés, link-paraméterek, DTP-mód – lásd ellenorzo-kapcsolas.js. */
   ...KAPCSOLAS_CELOK,
+  /** Port security és MikroTik bridge-szűrő – lásd ellenorzo-portbiztonsag.js. */
+  ...PORTSEC_CELOK,
   /** Címfordítás (NAT / PAT) – lásd ellenorzo-nat.js. */
   ...NAT_CELOK,
   /** ARP, proxy ARP – lásd ellenorzo-arp.js. */
   ...ARP_CELOK,
+  ...ALAP_CELOK,
+  /** DHCP – lásd ellenorzo-dhcp.js. */
+  ...DHCP_CELOK,
+  ...SNOOPING_CELOK,
+  ...FELUGYELET_CELOK,
   /** Csomagszűrés (ACL, ZBF, MikroTik tűzfal) – lásd ellenorzo-tuzfal.js. */
   ...TUZFAL_ALLAPOT_CELOK,
   /** Első ugrás redundancia (HSRP, VRRP, GLBP) – lásd ellenorzo-fhrp.js. */
@@ -457,6 +476,48 @@ const ALLAPOT_CELOK = {
       megjegyzes: `${c.eszkoz} – ${c.halozat}: FD ${t.fd}, successor ${succ.map((x) => x.cim).join(', ') || '–'}, `
         + `feasible successor: ${fsek.length ? fsek.map((x) => `${x.cim} (AD ${x.ad})`).join(', ') : 'nincs'}.`,
     };
+  },
+
+  /**
+   * Statikus útvonal a konfigurációban: { eszkoz, halozat: 'X/n' | '::/0', kovetkezo, ad?: 5, track?: true, figyeles?: true }.
+   * ad: ha nincs megadva, 1-nek (alapérték) kell lennie. Gyártófüggetlen (ip route / /ip route).
+   */
+  statikus(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const [h, l] = c.halozat.split('/');
+    const v6 = h.includes(':');
+    const kulcs = v6 ? `${ipv6Normal(h)}/${l}` : null;
+    const lista = v6
+      ? (r.statikus6 || []).filter((x) => { const [a, b] = x.prefix.split('/'); return `${ipv6Normal(a)}/${b}` === kulcs; })
+      : (r.statikus || []).filter((x) => x.halozat === h && prefixHossz(x.maszk) === Number(l));
+    const gw = v6 ? ipv6Normal(c.kovetkezo) : c.kovetkezo;
+    const jok = lista.filter((x) => x.kovetkezo && (v6 ? ipv6Normal(x.kovetkezo) : x.kovetkezo) === gw);
+    if (!jok.length) return { ok: false, megjegyzes: `${c.eszkoz}: nincs ${c.halozat} statikus útvonal ${c.kovetkezo} felé.` };
+    const ad = c.ad || 1;
+    const e = jok.find((x) => (x.ad || 1) === ad);
+    if (!e) return { ok: false, megjegyzes: `${c.eszkoz}: a(z) ${c.kovetkezo} felé menő útvonal AD-ja ${jok[0].ad || 1} (${ad} kellene).` };
+    if (c.track && !(e.track && (r.trackek || {})[e.track] && r.trackek[e.track].tipus === 'sla')) {
+      return { ok: false, megjegyzes: `${c.eszkoz}: az útvonalhoz nincs IP SLA-s track kötve.` };
+    }
+    if (c.figyeles && e.figyeles !== 'ping') return { ok: false, megjegyzes: `${c.eszkoz}: az útvonalon nincs check-gateway=ping.` };
+    return { ok: true, megjegyzes: `${c.eszkoz}: ${c.halozat} → ${c.kovetkezo}, AD ${ad}${c.track || c.figyeles ? ', figyeléssel' : ''}.` };
+  },
+
+  /** Ellenpróba: ne legyen statikus útvonal erre a következő ugrásra: { eszkoz, kovetkezo } */
+  'statikus-nincs'(f, c) {
+    const van = (f.eszkoz(c.eszkoz).statikus || []).some((x) => x.kovetkezo === c.kovetkezo);
+    return van
+      ? { ok: false, megjegyzes: `${c.eszkoz}: még ott van a(z) ${c.kovetkezo} felé mutató útvonal.` }
+      : { ok: true, megjegyzes: `${c.eszkoz}: nincs ${c.kovetkezo} felé mutató útvonal.` };
+  },
+
+  /** Elindított IP SLA mérés egy cím felé: { eszkoz, cel } */
+  sla(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const s = Object.values(r.slak || {}).find((x) => x.cel === c.cel);
+    if (!s) return { ok: false, megjegyzes: `${c.eszkoz}: nincs IP SLA mérés a(z) ${c.cel} címre.` };
+    if (!s.idozitett) return { ok: false, megjegyzes: `${c.eszkoz}: a mérés nincs elindítva (ip sla schedule).` };
+    return { ok: true, megjegyzes: `${c.eszkoz}: a(z) ${c.cel} mérése fut.` };
   },
 
   /** IPv6-továbbítás be van-e kapcsolva. */

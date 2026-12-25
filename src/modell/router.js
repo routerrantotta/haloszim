@@ -140,7 +140,13 @@ export function ujRip() {
 
 /** Új OSPF-folyamat a gyári értékekkel. */
 export function ujOspf(folyamat) {
-  return { folyamat, routerId: '', halozatok: [], passziv: [], passzivAlap: false, nemPassziv: [], referencia: 100, alapUtvonal: '', maxUtak: 4 };
+  return { folyamat, routerId: '', halozatok: [], passziv: [], passzivAlap: false, nemPassziv: [], referencia: 100, alapUtvonal: '', maxUtak: 4,
+    /** terület → {tipus: ''|'stub'|'nssa', nincsOsszegzes, alapKoltseg, nssaAlap, tartomanyok: [{prefix, nemHirdet, koltseg}], virtualLink: [router ID]} */
+    teruletek: {},
+    /** redistribute: {connected?: {metrika}, static?: {metrika}} */
+    ujraeloszt: {},
+    /** ASBR-összevonás (summary-address / summary-prefix): előtagok 'cím/hossz' alakban */
+    kulsoOsszegzes: [] };
 }
 
 /**

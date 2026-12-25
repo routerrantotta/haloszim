@@ -612,6 +612,7 @@ function feladatInditas(gyoker, feladat, mod, valtozatLink, sebesseg, hibajelent
         eszkoz,
         halozat,
         ipv6: !!feladat.ipv6,
+        dhcp: !!feladat.dhcp,
         atjaroKell: f.elemek.some((x) => x.tipus === 'router'),
         valtozott: frissitMind,
         parancsUtan: (sor) => {

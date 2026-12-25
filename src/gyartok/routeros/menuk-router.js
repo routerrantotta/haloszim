@@ -17,6 +17,8 @@
  * A súgószövegek saját megfogalmazások (magyarul), nem a gyártói dokumentáció szövegei.
  */
 
+import { ospfValtozott } from '../../mag/ospf.js';
+import { ospfInstance, ospfArea, ospfRange, ospfSablon, ospfSzomszed, ospfLsa } from './menuk-ospf.js';
 import {
   KOMMENT, LETILTVA, interfaceLista, identityBeall, ipAddressLista, szulokBeallit, MENUFA, vlanLista,
 } from './menuk.js';
@@ -27,12 +29,19 @@ import { bgpValtozott, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpAllapot, bgpKon
 import { tabla4 } from '../../mag/utvonal.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
 import { arpLista } from './menuk-arp.js';
+import { trafficFlowBeall, trafficFlowCelLista } from './menuk-megfigyeles.js';
+import { poolLista, dhcpServerLista, dhcpNetworkLista, dhcpLeaseLista, dhcpRelayLista, dhcpClientLista } from './menuk-dhcp.js';
+import { userMenu, noteMenu, sshMenu, fileMenu, backupParancsok, systemParancsok } from './menuk-alap.js';
 import { vrrpLista, ipv6AddressLista, ipv6RouteLista } from './menuk-fhrp.js';
 import { filterLista, natLista, connectionLista, ifListaMenu, ifListaTagMenu, serviceLista, logMenu } from './menuk-tuzfal.js';
+import {
+  clockBeall, ntpKliensBeall, ntpSzerverLista, ntpKulcsLista, ntpSzerverBeall, logAkcioLista, logSzabalyLista, snmpBeall, snmpKozossegLista,
+} from './menuk-felugyelet.js';
 
 /** A konfiguráció változott: a portok címe, a BGP igazodik, a rajz frissül. */
 function routerValtozott(r) {
   mtCimSzinkron(r);
+  ospfValtozott(r);
   bgpValtozott(r);
   if (r.halozat) r.halozat.esemeny({ tipus: 'allapot' });
 }
@@ -75,9 +84,11 @@ const routerIpAddress = {
   tulajdonsagok: ipAddressLista.tulajdonsagok.map((t) => (t.nev === 'interface' ? { ...t, fajtak: ['ether', 'bond', 'vlan', 'vrrp'] } : t)),
   zaszlok: [
     { betu: 'X', nev: 'DISABLED', fn: (e) => e.letiltva, csakHaVan: true },
-    { betu: 'D', nev: 'DYNAMIC', fn: () => false },
+    { betu: 'D', nev: 'DYNAMIC', fn: (e) => !!e._dinamikus },
   ],
   utana: routerValtozott,
+  elemek: (r) => [...r.ipCimek, ...(r.mtDhcpKliensek || []).filter((k) => k.berlet && !k.letiltva)
+    .map((k) => ({ cim: k.berlet.ip, hossz: prefixH(k.berlet.maszk), interfesz: k.interfesz, komment: '', letiltva: false, _dinamikus: true }))],
 };
 
 // ---------------------------------------------------------------------------
@@ -96,6 +107,10 @@ function utvonalSorok(r) {
     const p = l3Portok(r).find((x) => x.nev === port);
     sorok.push({ dst: `${ipSzoveg(e.halozat)}/${e.hossz}`, gw: port, tav: 0, aktiv: true, fajta: 'c', _dinamikus: true, port, helyi: p ? p.ip : '' });
   }
+  for (const k of r.mtDhcpKliensek || []) {
+    if (k.letiltva || !k.berlet || !k.alapUt || !k.berlet.atjaro) continue;
+    sorok.push({ dst: '0.0.0.0/0', gw: k.berlet.atjaro, tav: 1, aktiv: true, fajta: 'd', _dinamikus: true, port: k.interfesz });
+  }
   // BGP: minden érvényes út (a legjobb aktív, a többi tartalék – „Db”).
   for (const b of bgpTabla(r)) {
     for (const u of b.utak) {
@@ -108,6 +123,13 @@ function utvonalSorok(r) {
         port: port ? port.nev : '', ut: u, ervenyes: u.ervenyes,
       });
     }
+  }
+  for (const e of tabla4(r)) {
+    if (e.kod !== 'O' || e.osszeg) continue;
+    sorok.push({
+      dst: `${ipSzoveg(e.halozat)}/${e.hossz}`, gw: e.utak.map((u) => ipSzoveg(u.kovetkezo)).join(','), tav: 110, aktiv: true,
+      fajta: 'o', _dinamikus: true, port: e.utak[0].port,
+    });
   }
   return sorok.sort((x, y) => {
     const [ax, al] = x.dst.split('/');
@@ -126,13 +148,18 @@ function prefixH(maszk) {
   return h;
 }
 
+/** Egész szám a megadott határok között. */
+const tartomany = (min, max) => (v, sw, t) => (/^\d+$/.test(v) && Number(v) >= min && Number(v) <= max
+  ? { ok: true, ertek: v }
+  : { ok: false, hiba: `value of ${t.nev} out of range (${min}..${max})` });
+
 /** Az útvonal fajtája: a statikus (mtUtak) elemeknek nincs „fajta” mezőjük. */
 const fajtaja = (e) => e.fajta || 's';
 
 /** Egy statikus útvonal él-e: nincs letiltva, és a routing tábla szerint a következő ugrás elérhető. */
 function statikusAktiv(r, e) {
   if (e.letiltva) return false;
-  return tabla4(r).some((t) => t.kod === 'S' && `${ipSzoveg(t.halozat)}/${t.hossz}` === e.dst
+  return tabla4(r).some((t) => t.kod === 'S' && `${ipSzoveg(t.halozat)}/${t.hossz}` === e.dst && t.ad === (e.tav === undefined ? 1 : e.tav)
     && t.utak.some((u) => (u.kovetkezo !== null && u.kovetkezo !== undefined && ipSzoveg(u.kovetkezo) === e.gateway) || u.port === e.gateway));
 }
 
@@ -165,7 +192,28 @@ export const ipRouteLista = {
       olvas: (e) => gwOlvas(e),
       ir: (e, v) => { e.gateway = v; },
     },
-    { nev: 'distance', tipus: 'nev', olvas: (e) => String(e.tav === undefined ? 1 : e.tav), csakOlvas: true, sugo: 'Adminisztratív távolság (kisebb = megbízhatóbb forrás)' },
+    {
+      nev: 'distance', tipus: 'nev', alap: 1, elemez: tartomany(1, 255), sugo: 'Adminisztratív távolság: tartalék útvonalhoz nagyobb szám (alap: 1)',
+      olvas: (e) => String(e.tav === undefined ? 1 : e.tav),
+      ir: (e, v) => { e.tav = Number(v); },
+    },
+    {
+      nev: 'check-gateway', tipus: 'nev', sugo: 'ping: a router figyeli, válaszol-e az átjáró; ha nem, az útvonal kikerül',
+      elemez: (v) => (['ping', 'none'].includes(v) ? { ok: true, ertek: v } : { ok: false, hiba: 'input does not match any value of check-gateway' }),
+      lehetosegek: () => ['ping', 'none'],
+      olvas: (e) => e.figyeles || '',
+      ir: (e, v) => { e.figyeles = v === 'ping' ? 'ping' : ''; },
+    },
+    {
+      nev: 'scope', tipus: 'nev', alap: 30, elemez: tartomany(0, 255), sugo: 'Rekurzív útvonalhoz: ez az útvonal ennyi „hatókörű” (alap: 30)',
+      olvas: (e) => String(e.scope === undefined ? 30 : e.scope),
+      ir: (e, v) => { e.scope = Number(v); },
+    },
+    {
+      nev: 'target-scope', tipus: 'nev', alap: 10, elemez: tartomany(0, 255), sugo: 'A gateway legfeljebb ekkora scope-ú útvonalon át oldható fel (alap: 10)',
+      olvas: (e) => String(e.celScope === undefined ? 10 : e.celScope),
+      ir: (e, v) => { e.celScope = Number(v); },
+    },
     KOMMENT,
     LETILTVA,
   ],
@@ -176,6 +224,9 @@ export const ipRouteLista = {
     { betu: 'c', nev: 'CONNECT', fn: (e) => fajtaja(e) === 'c', csoport: 2 },
     { betu: 's', nev: 'STATIC', fn: (e) => fajtaja(e) === 's', csoport: 2 },
     { betu: 'b', nev: 'BGP', fn: (e) => fajtaja(e) === 'b', csoport: 2 },
+    { betu: 'o', nev: 'OSPF', fn: (e) => fajtaja(e) === 'o', csoport: 2 },
+    { betu: 'd', nev: 'DHCP', fn: (e) => fajtaja(e) === 'd', csoport: 2 },
+    { betu: '+', nev: 'ECMP', fn: (e, r) => fajtaja(e) === 's' && aktivE(e, r) && (r.mtUtak || []).filter((x) => x.dst === e.dst && aktivE(x, r)).length > 1, csakHaVan: true, csoport: 3 },
   ],
   oszlopok: [
     { cim: 'DST-ADDRESS', ertek: (e) => e.dst },
@@ -203,7 +254,9 @@ export const ipRouteLista = {
     }
     const gw = gwOlvas(e);
     const sor = [['dst-address', e.dst], ['routing-table', 'main'], ['gateway', gw], ['immediate-gw', e.port ? `${gw}%${e.port}` : gw],
-      ['distance', String(e.tav === undefined ? 1 : e.tav)], ['scope', '30'], ['target-scope', '10']];
+      ['distance', String(e.tav === undefined ? 1 : e.tav)], ['scope', String(e.scope === undefined ? 30 : e.scope)], ['target-scope', String(e.celScope === undefined ? 10 : e.celScope)]];
+    if (e.figyeles) sor.push(['check-gateway', e.figyeles]);
+    if (fajtaja(e) === 'o') return [['dst-address', e.dst], ['routing-table', 'main'], ['gateway', e.gw], ['immediate-gw', `${e.gw}%${e.port}`], ['distance', '110'], ['scope', '20'], ['target-scope', '10']];
     if (fajtaja(e) === 'b') sor.push(['belongs-to', `"bgp-IP-${e.ut.cim}"`]);
     if (e.komment) sor.push(['comment', e.komment]);
     return sor;
@@ -565,7 +618,11 @@ const routerInterface = {
       },
       sugo: 'Az ARP működése az interfészen (proxy-arp: más hálózat címeire is válaszol)',
       olvas: (e) => e.elem.arp || 'enabled',
-      ir: (e, v) => { e.elem.arp = v === 'enabled' ? undefined : v; },
+      ir: (e, v, sw) => {
+        e.elem.arp = v === 'enabled' ? undefined : v;
+        // reply-only: a korábban tanult (dinamikus) sorok törlődnek az interfészről.
+        if (v === 'reply-only') for (const [ip, b] of Object.entries(sw.arpTabla)) if (b.port === e.nev && !b.statikus) delete sw.arpTabla[ip];
+      },
     },
     {
       nev: 'arp-timeout', tipus: 'szoveg', alap: 'auto', elemez: arpIdoElemez, sugo: 'Meddig marad meg egy tanult ARP-sor (auto = a gyári; pl. 30s, 5m)',
@@ -636,7 +693,22 @@ export const ROUTER_MENUFA = {
         },
         { nev: 'arp', sugo: 'Az ARP-tábla: IP-cím → MAC-cím (statikus sort is felvehetsz)', adat: arpLista, almenuk: [] },
         { nev: 'route', sugo: 'A routing tábla: melyik hálózat merre érhető el', adat: ipRouteLista, almenuk: [] },
+        { nev: 'pool', sugo: 'Címtartományok (pool) a DHCP-szervernek', adat: poolLista, almenuk: [] },
+        {
+          nev: 'dhcp-server', sugo: 'DHCP-szerver', adat: dhcpServerLista,
+          almenuk: [
+            { nev: 'network', sugo: 'Hálózatonkénti beállítások: átjáró, DNS', adat: dhcpNetworkLista, almenuk: [] },
+            { nev: 'lease', sugo: 'Bérletek és foglalások', adat: dhcpLeaseLista, almenuk: [] },
+          ],
+        },
+        { nev: 'dhcp-relay', sugo: 'DHCP-relay: a kérések továbbítása egy távoli szerverhez', adat: dhcpRelayLista, almenuk: [] },
+        { nev: 'dhcp-client', sugo: 'A router maga is kérhet címet DHCP-vel', adat: dhcpClientLista, almenuk: [] },
         { nev: 'service', sugo: 'A router saját szolgáltatásai (telnet, ssh, winbox …): tiltás, címkorlátozás', adat: serviceLista, almenuk: [] },
+        { nev: 'ssh', sugo: 'Az SSH-szerver beállításai', adat: sshMenu, almenuk: [] },
+        {
+          nev: 'traffic-flow', sugo: 'Folyamstatisztika (NetFlow-export)', adat: trafficFlowBeall,
+          almenuk: [{ nev: 'target', sugo: 'A gyűjtők (collector) címei', adat: trafficFlowCelLista, almenuk: [] }],
+        },
       ],
     },
     { nev: 'tool', sugo: 'Eszközök: traceroute', almenuk: [] },
@@ -660,14 +732,49 @@ export const ROUTER_MENUFA = {
           sugo: 'Útvonalszűrők',
           almenuk: [{ nev: 'rule', sugo: 'Szűrőszabályok láncokban (pl. a LOCAL_PREF beállítása)', adat: routingFilter, almenuk: [] }],
         },
+        {
+          nev: 'ospf',
+          sugo: 'OSPF (link-state útválasztás, területekkel)',
+          almenuk: [
+            { nev: 'area', sugo: 'Területek (backbone, stub, nssa)', adat: ospfArea, almenuk: [{ nev: 'range', sugo: 'Összevonás az ABR-en', adat: ospfRange, almenuk: [] }] },
+            { nev: 'instance', sugo: 'OSPF-példány: verzió, router ID, redistribute', adat: ospfInstance, almenuk: [] },
+            { nev: 'interface-template', sugo: 'Melyik interfész melyik területben van', adat: ospfSablon, almenuk: [] },
+            { nev: 'lsa', sugo: 'A link-state adatbázis (csak olvasható)', adat: ospfLsa, almenuk: [] },
+            { nev: 'neighbor', sugo: 'A szomszédok (csak olvasható)', adat: ospfSzomszed, almenuk: [] },
+          ],
+        },
         { nev: 'route', sugo: 'Minden útvonal a protokollok adataival (pl. a BGP AS-PATH-ja)', adat: routingRouteLista, almenuk: [] },
       ],
     },
     {
       nev: 'system',
       sugo: 'Rendszerbeállítások',
-      almenuk: [{ nev: 'identity', sugo: 'Az eszköz neve (identity)', adat: identityBeall, almenuk: [] }],
+      sajat: systemParancsok,
+      almenuk: [
+        { nev: 'identity', sugo: 'Az eszköz neve (identity)', adat: identityBeall, almenuk: [] },
+        { nev: 'note', sugo: 'A belépéskor megjelenő üzenet', adat: noteMenu, almenuk: [] },
+        { nev: 'backup', sugo: 'Biztonsági mentés', sajat: backupParancsok, almenuk: [] },
+        { nev: 'clock', sugo: 'Az óra és az időzóna', adat: clockBeall, almenuk: [] },
+        {
+          nev: 'logging', sugo: 'Naplózás: melyik téma hova kerüljön', adat: logSzabalyLista,
+          almenuk: [{ nev: 'action', sugo: 'A naplózás célpontjai (pl. távoli naplószerver)', adat: logAkcioLista, almenuk: [] }],
+        },
+        {
+          nev: 'ntp', sugo: 'NTP: pontos idő',
+          almenuk: [
+            { nev: 'client', sugo: 'Igazodás időszerverhez', adat: ntpKliensBeall, almenuk: [{ nev: 'servers', sugo: 'Az időszerverek', adat: ntpSzerverLista, almenuk: [] }] },
+            { nev: 'key', sugo: 'Hitelesítő kulcsok', adat: ntpKulcsLista, almenuk: [] },
+            { nev: 'server', sugo: 'A router mint időszerver', adat: ntpSzerverBeall, almenuk: [] },
+          ],
+        },
+      ],
     },
+    {
+      nev: 'snmp', sugo: 'SNMP: a router lekérdezhetősége és a trapek', adat: snmpBeall,
+      almenuk: [{ nev: 'community', sugo: 'Community-k (v1/v2c) és v3 felhasználók', adat: snmpKozossegLista, almenuk: [] }],
+    },
+    { nev: 'user', sugo: 'A router felhasználói', adat: userMenu, almenuk: [] },
+    { nev: 'file', sugo: 'A router fájljai (mentések, exportok)', adat: fileMenu, almenuk: [] },
   ],
 };
 
@@ -680,8 +787,18 @@ export const ROUTER_EXPORT_SORREND = [
   ['interface', 'vrrp'],
   ['interface', 'list'],
   ['routing', 'bgp', 'instance'],
+  ['routing', 'ospf', 'instance'],
+  ['routing', 'ospf', 'area'],
+  ['routing', 'ospf', 'area', 'range'],
+  ['routing', 'ospf', 'interface-template'],
   ['interface', 'list', 'member'],
+  ['ip', 'pool'],
   ['ip', 'address'],
+  ['ip', 'dhcp-client'],
+  ['ip', 'dhcp-relay'],
+  ['ip', 'dhcp-server'],
+  ['ip', 'dhcp-server', 'lease'],
+  ['ip', 'dhcp-server', 'network'],
   ['ip', 'arp'],
   ['ipv6', 'address'],
   ['ip', 'firewall', 'address-list'],
@@ -690,9 +807,22 @@ export const ROUTER_EXPORT_SORREND = [
   ['ip', 'route'],
   ['ipv6', 'route'],
   ['ip', 'service'],
+  ['ip', 'ssh'],
+  ['ip', 'traffic-flow'],
+  ['ip', 'traffic-flow', 'target'],
   ['routing', 'bgp', 'connection'],
   ['routing', 'filter', 'rule'],
   ['system', 'identity'],
+  ['system', 'note'],
+  ['system', 'clock'],
+  ['system', 'logging', 'action'],
+  ['system', 'logging'],
+  ['system', 'ntp', 'client'],
+  ['system', 'ntp', 'client', 'servers'],
+  ['system', 'ntp', 'key'],
+  ['system', 'ntp', 'server'],
+  ['snmp'],
+  ['snmp', 'community'],
 ];
 
 export { bgpAllapot };

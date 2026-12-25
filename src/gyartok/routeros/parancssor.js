@@ -21,6 +21,7 @@ import { vlanListaElemez, interfeszKeres, hidKeres } from '../../modell/mikrotik
 import { ipSzam, ipSzoveg } from '../../mag/ip.js';
 import { tablaKiir, reszletesKiir, exportKiir, identityKiir, routerPingFolyamat, routerTraceFolyamat, sorszamok } from './kimenetek.js';
 import { l3Portok } from '../../mag/l3.js';
+import { fajlMent } from './menuk-alap.js';
 
 // ---------------------------------------------------------------------------
 // Szavakra bontás
@@ -83,6 +84,7 @@ const PARANCS_SUGO = {
   export: 'A beállítások kiírása parancsként (ebből a menüből és az almenükből)',
   ping: 'Ping egy IP-címre (az eszköz saját címéről)',
   traceroute: 'Útvonalkövetés: melyik routereken át jut el a csomag a célig (ugrásonként 3 próba)',
+  'make-static': 'Dinamikus bérlet rögzítése',
   move: 'Elem áthelyezése a listában (move <melyiket> <ez elé>)',
   'reset-counters': 'A számlálók nullázása',
 };
@@ -92,6 +94,7 @@ export function parancsok(menu) {
   if (!menu.szulo) return ['export', 'ping'];
   if (menu.nev === 'tool' && !menu.adat) return ['export', 'traceroute'];
   const a = menu.adat;
+  if (menu.sajat) return [...Object.keys(menu.sajat), 'export'];
   if (!a) return ['export'];
   if (!a.lista) return ['export', 'print', 'set'];
   if (a.csakOlvas) return a.torolheto ? ['print', 'remove'] : ['print'];
@@ -99,12 +102,14 @@ export function parancsok(menu) {
   if (a.monitor) ki.splice(ki.indexOf('print') + 1, 0, 'monitor');
   if (a.mozgathato) ki.splice(ki.indexOf('print'), 0, 'move');
   if (a.szamlalokNullaz) ki.splice(ki.indexOf('set'), 0, 'reset-counters');
+  if (a.elemParancsok) ki.push(...Object.keys(a.elemParancsok));
   return ki;
 }
 
 /** A parancs elfogad-e elem-megnevezést (numbers) első paraméterként. */
 function elemesParancs(parancs, menu) {
-  return menu.adat && menu.adat.lista && ['set', 'remove', 'enable', 'disable', 'monitor', 'move'].includes(parancs);
+  return menu.adat && menu.adat.lista && (['set', 'remove', 'enable', 'disable', 'monitor', 'move'].includes(parancs)
+    || !!(menu.adat.elemParancsok && menu.adat.elemParancsok[parancs]));
 }
 
 /** A parancs név=érték paraméterei. */
@@ -118,6 +123,8 @@ function nevesParameterek(parancs, menu) {
       { nev: 'interval', tipus: 'szoveg', sugo: 'A csomagok közti idő (a szimulátor 1 másodpercet használ)' },
     ];
   }
+  if (menu.sajat && menu.sajat[parancs]) return menu.sajat[parancs].parameterek;
+  if (parancs === 'export') return [{ nev: 'file', tipus: 'szoveg', sugo: 'A kimenet fájlba kerüljön' }];
   if (parancs === 'traceroute') {
     return [{ nev: 'src-address', tipus: 'ipv4', sugo: 'A próbák forráscíme (az eszköz egyik saját címe)' }];
   }
@@ -430,6 +437,7 @@ function parancsFuttat(menu, parancs, tokenek, k) {
     return { kimenet: [`expected end of command (line 1 column ${t.kezdet + 1})`] };
   }
 
+  if (menu.sajat && menu.sajat[parancs]) return menu.sajat[parancs].futtat(sw, ertekek);
   switch (parancs) {
     case 'print': {
       if (menu.adat.sajatPrint) return { kimenet: menu.adat.sajatPrint(sw, { feltetelek: feltetelek && whereSzuro(feltetelek, menu, sw) }) };
@@ -459,6 +467,10 @@ function parancsFuttat(menu, parancs, tokenek, k) {
       menu.adat.szamlalokNullaz(sw);
       return { kimenet: [] };
     case 'export':
+      if (ertekek.file) {
+        fajlMent(sw, ertekek.file, 'script');
+        return { kimenet: [], valtozott: true };
+      }
       return { kimenet: exportKiir(sw, menu, k.ora) };
     case 'monitor': {
       const run = (nev) => {
@@ -480,6 +492,7 @@ function parancsFuttat(menu, parancs, tokenek, k) {
     case 'set':
       if (!menu.adat.lista) {
         for (const [n, v] of Object.entries(ertekek)) ir(menu.adat.tulajdonsagok.find((t) => t.nev === n), sw, v, sw);
+        if (menu.adat.utana) menu.adat.utana(sw);
         return { kimenet: [], valtozott: true };
       }
       // falls through
@@ -488,8 +501,19 @@ function parancsFuttat(menu, parancs, tokenek, k) {
     case 'disable':
       if (numbers === null) return kerdez('numbers: ', (v) => (v.trim() === '' ? { kimenet: [] } : elemMuvelet(menu, parancs, v, ertekek, k)));
       return elemMuvelet(menu, parancs, numbers, ertekek, k);
-    default:
-      return { kimenet: [] };
+    default: {
+      const sajatElem = menu.adat && menu.adat.elemParancsok && menu.adat.elemParancsok[parancs];
+      if (!sajatElem) return { kimenet: [] };
+      const run = (nev) => {
+        const ker = elemekKeres(nev, menu, sw);
+        if (!ker.ok) return { kimenet: [ker.hiba] };
+        const hiba = sajatElem.futtat(sw, ker.elemek);
+        if (hiba) return { kimenet: [hiba] };
+        if (menu.adat.utana) menu.adat.utana(sw);
+        return { kimenet: [], valtozott: true };
+      };
+      return numbers === null ? kerdez('numbers: ', (v) => (v.trim() === '' ? { kimenet: [] } : run(v))) : run(numbers);
+    }
   }
 }
 

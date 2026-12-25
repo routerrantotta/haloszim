@@ -195,6 +195,7 @@ export function trackFent(r, obj) {
   }
   const t = (r.trackek || {})[obj];
   if (!t) return true; // nem létező objektum: nem csökkent
+  if (t.tipus === 'sla') return !!((r.slak || {})[t.sla] || {}).elerheto;
   if (t.tipus === 'vonal') {
     const p = r.portok.find((x) => x.nev === t.interfesz);
     return !!p && portFent(p);

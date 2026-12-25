@@ -254,9 +254,10 @@ export function showMstKonfiguracio(sw, digest) {
 /** show errdisable recovery */
 export function showErrdisableRecovery(sw) {
   const s = ['ErrDisable Reason            Timer Status', '-----------------            --------------',
-    `bpduguard                    ${sw.stp.errdisable.bpduguard ? 'Enabled' : 'Disabled'}`, '',
+    `bpduguard                    ${sw.stp.errdisable.bpduguard ? 'Enabled' : 'Disabled'}`,
+    `psecure-violation            ${sw.psRecovery ? 'Enabled' : 'Disabled'}`, '',
     `Timer interval: ${sw.stp.errdisable.idokoz} seconds`, ''];
-  const lista = sw.portok.filter((p) => p.errdisabled && sw.stp.errdisable.bpduguard);
+  const lista = sw.portok.filter((p) => (p.errdisabled === 'bpduguard' && sw.stp.errdisable.bpduguard) || (p.errdisabled === 'psecure-violation' && sw.psRecovery));
   if (lista.length) {
     s.push('Interfaces that will be enabled at the next timeout:', '', 'Interface       Errdisable reason       Time left(sec)', '---------       -----------------       --------------');
     const most = sw.halozat ? sw.halozat.ora.ido : 0;
@@ -274,6 +275,7 @@ export function stpGlobalisSorok(sw) {
   const st = sw.stp;
   const s = [];
   if (st.errdisable.bpduguard) s.push('errdisable recovery cause bpduguard');
+  if (sw.psRecovery) s.push('errdisable recovery cause psecure-violation');
   if (st.errdisable.idokoz !== 300) s.push(`errdisable recovery interval ${st.errdisable.idokoz}`);
   s.push(`spanning-tree mode ${st.mod}`);
   if (st.portfastAlap) s.push('spanning-tree portfast default');

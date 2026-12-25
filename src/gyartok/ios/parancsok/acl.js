@@ -25,6 +25,7 @@ import { routerPort } from '../../../modell/router.js';
 import { l3Portok } from '../../../mag/l3.js';
 import { ipSzam } from '../../../mag/ip.js';
 import { portFent } from '../../../mag/utvonal.js';
+import { bizt, jelszoSzoveg, vonalSorok } from '../biztonsag.js';
 
 const EXEC = ['felhasznalo', 'priv'];
 const IF_MODOK = ['konfig-if', 'konfig-if-tartomany'];
@@ -362,6 +363,11 @@ function vty(r) {
   return r.vty;
 }
 
+/** Az éppen szerkesztett vonal: a konzol vagy a VTY. */
+function vonal(ctx) {
+  return ctx.kontextus.vonal === 'con' ? bizt(ctx.eszkoz).con : vty(ctx.eszkoz);
+}
+
 const LINE = { szo: 'line', sugo: 'Vonalak (konzol, távoli elérés) beállítása' };
 const VTY = { szo: 'vty', sugo: 'A távoli elérés (Telnet, SSH) vonalai' };
 const vonalBelep = (ctx, { elso, utolso }) => {
@@ -394,7 +400,7 @@ const lineParancsok = [
     modok: ['konfig-line'],
     szavak: [{ szo: 'transport', sugo: 'A vonal protokolljai' }, { szo: 'input', sugo: 'Milyen protokollal lehet bejelentkezni' }, { szo: m, sugo }],
     vegrehajt(ctx) {
-      vty(ctx.eszkoz).transport = m;
+      vonal(ctx).transport = m;
     },
   })),
   {
@@ -402,28 +408,30 @@ const lineParancsok = [
     szavak: [{ szo: 'transport', sugo: 'A vonal protokolljai' }, { szo: 'input', sugo: 'Milyen protokollal lehet bejelentkezni' },
       { szo: 'telnet', sugo: 'Telnet' }, { szo: 'ssh', sugo: 'és SSH' }],
     vegrehajt(ctx) {
-      vty(ctx.eszkoz).transport = 'telnet ssh';
+      vonal(ctx).transport = 'telnet ssh';
     },
   },
   {
     modok: ['konfig-line'],
     szavak: [{ szo: 'login', sugo: 'Bejelentkezés jelszóval' }],
     vegrehajt(ctx) {
-      vty(ctx.eszkoz).login = 'line';
+      vonal(ctx).login = 'line';
     },
   },
   {
     modok: ['konfig-line'],
     szavak: [{ szo: 'login', sugo: 'Bejelentkezés' }, { szo: 'local', sugo: 'A helyi felhasználókkal (username …)' }],
     vegrehajt(ctx) {
-      vty(ctx.eszkoz).login = 'local';
+      vonal(ctx).login = 'local';
     },
   },
   {
     modok: ['konfig-line'],
     szavak: [{ szo: 'password', sugo: 'A vonal jelszava' }, { param: 'szo', kulcs: 'jelszo', nev: 'LINE', sugo: 'A jelszó' }],
     vegrehajt(ctx, { jelszo }) {
-      vty(ctx.eszkoz).jelszo = jelszo;
+      const min = bizt(ctx.eszkoz).minHossz;
+      if (jelszo.length < min) return ctx.kiir(`% Password too short - must be at least ${min} characters. Password configuration failed`);
+      vonal(ctx).jelszo = jelszo;
     },
   },
 ];
@@ -483,7 +491,8 @@ export function vtyKonfigSorok(r) {
   const v = r.vty || { accessClass: '', transport: 'all' };
   const s = ['line vty 0 4'];
   if (v.accessClass) s.push(` access-class ${v.accessClass} in`);
-  if (v.jelszo) s.push(` password ${v.jelszo}`);
+  if (r.biztonsag) s.push(...vonalSorok(r, r.biztonsag.vty));
+  if (v.jelszo) s.push(` password ${jelszoSzoveg(r, v.jelszo)}`);
   s.push(v.login === 'local' ? ' login local' : ' login');
   if (v.transport !== 'all') s.push(` transport input ${v.transport}`);
   return s;
@@ -505,8 +514,10 @@ export function showIpInterface(r, nev = null) {
       continue;
     }
     const h = prefixH(p.maszk);
-    s.push(`  Internet address is ${p.ip}/${h}`, '  Broadcast address is 255.255.255.255', '  Address determined by setup command',
-      `  MTU is ${p.mtu || 1500} bytes`, '  Helper address is not set', '  Directed broadcast forwarding is disabled',
+    s.push(`  Internet address is ${p.ip}/${h}`, '  Broadcast address is 255.255.255.255', p.dhcpKliens ? '  Address determined by DHCP' : '  Address determined by setup command',
+      `  MTU is ${p.mtu || 1500} bytes`,
+      ...(p.helperek && p.helperek.length ? p.helperek.map((x) => `  Helper address is ${x}`) : ['  Helper address is not set']),
+      '  Directed broadcast forwarding is disabled',
       '  Outgoing Common access list is not set ', `  Outgoing access list is ${p.aclKi || 'not set'}`,
       '  Inbound Common access list is not set ', `  Inbound  access list is ${p.aclBe || 'not set'}`,
       '  Proxy ARP is enabled', '  Local Proxy ARP is disabled', '  Security level is default', '  Split horizon is enabled',

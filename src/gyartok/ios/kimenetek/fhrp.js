@@ -116,7 +116,8 @@ export function trackKonfigSorok(r) {
   const s = [];
   for (const n of Object.keys(r.trackek || {}).map(Number).sort((a, b) => a - b)) {
     const t = r.trackek[n];
-    if (t.tipus === 'vonal') s.push(`track ${n} interface ${t.interfesz} line-protocol`);
+    if (t.tipus === 'sla') s.push(`track ${n} ip sla ${t.sla} reachability`);
+    else if (t.tipus === 'vonal') s.push(`track ${n} interface ${t.interfesz} line-protocol`);
     else if (t.tipus === 'ip-routing') s.push(`track ${n} interface ${t.interfesz} ip routing`);
     else if (t.csalad === 6) s.push(`track ${n} ipv6 route ${t.halozat}/${t.hossz} reachability`);
     else s.push(`track ${n} ip route ${t.halozat} ${t.maszk} reachability`);
@@ -325,6 +326,7 @@ function trackKovetok(r, n) {
       if (g.track.some((t) => t.obj === n)) l.push(`    ${g.proto.toUpperCase()} ${p.nev} ${g.szam}`);
     }
   }
+  if (r.statikus.some((x) => x.track === n)) l.push('    Static IP Routing 0');
   return l;
 }
 
@@ -335,7 +337,8 @@ export function showTrack(r, szam = null) {
     const t = r.trackek[n];
     const fent = trackFent(r, n);
     s.push(`Track ${n}`);
-    if (t.tipus === 'vonal') s.push(`  Interface ${t.interfesz} line-protocol`, `  Line protocol is ${fent ? 'Up' : 'Down'}`);
+    if (t.tipus === 'sla') s.push(`  IP SLA ${t.sla} reachability`, `  Reachability is ${fent ? 'Up' : 'Down'}`);
+    else if (t.tipus === 'vonal') s.push(`  Interface ${t.interfesz} line-protocol`, `  Line protocol is ${fent ? 'Up' : 'Down'}`);
     else if (t.tipus === 'ip-routing') s.push(`  Interface ${t.interfesz} IP routing`, `  IP routing is ${fent ? 'Up' : 'Down'}`);
     else if (t.csalad === 6) s.push(`  IPv6 route ${t.halozat}/${t.hossz} reachability`, `  Reachability is ${fent ? 'Up' : 'Down'}`);
     else s.push(`  IP route ${t.halozat} ${t.maszk} reachability`, `  Reachability is ${fent ? 'Up' : 'Down'}`);

@@ -90,7 +90,7 @@ export class RouterOsMunkamenet {
     if (this.allapot === 'megszakadt') return 'C:\\>';
     const menu = this.ut.length ? `/${this.ut.join('/')}` : '';
     const vege = this.safeMode ? '<SAFE>' : '>';
-    return `[${this.eszkoz.felhasznalo}@${this.eszkoz.hostname}] ${menu}${vege} `;
+    return `[${this.felhasznalo || this.eszkoz.felhasznalo}@${this.eszkoz.hostname}] ${menu}${vege} `;
   }
 
   tortenet() {
@@ -114,6 +114,10 @@ export class RouterOsMunkamenet {
     }
     if (this.allapot === 'megszakadt') return { kimenet: this.pcParancs(sor), lapozhato: false };
     this.utolsoKanonikus = '';
+    if (this.bezar && /^\/?(quit|exit)$/i.test(sor.trim())) {
+      this.bezar();
+      return { kimenet: ['interrupted'], lapozhato: false };
+    }
     if (sor.trim() === '') return { kimenet: [], lapozhato: false };
     if (this.tortenetLista[this.tortenetLista.length - 1] !== sor) this.tortenetLista.push(sor);
     while (this.tortenetLista.length > TORTENET_MERET) this.tortenetLista.shift();
@@ -131,6 +135,7 @@ export class RouterOsMunkamenet {
     if (r.valtozott && this.eszkoz.halozat) this.eszkoz.halozat.esemeny({ tipus: 'allapot' });
     this.ertesit();
     if (r.valtozott) this.kapcsolatEllenoriz();
+    if (r.ujraindult && this.bezar) this.bezar();
     return { kimenet: r.kimenet || [], lapozhato: false };
   }
 

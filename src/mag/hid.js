@@ -26,6 +26,7 @@ import { hidKeres, sorVlanjai } from '../modell/mikrotik.js';
 import { routerFogad } from './router.js';
 import { l3Portok } from './l3.js';
 import { stpFogad, stpAllapot, stpHurok } from './stp.js';
+import { hidSzuroAtenged } from './hid-szuro.js';
 
 /** A MAC-bejegyzések élettartama (a RouterOS alapértéke: ageing-time=5m). */
 export const HID_MAC_ELETKOR = 300000;
@@ -151,6 +152,8 @@ export function hidMacTabla(sw) {
 }
 
 function macTanul(sw, hid, vlan, mac, port, ido) {
+  const hp = hidPortja(sw, port);
+  if (hp && hp.tanulas === 'no') return; // learn=no: ezen a porton nem tanul címeket
   const t = hidMacTabla(sw);
   const v = vlan === null ? 0 : vlan;
   const b = t.find((x) => x.hid === hid.nev && x.vlan === v && x.mac === mac);
@@ -204,17 +207,43 @@ function tovabbit(h, sw, hid, forras, vlan, keret) {
     } else {
       celok = [hid.nev, ...sw.hidPortok.filter((hp) => hp.hid === hid.nev && !hp.letiltva).map((hp) => hp.interfesz)]
         .filter((n) => n !== forras);
+      // unknown-unicast-flood=no: ismeretlen célú (nem szórás, nem csoport) keretet nem kap a port.
+      const egyedi = keret.celMac !== SZORAS && parseInt(keret.celMac.slice(0, 2), 16) % 2 === 0;
+      if (egyedi) celok = celok.filter((n) => n === hid.nev || hidPortja(sw, n).ismeretlenElaraszt !== false);
     }
   }
+  // /interface bridge dhcp-snooping=yes: szerverválasz csak trusted porton jöhet, a kérés csak trusted port felé megy.
+  const dhcp = hid.dhcpSnooping && keret.tipus === 'ipv4' && keret.adat.protokoll === 'udp' && keret.adat.udp.dhcp;
+  if (dhcp && forras !== hid.nev) {
+    const be = sw.portok.find((x) => x.nev === forras);
+    const keres = dhcp.tipus === 'discover' || dhcp.tipus === 'request';
+    if (!keres && !hidPortja(sw, forras).megbizhato) {
+      h.eldob(sw, be, keret, `DHCP snooping: a(z) ${forras} port nem megbízható (trusted=no), ezért az innen jövő DHCP-szerver üzenetet eldobta.`);
+      return;
+    }
+    if (keres) {
+      celok = celok.filter((n) => n === hid.nev || (hidPortja(sw, n) && hidPortja(sw, n).megbizhato));
+      if (!celok.some((n) => n !== hid.nev)) h.eldob(sw, be, keret, 'DHCP snooping: a kliens kérése csak trusted port felé mehet, de a bridge-en nincs ilyen.');
+    }
+  }
+  let szurve = false;
+  const szurt = (lanc) => {
+    if (forras === hid.nev || hidSzuroAtenged(sw, lanc, forras, keret)) return false;
+    if (!szurve) h.eldob(sw, sw.portok.find((x) => x.nev === forras), keret, `${sw.hostname}: egy bridge-szűrő szabály (drop) eldobta a(z) ${forras} porton érkezett keretet.`);
+    szurve = true;
+    return true;
+  };
   for (const cel of celok) {
     const ki = hidKi(sw, hid, vlan, cel, keret.vlan);
     if (!ki.ok) continue;
     if (cel === hid.nev) {
+      if (szurt('input')) continue;
       cpuFogad(h, sw, hid, ki.cimke, keret);
       continue;
     }
     const p = sw.portok.find((x) => x.nev === cel);
     if (!p || !p.fent || stpAllapot(sw, p, vlan) !== 'fwd') continue;
+    if (szurt('forward')) continue;
     h.kuld(sw, p, { ...keret, vlan: ki.cimke });
   }
 }

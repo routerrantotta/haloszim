@@ -13,9 +13,10 @@
  * no-defaults=yes után): nincs bridge, nincs cím, minden port engedélyezve.
  */
 
+import { ujOspf, ujOspfPort } from './router.js';
 import { ujRouter4331, ujRouterPort } from './router.js';
 import { ujAlinterfesz } from '../mag/alinterfesz.js';
-import { maszkSzoveg } from '../mag/ip.js';
+import { maszkSzoveg, ipSzam, halozatSzam } from '../mag/ip.js';
 import { mtUtSzinkron } from './mikrotik.js';
 import { MT_SZOLGALTATASOK } from '../mag/router.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, eui64LinkLocal } from '../mag/ipv6.js';
@@ -66,6 +67,7 @@ export function ujMtRouter(b = {}) {
     macTabla: [],
     /** @type {MtIpCim[]} /ip address */
     ipCimek: [],
+    mtOspf: { peldanyok: [], teruletek: [], tartomanyok: [], sablonok: [] },
     /** /ip route (statikus): { dst: '192.168.20.0/24', gateway: '10.0.0.2' | interfész, komment, letiltva } */
     mtUtak: [],
     /** /ip firewall address-list: { lista, cim, hossz, komment, letiltva, ido } */
@@ -80,6 +82,13 @@ export function ujMtRouter(b = {}) {
     mtSzurok: [],
     /** /ip firewall nat: a címfordító szabályok sorrendben (mag/nat.js) */
     mtNat: [],
+    /** DHCP: /ip pool, /ip dhcp-server [network | lease], /ip dhcp-relay, /ip dhcp-client (mag/dhcp.js) */
+    mtPoolok: [],
+    mtDhcpHalozatok: [],
+    mtDhcpSzerverek: [],
+    mtLeasek: [],
+    mtRelayk: [],
+    mtDhcpKliensek: [],
     /** /interface vrrp: { nev, interfesz, vrid, prio, interval (ms), preempt, auth, jelszo, verzio, v3proto, komment, letiltva } */
     vrrpIfek: [],
     /** /ipv6 address: { cim, hossz, interfesz, komment, letiltva } */
@@ -133,8 +142,9 @@ export function mtCimSzinkron(r) {
   const valtozott = [];
   for (const p of r.portok) {
     const c = r.ipCimek.find((x) => x.interfesz === p.nev && !x.letiltva);
-    const ip = c ? c.cim : '';
-    const maszk = c ? maszkSzoveg(c.hossz) : '';
+    const k = (r.mtDhcpKliensek || []).find((x) => x.interfesz === p.nev && !x.letiltva && x.berlet);
+    const ip = c ? c.cim : k ? k.berlet.ip : '';
+    const maszk = c ? maszkSzoveg(c.hossz) : k ? k.berlet.maszk : '';
     if (p.ip !== ip || p.maszk !== maszk) {
       p.ip = ip;
       p.maszk = maszk;
@@ -143,6 +153,7 @@ export function mtCimSzinkron(r) {
     }
   }
   mtVrrpSzinkron(r);
+  mtOspfSzinkron(r);
   return valtozott;
 }
 
@@ -173,6 +184,7 @@ export function mtIpv6Szinkron(r) {
       e.kovetkezo = ipv6Szoveg(ipv6Elemez(gw[0]));
       if (gw[1]) e.interfesz = gw[1];
     } else e.interfesz = u.gateway;
+    if (u.tav !== undefined) e.ad = u.tav;
     r.statikus6.push(e);
   }
 }
@@ -225,6 +237,8 @@ export function mtVrrpSzinkron(r) {
 export function mtRouterMentes(r) {
   const m = JSON.parse(JSON.stringify({
     hostname: r.hostname, ipCimek: r.ipCimek, mtUtak: r.mtUtak, cimListak: r.cimListak, bgpPeldanyok: r.bgpPeldanyok, bgpKapcsolatok: r.bgpKapcsolatok, mtRoutingSzurok: r.mtRoutingSzurok, mtNat: r.mtNat, vlanIfek: r.vlanIfek, vrrpIfek: r.vrrpIfek, ipv6Cimek: r.ipv6Cimek, mtUtak6: r.mtUtak6,
+    mtPoolok: r.mtPoolok, mtDhcpHalozatok: r.mtDhcpHalozatok, mtDhcpSzerverek: r.mtDhcpSzerverek, mtRelayk: r.mtRelayk, mtDhcpKliensek: r.mtDhcpKliensek,
+    mtStatikusLeasek: (r.mtLeasek || []).filter((l) => !l.dinamikus),
   }));
   m.portok = r.portok.filter((p) => !p.al).map((p) => ({ nev: p.nev, leallitva: p.leallitva, komment: p.komment }));
   return m;
@@ -245,6 +259,13 @@ export function mtRouterVisszaallit(r, m) {
   r.vrrpIfek = m.vrrpIfek || [];
   r.ipv6Cimek = m.ipv6Cimek || [];
   r.mtUtak6 = m.mtUtak6 || [];
+  r.mtPoolok = m.mtPoolok || [];
+  r.mtDhcpHalozatok = m.mtDhcpHalozatok || [];
+  r.mtDhcpSzerverek = m.mtDhcpSzerverek || [];
+  r.mtRelayk = m.mtRelayk || [];
+  r.mtDhcpKliensek = m.mtDhcpKliensek || [];
+  r.mtLeasek = [...(m.mtStatikusLeasek || []), ...(r.mtLeasek || []).filter((l) => l.dinamikus)];
+  mtUtSzinkron(r);
   mtVlanSzinkron(r);
   const valtozott = [];
   for (const mp of m.portok) {
@@ -257,4 +278,73 @@ export function mtRouterVisszaallit(r, m) {
   }
   mtCimSzinkron(r);
   return valtozott;
+}
+
+/**
+ * A /routing ospf beállításaiból a motor OSPF-folyamatai (r.ospf: v2, r.ospf6: v3) és az interfészek OSPF-mezői.
+ * A RouterOS-ben az interfész-sablon (interface-template) köti az interfészt a területhez.
+ */
+export function mtOspfSzinkron(r) {
+  const c = r.mtOspf;
+  if (!c) return;
+  for (const cs of [4, 6]) {
+    const kulcs = cs === 4 ? 'ospf' : 'ospf6';
+    const peld = c.peldanyok.find((p) => p.verzio === (cs === 4 ? '2' : '3') && !p.letiltva);
+    for (const p of r.portok) p[kulcs] = ujOspfPort();
+    if (!peld) {
+      r[kulcs] = null;
+      continue;
+    }
+    const o = ujOspf(1);
+    o.mtNev = peld.nev;
+    o.routerId = peld.routerId || '';
+    o.alapUtvonal = peld.alapUtvonal === 'always' ? 'always' : peld.alapUtvonal === 'if-installed' ? 'originate' : '';
+    for (const mit of (peld.redistribute || '').split(',').filter(Boolean)) o.ujraeloszt[mit] = { metrika: null };
+    const teruletek = c.teruletek.filter((t) => t.peldany === peld.nev && !t.letiltva);
+    const szama = (nev) => {
+      const t = teruletek.find((x) => x.nev === nev);
+      return t ? ipSzam(t.areaId) >>> 0 : null;
+    };
+    for (const t of teruletek) {
+      const T = ipSzam(t.areaId) >>> 0;
+      if (T === 0) continue;
+      o.teruletek[T] = {
+        tipus: t.tipus === 'default' ? '' : t.tipus, nincsOsszegzes: !!t.nincsOsszegzes, alapKoltseg: t.alapKoltseg ?? 1,
+        nssaAlap: false, tartomanyok: [], virtualLink: [],
+      };
+    }
+    for (const x of c.tartomanyok) {
+      const T = szama(x.terulet);
+      if (T === null || x.letiltva || !x.prefix || x.prefix.includes(':') !== (cs === 6)) continue;
+      if (!o.teruletek[T]) o.teruletek[T] = { tipus: '', nincsOsszegzes: false, alapKoltseg: 1, nssaAlap: false, tartomanyok: [], virtualLink: [] };
+      o.teruletek[T].tartomanyok.push({ prefix: x.prefix, nemHirdet: x.hirdet === false, koltseg: x.koltseg });
+    }
+    for (const s of c.sablonok) {
+      const T = szama(s.terulet);
+      if (T === null || s.letiltva) continue;
+      if (s.tipus === 'virtual-link') {
+        const at = szama(s.vlTerulet);
+        if (at === null || !s.vlSzomszed || !o.teruletek[at]) continue;
+        o.teruletek[at].virtualLink.push(s.vlSzomszed);
+        continue;
+      }
+      const halozatok = (s.halozatok || '').split(',').filter((h) => h && h.includes(':') === (cs === 6));
+      for (const p of r.portok) {
+        const nevvel = (s.interfeszek || []).includes(p.nev);
+        const cimmel = cs === 4 && p.ip && halozatok.some((h) => {
+          const [cim, hossz] = h.split('/');
+          return halozatSzam(ipSzam(p.ip), Number(hossz)) === halozatSzam(ipSzam(cim), Number(hossz));
+        });
+        if (!nevvel && !cimmel) continue;
+        if (p[kulcs].folyamat !== null) continue;
+        Object.assign(p[kulcs], {
+          folyamat: 1, terulet: T, koltseg: s.koltseg || 1, prioritas: s.prioritas ?? 128,
+          halozatTipus: s.tipus === 'ptp' ? 'point-to-point' : '',
+        });
+        if (s.passziv) o.passziv.push(p.nev);
+      }
+    }
+    r[kulcs] = o;
+    if (cs === 6) r.ipv6Routing = true;
+  }
 }

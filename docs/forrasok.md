@@ -428,6 +428,14 @@ a weboldal saját leckéinek mintakimeneteit követik; gyártói dokumentáció 
   időkorlátokkal fut (TCP established 1 nap, UDP 10 s / 3 perc, ICMP 10 s); az „untracked” állapot nem fordul elő.
 - A kapcsolatkövetés közös motor (src/mag/tuzfal.js); a Cisco csak a ZBF `inspect` által engedett kapcsolatokat jegyzi fel.
 
+## Többterületű OSPF (v0.30)
+
+A parancsnevek és a kimenetek formája emlékezetből készült, gyártói dokumentáció szövege nélkül. **Mind ellenőrizendő** valódi eszközön:
+
+- IOS: `show ip ospf database` (Summary, ASB, Type-7, Type-5 szakaszok, IPv6 változat), `show ip ospf virtual-links`, `show ip ospf neighbor` OSPF_VL sorok, `O IA` / `O E2` / `O*N2` jelölés.
+- RouterOS 7: `/routing ospf area|area range|interface-template|neighbor|lsa print` kimenete és mezőnevei; NSSA `no-summaries=yes` esetén küldött alapútvonal; `lo` interfész teljes maszkkal hirdetve.
+- Egyszerűsítés: a virtual link LSA-cseréje közvetlen átadás (nem valódi csomag); külső útvonal csak E2 / N2.
+
 ## Szándékos egyszerűsítések (v0.12-től, BGP)
 
 - Csak IPv4 unicast, egy BGP-folyamat routerenként. Nincs valódi TCP-kapcsolat: a BGP-üzenetek (OPEN, KEEPALIVE,
@@ -588,3 +596,58 @@ a `/ping … ttl= size=` (SIZE oszlop, „TTL exceeded” állapot) és a `/tool
 Egyszerűsítések: a MikroTik gyári ARP-időkorlát (auto) itt „nem évül el”; a traceroute ugrásonként 3 próbát küld, 5 válasz nélküli ugrás után abbahagyja;
 az ARP-bejegyzés öregedése a használatkor derül ki, nem óramű törli; L3 switch (3560) ARP-parancsai még nincsenek.
 A feladatok szövege saját megfogalmazás.
+
+## v0.25, Alapbeállítás és SSH (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: a `show running-config` / `show startup-config` jelszó-, username-, banner- és line-sorai, a `reload` és a `copy running-config startup-config` kérdései,
+a `crypto key generate rsa` és `show ip ssh` kimenete, a konzol- és SSH-belépés üzenetei (% Bad secrets, % No password set, Permission denied),
+a RouterOS `/user print`, `/file print`, `/system note`, `/system backup save`, `/export file=` és `/system reboot` kimenete és kérdései.
+
+Az `enable secret` hash-e és a 7-es típusú jelszó NEM a valódi algoritmus, csak a formát utánozza. A feladat szövege saját megfogalmazás.
+
+## v0.26, DHCP (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: a `show ip dhcp binding` / `pool` / `conflict` / `server statistics` kimenete, a `debug ip dhcp server packet` sorai, a DHCP sorai a running-configban,
+a `%DHCP-6-ADDRESS_ASSIGN` üzenet, a RouterOS `/ip pool`, `/ip dhcp-server` (network, lease), `/ip dhcp-relay`, `/ip dhcp-client` print és export formája, a `/log` dhcp sorai,
+a Windows `ipconfig /renew` hibaüzenete és az `ipconfig /all` DHCP-sorai.
+
+Egyszerűsítések: nincs ping a kiosztás előtt (nincs ütközés-érzékelés), a megújítás teljes DORA, a bérlet nem jár le, a router saját DHCP-kezelése előtt nincs bejövő ACL,
+a switchen (L2, L3) nincs DHCP-szerver / relay, DHCP snooping nincs. A feladatok szövege saját megfogalmazás.
+
+## v0.27, statikus routing (emlékezet alapján, valódi eszközön NEM ellenőrizve)
+
+Minden sor ellenőrizendő: `show ip route` tartalék útvonallal, `show track`, `show ip sla statistics`, az `ip sla` és `track` sorai a running-configban,
+a RouterOS `/ip route print` jelzői (A, s, +) és DISTANCE oszlopa, `/ip route export`, `/ipv6 route print`, a check-gateway észlelési ideje.
+
+Egyszerűsítések: az ECMP csomagonként oszt el (a valódi eszközök folyamonként), az IP SLA csak icmp-echo. A feladatok szövege saját megfogalmazás.
+
+## v0.28, port security (emlékezet és a saját leckék alapján, valódi eszközön NEM ellenőrizve)
+
+Saját anyag: a `l2-1-port-security` és a `mikrotik-biztonsag-1-l2-vedelmek` lecke. Minden sor ellenőrizendő: `show port-security` (interface, address), `show errdisable recovery`,
+`show interfaces status err-disabled`, a %PORT_SECURITY / %PM naplóüzenetek, a port security sorai és sorrendje a running-configban, a „Command rejected” üzenetek,
+a RouterOS `/interface bridge filter print` / `print stats` / `export` formája.
+
+Egyszerűsítések: a sticky és kézi címek nem évülnek el, a restrict napló legfeljebb másodpercenként egy, a bridge-szűrő bájtszámlálója keretenként 60-at számol.
+A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladatok szövege saját megfogalmazás.
+
+## v0.29, DHCP snooping és DAI (emlékezet alapján, valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- IOS show kimenetek (`show ip dhcp snooping [binding]`, `show ip arp inspection …`), a %DHCP_SNOOPING, %SW_DAI és %PM naplóüzenetek formája és sorrendje.
+- A router „relay information option exists, but giaddr is zero” debug üzenete.
+- RouterOS: az `/ip arp print` H jelzője a DHCP-ből felvett soroknál; reply-only mellett a router csak egyező statikus / DHCP-s párnak felel.
+
+## v0.31, NTP, syslog, SNMP (emlékezet és a saját leckék alapján, valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- IOS: `show clock`, `show ntp status`, `show ntp associations`, `show logging`, `show snmp …` kimenetek; a `%SYS-6-LOGGINGHOST_STARTSTOP` üzenet; az időbélyeg alakja szinkron után.
+- RouterOS 7: a `/system ntp`, `/system logging`, `/snmp` menük mezőnevei, a print és export alakja, a /log „link up / link down” bejegyzés.
+- Az SNMP-válaszok és hibaüzenetek alakja (snmpget / snmpwalk) a net-snmp eszközökét utánozza.
+- Az OID-k a szabványos MIB-II számok.
+
+## v0.32 – SPAN, port mirroring, NetFlow, Traffic Flow
+
+- MikroTik tükrözés és RSPAN: manual.mikrotik.com, „Marvell Prestera switch chip features” (a parancsok formája).
+- MikroTik Traffic Flow: manual.mikrotik.com, „Traffic Flow” (beállítások, target, verziók).
+- Cisco SPAN / RSPAN / NetFlow parancsok és `show` kimenetek: emlékezetből, saját megfogalmazású súgóval.
+  **Ellenőrizendő** valódi eszközön: `show monitor`, `show ip cache flow`, `show ip flow export`,
+  `show ip flow top-talkers`, `show flow monitor … cache`, a RouterOS `print` kimenetek.
+- Egyszerűsítések: az export néhány másodpercenként megy; a MikroTik tükör-célport a saját forgalmát is viszi.

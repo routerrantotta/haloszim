@@ -13,7 +13,7 @@
  *   { tipus: 'allapot' }                            – változott valami, amit ki kell rajzolni
  */
 
-import { Ora, naploIdobelyeg } from './ido.js';
+import { Ora } from './ido.js';
 import { kapcsoloFogad, macTorolPort } from './kapcsolas.js';
 import { hidFogad } from './hid.js';
 import { vegpontFogad } from './vegpont.js';
@@ -29,6 +29,9 @@ import { alinterfeszek } from './alinterfesz.js';
 import { stpPortValtozott } from './stp.js';
 import { csatornaPortValtozott, logikaiPort, logikaiSzomszed, tagValaszt } from './etherchannel.js';
 import { linkParam, kezi } from './linkparam.js';
+import { psLinkLe } from './portbiztonsag.js';
+import { esemenyNaplo } from './felugyelet.js';
+import { tukroz, tukorFogad, spanCelE } from './tukrozes.js';
 
 /** Ennyi idő után jön a „link up” üzenet a bekapcsolt porton (ms). */
 export const LINK_FEL_IDO = 1000;
@@ -114,8 +117,9 @@ export class Halozat {
   /** Időbélyeges konzolüzenet egy eszközön (a nézet a konzoljára írja). */
   naplo(eszkoz, uzenet) {
     // A PC-nek nincs konzolja; a RouterOS a link-üzeneteket csak a naplóba (/log) írja, a konzolra nem.
-    if (eszkoz.tipus === 'pc' || eszkoz.gyarto === 'mikrotik') return;
-    this.esemeny({ tipus: 'naplo', eszkoz, sor: `${naploIdobelyeg(this.ora.ido)}: ${uzenet}` });
+    if (eszkoz.tipus === 'pc') return;
+    const sor = esemenyNaplo(this, eszkoz, uzenet);
+    if (sor) this.esemeny({ tipus: 'naplo', eszkoz, sor });
   }
 
   /**
@@ -135,6 +139,11 @@ export class Halozat {
     }
     const k = this.kabelVege(eszkoz, port);
     if (!k) return;
+    if (eszkoz.tipus === 'switch' && !keret.tukor) {
+      // SPAN-célport: csak a tükrözött másolatok mehetnek ki rajta.
+      if (spanCelE(eszkoz, port.nev)) return;
+      tukroz(this, eszkoz, port, keret, 'tx');
+    }
     const tul = k.a.eszkoz === eszkoz && k.a.port === port ? k.b : k.a;
     // Duplex mismatch: a link fent van, de minden második keret elvész (ütközés / CRC-hiba), a számlálók nőnek.
     if (kezi(k.a.port, k.b.port) && keret.tipus !== 'stp' && keret.tipus !== 'vtp') {
@@ -162,6 +171,11 @@ export class Halozat {
   /** @private – egy keret megérkezett egy portra */
   fogad(eszkoz, port, keret) {
     if (!port.fent) return;
+    if (eszkoz.tipus === 'switch') {
+      if (keret.tukor) return tukorFogad(this, eszkoz, port, keret);
+      if (spanCelE(eszkoz, port.nev)) return this.eldob(eszkoz, port, keret, `${eszkoz.hostname} ${port.rovid}: SPAN-célport – a ráérkező forgalmat a switch eldobja.`);
+      tukroz(this, eszkoz, port, keret, 'rx');
+    }
     // Kötegelt tagport: a keret a logikai porton érkezettnek számít (a nem kötegelt tag sima port marad).
     if (port.csatornaBe) {
       port = logikaiPort(eszkoz, port);
@@ -219,7 +233,7 @@ export class Halozat {
     }
     for (const e of k.fuggo) this.ora.lemond(e);
     k.fuggo = [];
-    const kell = !k.a.port.leallitva && !k.b.port.leallitva && linkParam(k.a.port, k.b.port).fent;
+    const kell = !k.a.port.leallitva && !k.b.port.leallitva && !k.a.port.errdisabled && !k.b.port.errdisabled && linkParam(k.a.port, k.b.port).fent;
     const vegek = [k.a, k.b];
     const csatornaSzol = () => { for (const v of vegek) csatornaPortValtozott(this, v.eszkoz, v.port); };
 
@@ -229,6 +243,7 @@ export class Halozat {
           v.port.fent = false;
           if (v.eszkoz.tipus === 'switch') {
             macTorolPort(v.eszkoz, v.port.nev);
+            psLinkLe(v.eszkoz, v.port);
             stpPortValtozott(v.eszkoz, v.port);
             if (v.eszkoz.arpTabla) szomszedTorol(v.eszkoz, v.port.nev); // L3 switch: a routolt port szomszédai is elvesznek
           }
@@ -245,7 +260,7 @@ export class Halozat {
             fhrpPortValtozott(this, v.eszkoz);
           }
           // A túloldalon (ahol nem kapcsolták le) a fizikai link is leesik.
-          if (!v.port.leallitva) this.naplo(v.eszkoz, `%LINK-3-UPDOWN: Interface ${v.port.nev}, changed state to down`);
+          if (!v.port.leallitva || v.eszkoz.gyarto === 'mikrotik') this.naplo(v.eszkoz, `%LINK-3-UPDOWN: Interface ${v.port.nev}, changed state to down`);
         }
         k.fuggo.push(this.ora.utemez(PROTOKOLL_LE_IDO, () => {
           for (const v of vegek) {

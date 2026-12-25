@@ -16,6 +16,7 @@
  * Gyári állapot (defconf): minden port a „bridge” nevű bridge-ben, a bridge-en 192.168.88.1/24.
  */
 
+import { utFigyeloIndit } from '../mag/utfigyelo.js';
 import { macNevbol } from '../mag/ethernet.js';
 import { maszkSzoveg } from '../mag/ip.js';
 import { ujStp } from '../mag/stp.js';
@@ -153,6 +154,7 @@ export function ujCrs326(b = {}) {
  * A gateway lehet IP-cím (következő ugrás) vagy interfész neve.
  */
 export function mtUtSzinkron(r) {
+  if ((r.mtUtak || []).some((u) => u.figyeles && !u.letiltva)) utFigyeloIndit(r.halozat);
   r.statikus = [];
   for (const u of r.mtUtak || []) {
     if (u.letiltva) continue;
@@ -160,7 +162,15 @@ export function mtUtSzinkron(r) {
     const e = { halozat, maszk: maszkSzoveg(Number(hossz)) };
     if (/^\d+\.\d+\.\d+\.\d+$/.test(u.gateway)) e.kovetkezo = u.gateway;
     else e.interfesz = u.gateway;
+    if (u.tav !== undefined) e.ad = u.tav;
+    if (u.scope !== undefined) e.scope = u.scope;
+    if (u.celScope !== undefined) e.celScope = u.celScope;
+    if (u.figyeles) e.figyeles = u.figyeles;
     r.statikus.push(e);
+  }
+  // A DHCP-kliens alapértelmezett útvonala (dinamikus).
+  for (const k of r.mtDhcpKliensek || []) {
+    if (!k.letiltva && k.berlet && k.alapUt && k.berlet.atjaro) r.statikus.push({ halozat: '0.0.0.0', maszk: '0.0.0.0', kovetkezo: k.berlet.atjaro, dhcp: k.interfesz });
   }
 }
 

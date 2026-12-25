@@ -11,6 +11,8 @@
 
 import { vlanListaTomor } from './interfaces.js';
 import { stpGlobalisSorok, stpMstBlokk, stpPortSorok } from './stp.js';
+import { snoopGlobalisSorok, snoopPortSorok } from './snooping.js';
+import { spanKonfigSorok } from '../parancsok/megfigyeles.js';
 import { macPontos } from '../../../mag/ethernet.js';
 
 /**
@@ -29,9 +31,10 @@ export function konfiguracioTorzs(sw) {
   if (sw.l3 && sw.ipRouting) s.push('ip routing');
   if (sw.ecHash && sw.ecHash !== 'src-mac') s.push(`port-channel load-balance ${sw.ecHash}`);
   if (sw.macOregedes !== undefined) s.push(`mac address-table aging-time ${sw.macOregedes}`);
-  for (const b of (sw.macTabla || []).filter((x) => x.statikus).sort((a, c) => a.vlan - c.vlan || a.mac.localeCompare(c.mac))) {
+  for (const b of (sw.macTabla || []).filter((x) => x.statikus && !x.ps).sort((a, c) => a.vlan - c.vlan || a.mac.localeCompare(c.mac))) {
     s.push(`mac address-table static ${macPontos(b.mac)} vlan ${b.vlan} interface ${b.port}`);
   }
+  s.push(...snoopGlobalisSorok(sw));
   // A VTP-beállítás a vlan.dat-ban van; a running-configban csak transparent módban látszik.
   if (sw.vtpMod === 'transparent') {
     if (sw.vtpTartomany) s.push(`vtp domain ${sw.vtpTartomany}`);
@@ -48,6 +51,7 @@ export function konfiguracioTorzs(sw) {
       s.push(`vlan ${n}`);
       const v = sw.vlanok[n];
       if (v.nev !== 'VLAN' + String(n).padStart(4, '0')) s.push(` name ${v.nev}`);
+      if (v.rspan) s.push(' remote-span');
       s.push('!');
     }
   }
@@ -70,6 +74,18 @@ export function konfiguracioTorzs(sw) {
       else if (p.mod === 'dinamikus-kezdemenyezo') s.push(' switchport mode dynamic desirable');
       if (p.nonegotiate) s.push(' switchport nonegotiate');
     }
+    if (p.ps) {
+      const c = p.ps;
+      if (c.max !== 1) s.push(` switchport port-security maximum ${c.max}`);
+      if (c.be) s.push(' switchport port-security');
+      if (c.mod !== 'shutdown') s.push(` switchport port-security violation ${c.mod}`);
+      if (c.agingIdo) s.push(` switchport port-security aging time ${c.agingIdo}`);
+      if (c.agingTipus === 'inactivity') s.push(' switchport port-security aging type inactivity');
+      for (const a of c.cimek.filter((x) => x.tipus === 'configured')) s.push(` switchport port-security mac-address ${macPontos(a.mac)}`);
+      if (c.sticky) s.push(' switchport port-security mac-address sticky');
+      for (const a of c.cimek.filter((x) => x.tipus === 'sticky')) s.push(` switchport port-security mac-address sticky ${macPontos(a.mac)}`);
+    }
+    s.push(...snoopPortSorok(p));
     if (p.sebessegBeall) s.push(` speed ${p.sebessegBeall}`);
     if (p.duplexBeall) s.push(` duplex ${p.duplexBeall}`);
     if (p.logikai && p.minLinks > 1) s.push(` port-channel min-links ${p.minLinks}`);
@@ -93,6 +109,12 @@ export function konfiguracioTorzs(sw) {
     for (const r of sw.statikus) s.push(`ip route ${r.halozat} ${r.maszk} ${r.kovetkezo || r.interfesz}`);
     if (sw.statikus.length) s.push('!');
   }
+  for (const [nev, sorok] of Object.entries(sw.arpAclek || {})) {
+    s.push(`arp access-list ${nev}`);
+    for (const x of sorok) s.push(` ${x.muvelet} ip host ${x.ip} mac host ${macPontos(x.mac)}`);
+    s.push('!');
+  }
+  s.push(...spanKonfigSorok(sw));
   s.push('!', '!');
   s.push('line con 0', 'line vty 0 4', ' login', 'line vty 5 15', ' login', '!', 'end');
   return s;

@@ -14,6 +14,7 @@
  * A hibaüzenetek formája a valódi eszközt követi (docs/forrasok.md), a súgószövegek saját szövegek.
  */
 
+import { ciscoKliensKi } from '../../../mag/dhcp.js';
 import { SZO } from './alap.js';
 import { routerPort, loopbackLetrehoz, ujRip, portBeszur } from '../../../modell/router.js';
 import { ujAlinterfesz, alinterfeszek } from '../../../mag/alinterfesz.js';
@@ -174,6 +175,7 @@ const interfeszParancsokR = [
           return;
         }
       }
+      ciscoKliensKi(ctx.eszkoz, p);
       p.ip = cim;
       p.maszk = maszk;
       for (const k of Object.keys(ctx.eszkoz.arpTabla)) if (ctx.eszkoz.arpTabla[k].port === p.nev) delete ctx.eszkoz.arpTabla[k];
@@ -185,6 +187,7 @@ const interfeszParancsokR = [
     szavak: [SZO.no, IP, { szo: 'address', sugo: 'Az IPv4-cím törlése' }],
     vegrehajt(ctx) {
       for (const p of portjai(ctx)) {
+        ciscoKliensKi(ctx.eszkoz, p);
         p.ip = '';
         p.maszk = '';
       }
@@ -369,7 +372,7 @@ const interfeszParancsokR = [
 const KOVETKEZO4 = { param: 'ipv4', kulcs: 'kovetkezo', sugo: 'A következő ugrás (szomszéd router) címe' };
 const KIMENO = { param: 'interfesz', kulcs: 'interfesz', sugo: 'A kimenő interfész' };
 
-function ipRoute(ctx, { halozat, maszk, kovetkezo, interfesz }, torol) {
+function ipRoute(ctx, { halozat, maszk, kovetkezo, interfesz, ad, track }, torol) {
   const r = ctx.eszkoz;
   if (!ervenyesMaszk(maszk) && maszk !== '0.0.0.0') {
     ctx.kiir('%Inconsistent address and mask');
@@ -388,19 +391,25 @@ function ipRoute(ctx, { halozat, maszk, kovetkezo, interfesz }, torol) {
     && (s.kovetkezo || null) === (kovetkezo || null) && (s.interfesz || null) === (interfesz || null);
   if (torol) {
     const elotte = r.statikus.length;
-    r.statikus = r.statikus.filter((s) => !egyezik(s));
+    r.statikus = r.statikus.filter((s) => !(egyezik(s) && (ad === undefined || (s.ad || 1) === ad)));
     if (r.statikus.length === elotte) ctx.kiir('%No matching route to delete');
   } else {
     if (kovetkezo && r.portok.some((p) => p.ip === kovetkezo)) {
       ctx.kiir("%Invalid next hop address (it's this router)");
       return;
     }
-    if (!r.statikus.some(egyezik)) r.statikus.push({ halozat, maszk, kovetkezo, interfesz });
+    // Ugyanaz az útvonal új AD-vel vagy trackkel: a régi helyére lép.
+    const uj = { halozat, maszk, kovetkezo, interfesz };
+    if (ad !== undefined && ad !== 1) uj.ad = ad;
+    if (track !== undefined) uj.track = track;
+    const i = r.statikus.findIndex(egyezik);
+    if (i >= 0) r.statikus[i] = uj;
+    else r.statikus.push(uj);
   }
   valtozott(ctx, { csalad: 4 });
 }
 
-function ipv6Route(ctx, { pr, kovetkezo, interfesz }, torol) {
+function ipv6Route(ctx, { pr, kovetkezo, interfesz, ad }, torol) {
   const r = ctx.eszkoz;
   if (kovetkezo && linkLocalE(ipv6Elemez(kovetkezo)) && !interfesz) {
     ctx.kiir('% Interface has to be specified for a link-local nexthop');
@@ -412,16 +421,23 @@ function ipv6Route(ctx, { pr, kovetkezo, interfesz }, torol) {
   const egyezik = (s) => s.prefix === prefix && (s.kovetkezo || null) === (kovetkezo || null) && (s.interfesz || null) === (interfesz || null);
   if (torol) {
     const elotte = r.statikus6.length;
-    r.statikus6 = r.statikus6.filter((s) => !egyezik(s));
+    r.statikus6 = r.statikus6.filter((s) => !(egyezik(s) && (ad === undefined || (s.ad || 1) === ad)));
     if (r.statikus6.length === elotte) ctx.kiir('%No matching route to delete');
-  } else if (!r.statikus6.some(egyezik)) {
-    r.statikus6.push({ prefix, kovetkezo, interfesz });
+  } else {
+    const uj = { prefix, kovetkezo, interfesz };
+    if (ad !== undefined && ad !== 1) uj.ad = ad;
+    const i = r.statikus6.findIndex(egyezik);
+    if (i >= 0) r.statikus6[i] = uj;
+    else r.statikus6.push(uj);
   }
   valtozott(ctx, { csalad: 6 });
 }
 
 function utvonalParancsok() {
   const l = [];
+  const AD = { param: 'szam', kulcs: 'ad', min: 1, max: 255, sugo: 'Adminisztratív távolság (tartalék útvonalhoz: nagyobb szám)' };
+  const TRACKSZO = { szo: 'track', sugo: 'Az útvonal csak addig él, amíg a követett objektum fent van' };
+  const TRACKN = { param: 'szam', kulcs: 'track', min: 1, max: 1000, sugo: 'A track-objektum száma' };
   for (const torol of [false, true]) {
     const eleje = torol ? [SZO.no, IP, ROUTE] : [IP, ROUTE];
     const cel = [{ param: 'ipv4', kulcs: 'halozat', sugo: 'A célhálózat címe' }, { param: 'ipv4', kulcs: 'maszk', sugo: 'A célhálózat maszkja' }];
@@ -435,6 +451,12 @@ function utvonalParancsok() {
     l.push({ modok: ['konfig'], szavak: [...eleje6, pr, kov6], vegrehajt: (ctx, e) => ipv6Route(ctx, e, torol) });
     l.push({ modok: ['konfig'], szavak: [...eleje6, pr, KIMENO], vegrehajt: (ctx, e) => ipv6Route(ctx, e, torol) });
     l.push({ modok: ['konfig'], szavak: [...eleje6, pr, KIMENO, kov6], vegrehajt: (ctx, e) => ipv6Route(ctx, e, torol) });
+  }
+  // Ugyanezek a végén AD-vel, illetve (IPv4-en) track-kel.
+  for (const p of [...l]) {
+    const v4 = p.szavak.some((x) => x && x.szo === 'route') && p.szavak.some((x) => x && x.kulcs === 'maszk');
+    l.push({ ...p, szavak: [...p.szavak, AD] });
+    if (v4) l.push({ ...p, szavak: [...p.szavak, TRACKSZO, TRACKN] }, { ...p, szavak: [...p.szavak, AD, TRACKSZO, TRACKN] });
   }
   return l;
 }

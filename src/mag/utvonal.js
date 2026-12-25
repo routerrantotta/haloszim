@@ -99,10 +99,39 @@ export function kapcsoltPort4(r, ip) {
   return null;
 }
 
+/** A statikus útvonalhoz kötött figyelés (track / check-gateway) engedi-e az útvonalat. */
+function figyelesEngedi(r, s) {
+  if (s.figyeles === 'ping' && s.kovetkezo) {
+    const a = (r.gwAllapot || {})[s.kovetkezo];
+    if (a && a.le) return false;
+  }
+  if (s.track === undefined) return true;
+  const t = (r.trackek || {})[s.track];
+  if (!t) return true;
+  if (t.tipus === 'sla') return !!((r.slak || {})[t.sla] || {}).elerheto;
+  if (t.tipus === 'vonal' || t.tipus === 'ip-routing') {
+    const p = r.portok.find((x) => x.nev === t.interfesz);
+    return !!p && portFent(p);
+  }
+  return true;
+}
+
+/** Ugyanarra a hálózatra csak a legkisebb AD-jű használható statikus utak maradnak (egyenlő AD: ECMP). */
+function statikusFelvesz(t, e, ut, ad) {
+  if (!e) return void t.push({ ...ut.uj, ad, utak: [ut.ut] });
+  if (ad < e.ad) {
+    e.ad = ad;
+    e.utak = [ut.ut];
+  } else if (ad === e.ad) e.utak.push(ut.ut);
+}
+
 /** A statikus útvonalak, amelyek most használhatók. */
 function statikus4(r, alap) {
   const t = [];
-  for (const s of r.statikus) {
+  // A RouterOS rekurzív útvonalai (target-scope > 10) a többi statikus után jönnek.
+  const sorban = [...r.statikus].sort((a, b) => (a.celScope > 10) - (b.celScope > 10));
+  for (const s of sorban) {
+    if (!figyelesEngedi(r, s)) continue;
     const halozat = ipSzam(s.halozat);
     const hossz = prefixHossz(s.maszk);
     let ut = null;
@@ -112,13 +141,17 @@ function statikus4(r, alap) {
     } else {
       // Rekurzív keresés: a következő ugrás elérhető-e (statikus útvonalak nélkül).
       const kov = ipSzam(s.kovetkezo);
-      const talalt = legjobb4(alap, kov);
+      let talalt = legjobb4(alap, kov);
+      if (s.celScope > 10) {
+        // Rekurzív: olyan statikus útvonalon át is feloldható, amelynek a scope-ja belefér.
+        const segito = legjobb4(t.filter((x) => x.scope <= s.celScope), kov);
+        if (segito && (!talalt || segito.hossz > talalt.hossz)) talalt = segito;
+      }
       if (talalt) ut = { kovetkezo: kov, port: null };
     }
     if (!ut) continue;
-    let e = t.find((x) => x.halozat === halozat && x.hossz === hossz);
-    if (!e) t.push((e = { kod: 'S', halozat, hossz, ad: 1, metrika: 0, utak: [] }));
-    e.utak.push(ut);
+    const e = t.find((x) => x.halozat === halozat && x.hossz === hossz);
+    statikusFelvesz(t, e, { ut, uj: { kod: 'S', halozat, hossz, metrika: 0, scope: s.scope || 30 } }, s.ad || 1);
   }
   return t;
 }
@@ -144,7 +177,7 @@ export function tabla4(r, { ospfNelkul = false, bgpNelkul = false } = {}) {
     kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
   }));
   const ospf = ospfNelkul ? [] : ospfUtvonalak(r, 4).map((e) => ({
-    kod: 'O', alKod: e.alKod, halozat: e.halozat, hossz: e.hossz, ad: AD.O, metrika: e.metrika, utak: e.utak,
+    kod: 'O', alKod: e.alKod, osszeg: e.osszeg, halozat: e.halozat, hossz: e.hossz, ad: AD.O, metrika: e.metrika, utak: e.utak,
   }));
   const eigrp = eigrpUtvonalak(r, 4).map((e) => ({
     kod: 'D', halozat: e.halozat, hossz: e.hossz, ad: AD.D, metrika: e.metrika, utak: e.utak, osszegzes: e.osszegzes,
@@ -196,7 +229,7 @@ export function keres4(r, ip) {
     port = u2.port;
     if (u2.kovetkezo !== null) kov = u2.kovetkezo;
   }
-  if (!port) return null;
+  if (!port || port === 'Null0') return null;
   return { port, kovetkezo: kov === null ? ip : kov, bejegyzes: e };
 }
 
@@ -257,9 +290,8 @@ function statikus6(r, alap) {
     }
     if (!ut) continue;
     const halozat = ipv6Halozat(pr.cim, pr.hossz);
-    let e = t.find((x) => x.hossz === pr.hossz && ipv6EgyHalozat(x.halozat, halozat, 128));
-    if (!e) t.push((e = { kod: 'S', halozat, hossz: pr.hossz, ad: 1, metrika: 0, utak: [] }));
-    e.utak.push(ut);
+    const e = t.find((x) => x.hossz === pr.hossz && ipv6EgyHalozat(x.halozat, halozat, 128));
+    statikusFelvesz(t, e, { ut, uj: { kod: 'S', halozat, hossz: pr.hossz, metrika: 0 } }, s.ad || 1);
   }
   return t;
 }
@@ -271,7 +303,7 @@ export function tabla6(r, { ospfNelkul = false } = {}) {
     kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
   }));
   const ospf = ospfNelkul ? [] : ospfUtvonalak(r, 6).map((e) => ({
-    kod: 'O', alKod: e.alKod, halozat: e.halozat, hossz: e.hossz, ad: AD.O, metrika: e.metrika, utak: e.utak,
+    kod: 'O', alKod: e.alKod, osszeg: e.osszeg, halozat: e.halozat, hossz: e.hossz, ad: AD.O, metrika: e.metrika, utak: e.utak,
   }));
   const eigrp = eigrpUtvonalak(r, 6).map((e) => ({
     kod: 'D', halozat: e.halozat, hossz: e.hossz, ad: AD.D, metrika: e.metrika, utak: e.utak, osszegzes: e.osszegzes,
@@ -307,7 +339,7 @@ export function keres6(r, cim) {
     port = u2.port;
     if (u2.kovetkezo) kov = u2.kovetkezo;
   }
-  if (!port) return null;
+  if (!port || port === 'Null0') return null;
   return { port, kovetkezo: kov || cim, bejegyzes: e };
 }
 
