@@ -35,6 +35,7 @@ export const nevJo = (s) => /^[A-Za-z_][\w-]{0,63}$/.test(s);
 export const szam = (min, max) => (s) => /^\d+$/.test(s) && +s >= min && +s <= max;
 export const ip4 = (s) => /^\d+\.\d+\.\d+\.\d+$/.test(s) && ipSzam(s) !== null;
 const ip6 = (s) => s.includes(':') && !!ipv6Elemez(s);
+const macJo = (s) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s);
 const elotag = (ip, max) => (s) => {
   const [c, h, tobb] = s.split('/');
   return tobb === undefined && h !== undefined && ip(c) && szam(0, max)(h);
@@ -77,7 +78,9 @@ export function routerSema(r) {
 
   const csalad = K('Protokollcsalád', {
     inet: K('IPv4', {
-      address: K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {}, { vege: true }) }, { lista: true }),
+      address: K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {
+        arp: K('Statikus ARP-bejegyzés ezen a hálózaton', { '*': V('<cím>', 'A szomszéd IP-címe', ip4, { mac: E('A MAC-címe', '<xx:xx:xx:xx:xx:xx>', macJo) }, { hianyos: true }) }),
+      }, { vege: true }) }, { lista: true }),
       dhcp: F('A címet DHCP-szervertől kéri (kliens)'),
       filter: K('Csomagszűrő az interfészen', {
         input: E('Bejövő csomagokra', '<filter-név>', nevJo),
@@ -161,9 +164,23 @@ export function routerSema(r) {
   return K('', {
     system: K('Rendszerbeállítások', {
       'host-name': E('Az eszköz neve', '<name>', nevJo),
+      'root-authentication': jelszoAg('A root (rendszergazda) jelszava'),
+      login: K('Belépés és felhasználók', {
+        message: E('Belépés előtt megjelenő figyelmeztetés', '"<szöveg>"', (x) => x.length > 0),
+        user: K('Helyi felhasználó', {
+          '*': V('<név>', 'A felhasználó neve', nevJo, {
+            class: K('Jogosultsági osztály', { 'super-user': F('Mindent megtehet'), operator: F('Üzemeltető'), 'read-only': F('Csak nézelődhet') }, { egyErtek: true }),
+            authentication: jelszoAg('A felhasználó jelszava'),
+          }, { hianyos: true }),
+        }),
+      }),
+      arp: K('ARP-beállítások', { 'aging-timer': E('A tanult bejegyzések élettartama percben (alapból 20)', '<perc>', szam(1, 240)) }),
       services: K('A router saját szolgáltatásai', {
         telnet: F('Távoli elérés telnettel'),
-        ssh: F('Távoli elérés SSH-val'),
+        ssh: K('Távoli elérés SSH-val', {
+          'root-login': K('Beléphet-e a root SSH-n', { allow: F('Igen'), deny: F('Nem'), 'deny-password': F('Jelszóval nem') }, { egyErtek: true }),
+          'protocol-version': K('SSH-verzió', { v2: F('Csak a 2-es') }, { egyErtek: true }),
+        }, { vege: true }),
         'dhcp-local-server': K('Helyi DHCP-szerver', {
           group: K('Interfészcsoport', {
             '*': V('<group-name>', 'A csoport neve', nevJo, {
@@ -300,6 +317,7 @@ export function routerSema(r) {
           '*': V('<unit>', 'Egység száma', szam(0, 16385), {
             'vlan-id': E('VLAN-címke (802.1Q)', '<id>', szam(1, 4094)),
             disable: F('Az egység lekapcsolása'),
+            'proxy-arp': F('A router más hálózatba tartozó címekre is felel az ARP-kérdésre'),
             family: csalad,
           }),
         }),
@@ -326,6 +344,13 @@ export function routerSema(r) {
         }, { hianyos: true }),
       }),
     }),
+  });
+}
+
+function jelszoAg(sugo) {
+  return K(sugo, {
+    'plain-text-password': F('A jelszót a router külön megkérdezi (nem látszik gépelés közben)'),
+    'encrypted-password': E('Már titkosított jelszó', '"<hash>"', (x) => x.startsWith('$')),
   });
 }
 
@@ -426,13 +451,15 @@ function hazirendAg() {
 const cimJo = (s) => ip4(s) || ip6(s);
 
 /** A ping opciói (bármilyen sorrendben). */
-function pingOpciok(melyseg = 3) {
+function pingOpciok(melyseg = 4) {
   if (!melyseg) return {};
   const tovabb = () => pingOpciok(melyseg - 1);
   return {
     count: K('Hány csomag', { '*': V('<db>', '1–100', szam(1, 100), tovabb(), { vege: true }) }),
     source: K('Forráscím', { '*': V('<cím>', 'A router egyik címe', cimJo, tovabb(), { vege: true }) }),
     inet6: K('IPv6', tovabb(), { vege: true }),
+    ttl: K('A csomag TTL-je', { '*': V('<ttl>', '1–255', szam(1, 255), tovabb(), { vege: true }) }),
+    size: K('Adatméret bájtban', { '*': V('<bájt>', '0–65468', szam(0, 65468), tovabb(), { vege: true }) }),
   };
 }
 
@@ -486,6 +513,13 @@ export const ROUTER_EXEC = {
     bgp: K('BGP', { neighbor: K('Kapcsolatok újraindítása', { all: F('Minden szomszéd'), '*': V('<cím>', 'Szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }) }),
     ospf: K('OSPF', { neighbor: F('Szomszédságok újraépítése (újraindítja az OSPF-et)') }),
     ospf3: K('OSPFv3', { neighbor: F('Szomszédságok újraépítése (újraindítja az OSPFv3-at)') }),
+    arp: F('A tanult ARP-bejegyzések törlése'),
+  }),
+  request: K('Rendszerműveletek', {
+    system: K('Az eszköz egésze', {
+      reboot: F('Újraindítás'),
+      configuration: K('Konfiguráció', { rescue: K('Mentőkonfiguráció', { save: F('A mostani érvényes konfiguráció elmentése') }) }),
+    }),
   }),
   configure: F('Belépés a konfigurációs módba'),
   quit: F('Kilépés'),
@@ -497,9 +531,17 @@ export function routerParancs(r, ut) {
   const k = ut.join(' ');
   if (ut[0] === 'ping') {
     const opc = (n) => (ut.indexOf(n, 2) > 0 ? ut[ut.indexOf(n, 2) + 1] : null);
-    return [pingFolyamat(r, routerPing, ut[1], Number(opc('count') || 5), opc('source'))];
+    return [pingFolyamat(r, routerPing, ut[1], Number(opc('count') || 5), opc('source'), { ttl: Number(opc('ttl')) || undefined, meret: Number(opc('size') ?? 56) })];
   }
   if (ut[0] === 'traceroute') return [traceFolyamat(r, routerPing, ut[1])];
+  if (k === 'clear arp') {
+    for (const [ip, b] of Object.entries(r.arpTabla)) if (!b.statikus) delete r.arpTabla[ip];
+    return [];
+  }
+  if (k === 'request system configuration rescue save') {
+    r.junosRescue = r.junos.ervenyes.map((s) => [...s]);
+    return ['[Szimulátor] A mentőkonfiguráció elmentve (rollback rescue hozza vissza).'];
+  }
   if (ut[1] === 'bgp') {
     if (ut[0] === 'clear') {
       bgpTorol(r, ut[3] && ut[3] !== 'all' ? ut[3] : null);

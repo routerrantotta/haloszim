@@ -178,3 +178,54 @@
       kiindulo: kiindulo(MT_R.R1, MT_R.R2, MT_R.R3), celok: celok([]) })
   );
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'retegek-gyak'; })[0];
+  var mt = f.gyartok.mikrotik;
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.filter(function (s) { return s !== ''; }).map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  /** A MikroTik-topológia átírása: a routerek Juniperek, a portnevek a map szerint. */
+  function topo(map) {
+    var t = mt.topologia, routerek = {};
+    var e = t.eszkozok.map(function (x) {
+      if (x.tipus === 'router' && map[x.nev]) { routerek[x.nev] = 1; return Object.assign({}, x, { gyarto: 'juniper' }); }
+      return x.tipus === 'pc' || x.gyarto ? x : Object.assign({}, x, { gyarto: 'cisco' });
+    });
+    var port = function (d, p) { return routerek[d] ? map[d][p] : p; };
+    return Object.assign({}, t, { eszkozok: e, kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }) });
+  }
+  function kesz(lepesek, tobbi) {
+    var vege = mt.bemutato[mt.bemutato.length - 1];
+    f.gyartok.juniper = Object.assign({
+      lepesek: lepesek.map(function (x) { return x.teendo; }),
+      bemutato: lepesek.map(function (x) { return x.demo; }).concat([vege]),
+    }, tobbi);
+  }
+
+  function cim(i, c) { return 'set interfaces ge-0/0/' + i + ' unit 0 family inet address ' + c; }
+  function ut(cel, kov) { return 'set routing-options static route ' + cel + ' next-hop ' + kov; }
+  var R1 = [cim(0, '10.1.1.1/24'), cim(1, '10.12.0.1/30'), ut('10.2.2.0/24', '10.12.0.2'), ut('10.23.0.0/30', '10.12.0.2')];
+  var R2 = [cim(0, '10.12.0.2/30'), cim(1, '10.23.0.1/30'), ut('10.1.1.0/24', '10.12.0.1')];
+  var R3 = [cim(0, '10.23.0.2/30'), cim(1, '10.2.2.1/24')];
+  function eredeti(i) { return { teendo: mt.lepesek[i], demo: mt.bemutato[i] }; }
+
+  var ARP = 'interfaces ge-0/0/1 unit 0 family inet address 10.2.2.1/24 arp 10.2.2.10';
+  R2.push(ut('10.2.2.0/24', '10.12.0.1'));
+  R3.push(ut('0.0.0.0/0', '10.23.0.1'), 'set ' + ARP + ' mac aa:bb:cc:dd:ee:ff');
+  var lepesek = [eredeti(0), eredeti(1),
+    L('R2', 'Nézd meg R2 routing-tábláját: merre küldi a 10.2.2.0/24 hálózatot?', ['show route'], 'A 10.2.2.0/24 következő ugrása 10.12.0.1, vagyis R1: pedig R3 felé kellene küldenie (10.23.0.2).', P('R2', 'show route'), 'show route'),
+    L('R2', 'Javítsd az útvonalat: a 10.2.2.0/24 R3 felé (10.23.0.2) menjen', ['configure', 'delete routing-options static route 10.2.2.0/24', ut('10.2.2.0/24', '10.23.0.2'), 'commit'],
+      'Előbb a hibás következő ugrást töröljük, különben a két cím közötti terheléselosztás maradna.', mt.bemutato[3].kesz, 'delete …, set …, commit'),
+    eredeti(4),
+    L('R3', 'Nézd meg R3 ARP-tábláját', ['show arp'], 'A 10.2.2.10 címhez aa:bb:cc:dd:ee:ff tartozik: ez nem PC2 MAC-je, ezért R3 rossz címre küldi a keretet.', P('R3', 'show arp'), 'show arp'),
+    L('R3', 'Töröld a hibás statikus ARP-sort', ['configure', 'delete ' + ARP, 'commit'], 'A statikus sor a konfiguráció része, ezért onnan kell törölni. Utána R3 újra megkérdezi PC2 valódi MAC-jét.',
+      mt.bemutato[6].kesz[1], 'delete interfaces … arp <ip>'),
+    eredeti(mt.lepesek.length - 1)];
+  kesz(lepesek, { topologia: topo({ R1: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' }, R2: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' }, R3: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' } }), kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: R1 }, R2: { parancsok: R2 }, R3: { parancsok: R3 } }), celok: mt.celok });
+}(typeof window !== 'undefined' ? window : globalThis));

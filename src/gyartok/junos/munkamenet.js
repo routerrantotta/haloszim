@@ -5,6 +5,7 @@
  * a Tab-kiegészítés és a rövidítés is. A súgószövegek saját megfogalmazások.
  */
 
+import { junosBelepo, junosHash } from '../../modell/junos-hitelesites.js';
 import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol } from '../../modell/junos.js';
 import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
 import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces } from './kimenetek-switch.js';
@@ -215,20 +216,98 @@ export class JunosMunkamenet {
 
   prompt() {
     if (this.varakozas) return this.varakozas.prompt;
-    return `root@${this.eszkoz.hostname}${this.mod === 'konfig' ? '#' : '>'} `;
+    return `${this.felhasznalo || 'root'}@${this.eszkoz.hostname}${this.mod === 'konfig' ? '#' : '>'} `;
   }
 
   tortenet() {
     return this.tortenetLista;
   }
 
+  rejtett() {
+    return !!(this.varakozas && this.varakozas.rejtett);
+  }
+
+  /** „… plain-text-password”: kétszer kéri a jelszót, és titkosítva (utánzat) teszi a jelöltbe. */
+  jelszoKeres(ut) {
+    const kerdes = (prompt, folytat) => { this.varakozas = { prompt, folytat, rejtett: true, nyers: true }; };
+    kerdes('New password:', (elso) => {
+      if (elso.length < 6) return ['error: minimum password length is 6'];
+      if (/^[a-z]+$/.test(elso) || /^[A-Z]+$/.test(elso)) return ['error: require change of case, digits or punctuation'];
+      kerdes('Retype new password:', (masik) => {
+        if (masik !== elso) return ['error: Passwords do not match'];
+        const elotag = [...ut.slice(0, -1), 'encrypted-password'];
+        const j = this.eszkoz.junos;
+        j.jelolt = j.jelolt.filter((s) => !alatta([s], elotag).length);
+        j.jelolt.push([...elotag, junosHash(elso)]);
+        return [];
+      });
+      return [];
+    });
+    return [];
+  }
+
+  /** request system reboot: megerősítés után elvész a jelölt konfiguráció, és újra be kell lépni. */
+  ujrainditas() {
+    this.varakozas = {
+      prompt: 'Reboot the system ? [yes,no] (no) ',
+      folytat: (v) => {
+        if (!v || !'yes'.startsWith(v)) return [];
+        const sw = this.eszkoz;
+        sw.junos.jelolt = sw.junos.ervenyes.map((s) => [...s]);
+        for (const [ip, b] of Object.entries(sw.arpTabla || {})) if (!b.statikus) delete sw.arpTabla[ip];
+        sw.ujraindulasok = (sw.ujraindulasok || 0) + 1;
+        const uzenet = ['Shutdown NOW!', '[Szimulátor] A router újraindult.'];
+        if (this.bezar) {
+          this.bezar();
+          return uzenet;
+        }
+        this.felhasznalo = null;
+        if (sw.junosRoot) this.mod = 'felhasznalo';
+        return sw.junosRoot ? [...uzenet, ...this.belepes()] : uzenet;
+      },
+    };
+    return [];
+  }
+
+  /** A konzolos belépés újraindítás után. */
+  belepes() {
+    const sw = this.eszkoz;
+    this.varakozas = {
+      prompt: `${sw.hostname} login: `,
+      nyers: true,
+      folytat: (nev) => {
+        this.varakozas = {
+          prompt: 'Password:',
+          nyers: true,
+          rejtett: true,
+          folytat: (jelszo) => {
+            const u = nev.trim();
+            const hash = u === 'root' ? sw.junosRoot : junosBelepo(sw, u);
+            if (hash && hash === junosHash(jelszo)) {
+              this.felhasznalo = u;
+              this.mod = 'priv';
+              return ['', '--- JUNOS-szerű parancssor ---'];
+            }
+            return ['Login incorrect', ...this.belepes()];
+          },
+        };
+        return [];
+      },
+    };
+    return sw.junosUzenet ? [sw.junosUzenet, ''] : [''];
+  }
+
   bevitel(sor) {
     this.utolsoKanonikus = '';
+    if (this.bezar && !this.varakozas && this.mod !== 'konfig' && /^(exit|quit)$/i.test(sor.trim())) {
+      this.bezar();
+      return { kimenet: [], lapozhato: false };
+    }
     let kimenet;
     if (this.varakozas) {
-      const { folytat } = this.varakozas;
+      const { folytat, nyers } = this.varakozas;
       this.varakozas = null;
-      kimenet = folytat(sor.trim().toLowerCase());
+      kimenet = folytat(nyers ? sor : sor.trim().toLowerCase());
     } else {
       if (sor.trim() === '') return { kimenet: this.mod === 'konfig' ? [this.editSor()] : [], lapozhato: false };
       if (this.tortenetLista[this.tortenetLista.length - 1] !== sor) this.tortenetLista.push(sor);
@@ -313,6 +392,7 @@ export class JunosMunkamenet {
       default:
         break;
     }
+    if (k === 'request system reboot') return this.ujrainditas();
     if (router || ['ping', 'traceroute'].includes(ut[0]) || ['route', 'arp'].includes(ut[1])) return routerParancs(sw, ut);
     if (ut[0] === 'clear' && ut[1] === 'error') {
       const p = sw.portok.find((x) => x.nev === ut[4].replace(/\.0$/, ''));
@@ -446,6 +526,10 @@ export class JunosMunkamenet {
       if (b.ut[b.ut.length - 2] === 'then' && (veg === 'accept' || veg === 'reject')) {
         const masik = [...b.ut.slice(0, -1), veg === 'accept' ? 'reject' : 'accept'].join(' ');
         j.jelolt = j.jelolt.filter((s) => s.join(' ') !== masik);
+      }
+      if (b.ut[b.ut.length - 1] === 'plain-text-password') {
+        this.utolsoKanonikus = `set ${tobbi.join(' ')}`;
+        return this.jelszoKeres(b.ut);
       }
       const uj = b.ut.join(' ');
       if (!j.jelolt.some((s) => s.join(' ') === uj)) j.jelolt.push(b.ut);

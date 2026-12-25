@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.40 (2026-12-25) – Juniper: alapbeállítás/SSH és hálózati réteg
+
+- Juniperen is megoldható: alap-1, retegek-1, retegek-2, retegek-gyak.
+- Új Junos-szerű parancsok: root jelszó, felhasználó, belépési üzenet, SSH-beállítások, statikus ARP, ARP élettartam, proxy ARP, `request system reboot`, `rescue save`, `clear arp`, ping `ttl` és `size`.
+
 ## v0.39 (2026-12-25) – Juniper: biztonsági zónák és NAT
 
 - Junos security zones, security policies, address-book és security nat (static, source, destination)

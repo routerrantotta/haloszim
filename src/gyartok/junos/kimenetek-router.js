@@ -269,11 +269,11 @@ export function showIpMonitoring(r) {
 // ---------------------------------------------------------------------------
 
 /** A valódi eszköz Ctrl+C-ig pingel; itt a count (alapból 5) után megáll. */
-export function pingFolyamat(r, routerPing, cel, db, forras) {
+export function pingFolyamat(r, routerPing, cel, db, forras, { ttl, meret = 56 } = {}) {
   return {
     folyamat: (kiir, kesz) => {
       const h = r.halozat;
-      kiir(`PING ${cel} (${cel}): 56 data bytes`);
+      kiir(`PING ${cel} (${cel}): ${meret} data bytes`);
       const idok = [];
       let i = 0;
       const vege = () => {
@@ -289,11 +289,11 @@ export function pingFolyamat(r, routerPing, cel, db, forras) {
           const ms = Math.round(e.keses || 0);
           if (e.fajta === 'valasz') {
             idok.push(ms);
-            kiir(`64 bytes from ${cel}: icmp_seq=${seq} ttl=${e.ttl || 64} time=${ms} ms`);
+            kiir(`${meret + 8} bytes from ${cel}: icmp_seq=${seq} ttl=${e.ttl || 64} time=${ms} ms`);
           } else if (e.fajta === 'elerhetetlen') kiir(`36 bytes from ${e.kitol || cel}: Destination Host Unreachable`);
           else if (e.fajta === 'ido-lejart') kiir(`36 bytes from ${e.kitol || cel}: Time to live exceeded`);
           h.ora.utemez(e.fajta === 'valasz' ? 1000 : 1, egy);
-        }, { varakozas: 1000, forras });
+        }, { varakozas: 1000, forras, ttl });
       };
       egy();
     },

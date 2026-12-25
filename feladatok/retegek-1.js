@@ -193,3 +193,59 @@
       celok: celok([G(IDO('ether1', 120), 'ether1: az ARP-sorok 120 másodpercig élnek'), G(PROXY('ether1', true), 'ether1: a proxy ARP be van kapcsolva')]) })
   );
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'retegek-1'; })[0];
+  var mt = f.gyartok.mikrotik;
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.filter(function (s) { return s !== ''; }).map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  /** A MikroTik-topológia átírása: a routerek Juniperek, a portnevek a map szerint. */
+  function topo(map) {
+    var t = mt.topologia, routerek = {};
+    var e = t.eszkozok.map(function (x) {
+      if (x.tipus === 'router' && map[x.nev]) { routerek[x.nev] = 1; return Object.assign({}, x, { gyarto: 'juniper' }); }
+      return x.tipus === 'pc' || x.gyarto ? x : Object.assign({}, x, { gyarto: 'cisco' });
+    });
+    var port = function (d, p) { return routerek[d] ? map[d][p] : p; };
+    return Object.assign({}, t, { eszkozok: e, kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }) });
+  }
+  function kesz(lepesek, tobbi) {
+    var vege = mt.bemutato[mt.bemutato.length - 1];
+    f.gyartok.juniper = Object.assign({
+      lepesek: lepesek.map(function (x) { return x.teendo; }),
+      bemutato: lepesek.map(function (x) { return x.demo; }).concat([vege]),
+    }, tobbi);
+  }
+
+  var SRV = '192.168.20.10';
+  function STAT(nincs, mac) { var c = { tipus: 'arp-statikus', eszkoz: 'R1', ip: SRV }; if (nincs) c.nincs = true; else c.mac = mac; return c; }
+  var IDO = { tipus: 'arp-idokorlat', eszkoz: 'R1', port: 'ge-0/0/0', mp: 120 };
+  var PROXY = { tipus: 'proxy-arp', eszkoz: 'R1', port: 'ge-0/0/0', be: true };
+  var SOR = 'interfaces ge-0/0/1 unit 0 family inet address 192.168.20.1/24 arp ' + SRV;
+  var lepesek = mt.bemutato.slice(0, 5).map(function (d, i) { return { teendo: mt.lepesek[i], demo: d }; }).concat([
+    L('R1', 'Nézd meg R1 ARP-tábláját', ['show arp'], 'A router mindkét hálózatában ismer gépeket.', P('R1', 'show arp'), 'show arp'),
+    L('R1', 'Írj be tévesen egy statikus ARP-sort: a szerver (192.168.20.10) legyen aa:bb:cc:dd:ee:ff MAC-címen', ['configure', 'set ' + SOR + ' mac aa:bb:cc:dd:ee:ff', 'commit'],
+      'Junosban a statikus ARP az interfész címe alá kerül. Nem évül el, és ha rossz, a router rossz MAC-re küldi a kereteket.', STAT(false, 'aabbccddeeff'), 'set interfaces … address … arp <ip> mac <mac>'),
+    L('PC1', 'Pingeld a szervert: mi történik?', ['ping ' + SRV], 'Időtúllépés: a router a hibás MAC-re küldi a kérést.', P('PC1', 'ping ' + SRV), 'Most nem jön válasz.'),
+    L('R1', 'Töröld a hibás statikus sort, és ürítsd az ARP-gyorstárat', ['delete ' + SOR, 'commit', 'run clear arp'],
+      'A statikus sort a konfigurációból kell törölni; a clear arp csak a tanult sorokat üríti.', [STAT(true), P('R1', 'run clear arp')], 'delete …, commit, run clear arp'),
+    L('PC2', 'Pingeld a szervert a másik géppel (PC2)', ['ping ' + SRV], 'Megint működik: a router újra megkérdezi a szerver MAC-jét.', P('PC2', 'ping ' + SRV), 'ping'),
+    L('R1', 'Állítsd a tanult ARP-sorok élettartamát 2 percre', ['set system arp aging-timer 2', 'commit'],
+      'Junosban ez az egész routerre vonatkozik, percben (alapból 20). Rövidebb idő gyorsabban felejti a változást, de több ARP-forgalmat okoz.', IDO, 'set system arp aging-timer <perc>'),
+    L('R1', 'Nézd meg a beállítást', ['run show configuration system arp'], 'A konfiguráció részlete útvonallal is kérhető.', P('R1', 'run show configuration system arp'), 'run show configuration system arp'),
+    L('R1', 'Kapcsold be a proxy ARP-ot az iroda felőli interfészen', ['set interfaces ge-0/0/0 unit 0 proxy-arp', 'commit'],
+      'A proxy ARP-pal a router a saját MAC-jével válaszol más hálózat címeire is. Junosban gyárilag ki van kapcsolva.', PROXY, 'set interfaces ge-0/0/0 unit 0 proxy-arp'),
+  ]);
+  kesz(lepesek, {
+    topologia: topo({ R1: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' } }),
+    kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: ['set interfaces ge-0/0/0 unit 0 family inet address 192.168.10.1/24', 'set interfaces ge-0/0/1 unit 0 family inet address 192.168.20.1/24'] } }),
+    celok: mt.celok.filter(function (c) { return c.tipus === 'ping' || (c.tipus === 'arp-statikus'); }).concat([
+      G(IDO, 'Az ARP-sorok 120 másodpercig élnek'), G(PROXY, 'ge-0/0/0: a proxy ARP be van kapcsolva')]),
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

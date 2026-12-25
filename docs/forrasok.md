@@ -696,3 +696,7 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 ## v0.39, Junos-szerű: Juniper: biztonsági zónák és NAT (valódi eszközön NEM ellenőrizve – ellenőrizendő)
 
 - A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.
+
+## v0.40, Junos-szerű: Juniper: alapbeállítás/SSH és hálózati réteg (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.

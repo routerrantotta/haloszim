@@ -11,8 +11,9 @@ const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'p
 /** Több értéknél: „members [ A B ];”. */
 const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',
   'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type', 'system-services', 'application']);
-
-const szoveg = (s) => (/\s/.test(s) ? `"${s}"` : s);
+// Ezeket a konfiguráció mindig idézőjelben mutatja.
+// Szóközös szöveg és titkosított jelszó ($-ral kezdődik) idézőjelben jelenik meg.
+const szoveg = (s) => (/\s|^\$/.test(s) ? `"${s}"` : s);
 
 export function setSorok(sorok) {
   return rendez(sorok).map((s) => `set ${s.map(szoveg).join(' ')}`);
@@ -60,7 +61,7 @@ function fa(sorok) {
 const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id', 'router-id', 'next-hop',
   'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
-  'then', 'route-filter', 'l3-interface', 'bridge-priority', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
+  'then', 'route-filter', 'l3-interface', 'bridge-priority', 'encrypted-password', 'message', 'class', 'mac', 'aging-timer', 'root-login', 'protocol-version', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
   'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group',

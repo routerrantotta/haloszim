@@ -294,3 +294,9 @@ test('Juniper NAT és zónás tűzfal bemutatók végigjátszhatók', () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
 });
+
+test('Juniper alapbeállítás és hálózati réteg bemutatók végigjátszhatók', () => {
+  for (const azon of ['alap-1', 'retegek-1', 'retegek-2', 'retegek-gyak']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

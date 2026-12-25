@@ -184,3 +184,53 @@
       kiindulo: kiindulo(MT_R.R1, MT_R.R2, MT_R.R3), celok: celok })
   );
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'retegek-2'; })[0];
+  var mt = f.gyartok.mikrotik;
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.filter(function (s) { return s !== ''; }).map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  /** A MikroTik-topológia átírása: a routerek Juniperek, a portnevek a map szerint. */
+  function topo(map) {
+    var t = mt.topologia, routerek = {};
+    var e = t.eszkozok.map(function (x) {
+      if (x.tipus === 'router' && map[x.nev]) { routerek[x.nev] = 1; return Object.assign({}, x, { gyarto: 'juniper' }); }
+      return x.tipus === 'pc' || x.gyarto ? x : Object.assign({}, x, { gyarto: 'cisco' });
+    });
+    var port = function (d, p) { return routerek[d] ? map[d][p] : p; };
+    return Object.assign({}, t, { eszkozok: e, kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }) });
+  }
+  function kesz(lepesek, tobbi) {
+    var vege = mt.bemutato[mt.bemutato.length - 1];
+    f.gyartok.juniper = Object.assign({
+      lepesek: lepesek.map(function (x) { return x.teendo; }),
+      bemutato: lepesek.map(function (x) { return x.demo; }).concat([vege]),
+    }, tobbi);
+  }
+
+  function cim(i, c) { return 'set interfaces ge-0/0/' + i + ' unit 0 family inet address ' + c; }
+  function ut(cel, kov) { return 'set routing-options static route ' + cel + ' next-hop ' + kov; }
+  var R1 = [cim(0, '10.1.1.1/24'), cim(1, '10.12.0.1/30'), ut('10.2.2.0/24', '10.12.0.2'), ut('10.23.0.0/30', '10.12.0.2')];
+  var R2 = [cim(0, '10.12.0.2/30'), cim(1, '10.23.0.1/30'), ut('10.1.1.0/24', '10.12.0.1')];
+  var R3 = [cim(0, '10.23.0.2/30'), cim(1, '10.2.2.1/24')];
+  function eredeti(i) { return { teendo: mt.lepesek[i], demo: mt.bemutato[i] }; }
+
+  R2.push(ut('10.2.2.0/24', '10.23.0.2'));
+  var lepesek = [eredeti(0),
+    L('R3', 'Nézd meg R3 routing-tábláját: mi hiányzik?', ['show route'], 'R3 csak a két közvetlenül kapcsolt hálózatot ismeri, ezért nem tud válaszolni PC1-nek: az oda-út működik, a vissza-út nem.', P('R3', 'show route'), 'show route'),
+    L('R3', 'Pótold az útvonalat: R3 minden ismeretlen célt küldjön R2 felé (10.23.0.1)', ['configure', ut('0.0.0.0/0', '10.23.0.1'), 'commit'],
+      'Mindkét irányban kell útvonal. R3-nak elég egy alapértelmezett útvonal.', mt.bemutato[2].kesz, 'set routing-options static route 0.0.0.0/0 next-hop …'),
+    eredeti(3), eredeti(4),
+    L('R1', 'Futtass útvonalkövetést R1-ről is', ['traceroute 10.2.2.{V}'], 'A Junos ugrásonként három próbát küld, és a három időt egy sorba írja.', P('R1', 'traceroute'), 'traceroute <cím>'),
+    L('R1', 'Pingelj úgy, hogy a csomag TTL-je 2 legyen', ['ping 10.2.2.{V} ttl 2 count 2'], 'A csomag R3-nál jár le (R2 még továbbítja): a válasz „Time to live exceeded”, R3 címéről.', P('R1', 'ping'), 'ping <cím> ttl <szám> count <db>'),
+    L('R3', 'Pingelj nagyobb csomaggal R3-ról PC1 felé', ['run ping 10.1.1.{I} count 3 size 1400'], 'A size az adatméret bájtban; nagy csomaggal a hibás MTU is kideríthető.', P('R3', 'run ping'), 'run ping <cím> count <db> size <bájt>'),
+    L('R2', 'Futtass útvonalkövetést R2-ről PC1 felé', ['traceroute 10.1.1.{I}'], 'Visszafelé is két ugrás: R1, majd PC1.', P('R2', 'traceroute'), 'traceroute <cím>'),
+    eredeti(mt.lepesek.length - 1)];
+  kesz(lepesek, { topologia: topo({ R1: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' }, R2: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' }, R3: { ether1: 'ge-0/0/0', ether2: 'ge-0/0/1' } }), kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: R1 }, R2: { parancsok: R2 }, R3: { parancsok: R3 } }), celok: mt.celok });
+}(typeof window !== 'undefined' ? window : globalThis));

@@ -1,4 +1,4 @@
-/* Haloszim v0.39.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.40.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -29767,6 +29767,33 @@
     }
   };
 
+  // src/modell/junos-hitelesites.js
+  function junosHash(jelszo) {
+    let h = 2166136261;
+    let ki2 = "";
+    for (let k7 = 0; k7 < 3; k7++) {
+      for (const c of `${k7}:${jelszo}`) h = Math.imul(h ^ c.codePointAt(0), 16777619) >>> 0;
+      ki2 += h.toString(36).padStart(7, "0");
+    }
+    return `$6$sim$${ki2}`;
+  }
+  var elsoErtek = (c, ...ut) => {
+    const s2 = c.find((x) => x.length > ut.length && ut.every((w5, i) => x[i] === w5));
+    return s2 && s2[ut.length];
+  };
+  function junosBelepo(r, nev4) {
+    return elsoErtek(r.junos.ervenyes, "system", "login", "user", nev4, "authentication", "encrypted-password");
+  }
+  function junosFelhasznalo(r, nev4) {
+    const c = r.junos.ervenyes;
+    if (nev4 === "root") {
+      const hash3 = r.junosRoot;
+      return hash3 && elsoErtek(c, "system", "services", "ssh", "root-login") === "allow" ? { nev: nev4, hash: hash3 } : null;
+    }
+    const hash2 = junosBelepo(r, nev4);
+    return hash2 ? { nev: nev4, hash: hash2 } : null;
+  }
+
   // src/modell/junos-router.js
   var JUNOS_STATIKUS = 5;
   function fizikaiPort(hostname, i) {
@@ -29962,7 +29989,7 @@
         if (tag && csalad3 && vid === void 0) hibak.push(hely, "  VLAN-ID must be specified on tagged ethernet interfaces");
       }
       const cimek = alatta(c, ["interfaces", n, "unit"]).filter((s2) => s2[4] === "family" && s2[5] === "inet" && s2[6] === "address");
-      const egysegek = cimek.map((s2) => s2[3]);
+      const egysegek = [...new Set(cimek.map((s2) => `${s2[3]} ${s2[7]}`))].map((x) => x.split(" ")[0]);
       if (new Set(egysegek).size !== egysegek.length) {
         hibak.push(`[edit interfaces ${n}]`, "  [Szimulátor] Egy egységen egy IPv4-cím lehet: a régit töröld (delete … address).");
       }
@@ -30033,6 +30060,25 @@
     p2.mtu6 = m6 ? Number(m6) : null;
     const m4 = ertek(c, ...ut, "family", "inet", "mtu");
     p2.mtu = m4 ? Number(m4) : null;
+  }
+  function arpBeallit(r, c) {
+    r.junosUzenet = ertek(c, "system", "login", "message") || "";
+    r.junosRoot = ertek(c, "system", "root-authentication", "encrypted-password") || "";
+    const perc = Number(ertek(c, "system", "arp", "aging-timer") || 20);
+    for (const [ip3, b] of Object.entries(r.arpTabla)) if (b.statikus) delete r.arpTabla[ip3];
+    for (const p2 of r.portok) {
+      const [n, u = "0"] = p2.nev.split(".");
+      const ut = ["interfaces", n, "unit", u];
+      p2.arpIdo = perc * 60;
+      p2.proxyArp = van2(c, ...ut, "proxy-arp");
+      for (const cim3 of nevek(c, ...ut, "family", "inet", "address")) {
+        const arp = [...ut, "family", "inet", "address", cim3, "arp"];
+        for (const ip3 of nevek(c, ...arp)) {
+          const mac3 = ertek(c, ...arp, ip3, "mac");
+          if (mac3) r.arpTabla[ip3] = { mac: mac3.replace(/:/g, "").toLowerCase(), port: p2.nev, ido: 0, statikus: true };
+        }
+      }
+    }
   }
   function interfeszek2(r, c) {
     const valtozott13 = [];
@@ -30399,6 +30445,7 @@
     r.hostname = ertek(c, "system", "host-name") || "router";
     const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
     const valtozott13 = interfeszek2(r, c);
+    arpBeallit(r, c);
     r.ipv6Routing = r.portok.some((p2) => p2.ipv6Be);
     const dhcpUtak = r.statikus.filter((s2) => s2.dhcp);
     statikusUtak(r, c);
@@ -30951,11 +30998,11 @@
     }
     return ki2;
   }
-  function pingFolyamat2(r, routerPing2, cel, db, forras) {
+  function pingFolyamat2(r, routerPing2, cel, db, forras, { ttl, meret = 56 } = {}) {
     return {
       folyamat: (kiir, kesz) => {
         const h = r.halozat;
-        kiir(`PING ${cel} (${cel}): 56 data bytes`);
+        kiir(`PING ${cel} (${cel}): ${meret} data bytes`);
         const idok = [];
         let i = 0;
         const vege = () => {
@@ -30971,11 +31018,11 @@
             const ms = Math.round(e2.keses || 0);
             if (e2.fajta === "valasz") {
               idok.push(ms);
-              kiir(`64 bytes from ${cel}: icmp_seq=${seq2} ttl=${e2.ttl || 64} time=${ms} ms`);
+              kiir(`${meret + 8} bytes from ${cel}: icmp_seq=${seq2} ttl=${e2.ttl || 64} time=${ms} ms`);
             } else if (e2.fajta === "elerhetetlen") kiir(`36 bytes from ${e2.kitol || cel}: Destination Host Unreachable`);
             else if (e2.fajta === "ido-lejart") kiir(`36 bytes from ${e2.kitol || cel}: Time to live exceeded`);
             h.ora.utemez(e2.fajta === "valasz" ? 1e3 : 1, egy2);
-          }, { varakozas: 1e3, forras });
+          }, { varakozas: 1e3, forras, ttl });
         };
         egy2();
       }
@@ -31189,6 +31236,7 @@
   var szam6 = (min, max) => (s2) => /^\d+$/.test(s2) && +s2 >= min && +s2 <= max;
   var ip4 = (s2) => /^\d+\.\d+\.\d+\.\d+$/.test(s2) && ipSzam(s2) !== null;
   var ip6 = (s2) => s2.includes(":") && !!ipv6Elemez(s2);
+  var macJo = (s2) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s2);
   var elotag = (ip3, max) => (s2) => {
     const [c, h, tobb] = s2.split("/");
     return tobb === void 0 && h !== void 0 && ip3(c) && szam6(0, max)(h);
@@ -31235,7 +31283,9 @@
     const logikaiAlak = (s2) => s2.includes(".") ? s2 : `${s2}.0`;
     const csalad3 = K("Protokollcsalád", {
       inet: K("IPv4", {
-        address: K("IPv4-cím előtaghosszal", { "*": V("<cím/hossz>", "pl. 192.168.1.1/24", elotag42, {}, { vege: true }) }, { lista: true }),
+        address: K("IPv4-cím előtaghosszal", { "*": V("<cím/hossz>", "pl. 192.168.1.1/24", elotag42, {
+          arp: K("Statikus ARP-bejegyzés ezen a hálózaton", { "*": V("<cím>", "A szomszéd IP-címe", ip4, { mac: E("A MAC-címe", "<xx:xx:xx:xx:xx:xx>", macJo) }, { hianyos: true }) })
+        }, { vege: true }) }, { lista: true }),
         dhcp: F("A címet DHCP-szervertől kéri (kliens)"),
         filter: K("Csomagszűrő az interfészen", {
           input: E("Bejövő csomagokra", "<filter-név>", nevJo),
@@ -31313,9 +31363,23 @@
     return K("", {
       system: K("Rendszerbeállítások", {
         "host-name": E("Az eszköz neve", "<name>", nevJo),
+        "root-authentication": jelszoAg("A root (rendszergazda) jelszava"),
+        login: K("Belépés és felhasználók", {
+          message: E("Belépés előtt megjelenő figyelmeztetés", '"<szöveg>"', (x) => x.length > 0),
+          user: K("Helyi felhasználó", {
+            "*": V("<név>", "A felhasználó neve", nevJo, {
+              class: K("Jogosultsági osztály", { "super-user": F("Mindent megtehet"), operator: F("Üzemeltető"), "read-only": F("Csak nézelődhet") }, { egyErtek: true }),
+              authentication: jelszoAg("A felhasználó jelszava")
+            }, { hianyos: true })
+          })
+        }),
+        arp: K("ARP-beállítások", { "aging-timer": E("A tanult bejegyzések élettartama percben (alapból 20)", "<perc>", szam6(1, 240)) }),
         services: K("A router saját szolgáltatásai", {
           telnet: F("Távoli elérés telnettel"),
-          ssh: F("Távoli elérés SSH-val"),
+          ssh: K("Távoli elérés SSH-val", {
+            "root-login": K("Beléphet-e a root SSH-n", { allow: F("Igen"), deny: F("Nem"), "deny-password": F("Jelszóval nem") }, { egyErtek: true }),
+            "protocol-version": K("SSH-verzió", { v2: F("Csak a 2-es") }, { egyErtek: true })
+          }, { vege: true }),
           "dhcp-local-server": K("Helyi DHCP-szerver", {
             group: K("Interfészcsoport", {
               "*": V("<group-name>", "A csoport neve", nevJo, {
@@ -31452,6 +31516,7 @@
             "*": V("<unit>", "Egység száma", szam6(0, 16385), {
               "vlan-id": E("VLAN-címke (802.1Q)", "<id>", szam6(1, 4094)),
               disable: F("Az egység lekapcsolása"),
+              "proxy-arp": F("A router más hálózatba tartozó címekre is felel az ARP-kérdésre"),
               family: csalad3
             })
           })
@@ -31478,6 +31543,12 @@
           }, { hianyos: true })
         })
       })
+    });
+  }
+  function jelszoAg(sugo3) {
+    return K(sugo3, {
+      "plain-text-password": F("A jelszót a router külön megkérdezi (nem látszik gépelés közben)"),
+      "encrypted-password": E("Már titkosított jelszó", '"<hash>"', (x) => x.startsWith("$"))
     });
   }
   function bejovo() {
@@ -31564,13 +31635,15 @@
     };
   }
   var cimJo = (s2) => ip4(s2) || ip6(s2);
-  function pingOpciok(melyseg = 3) {
+  function pingOpciok(melyseg = 4) {
     if (!melyseg) return {};
     const tovabb = () => pingOpciok(melyseg - 1);
     return {
       count: K("Hány csomag", { "*": V("<db>", "1–100", szam6(1, 100), tovabb(), { vege: true }) }),
       source: K("Forráscím", { "*": V("<cím>", "A router egyik címe", cimJo, tovabb(), { vege: true }) }),
-      inet6: K("IPv6", tovabb(), { vege: true })
+      inet6: K("IPv6", tovabb(), { vege: true }),
+      ttl: K("A csomag TTL-je", { "*": V("<ttl>", "1–255", szam6(1, 255), tovabb(), { vege: true }) }),
+      size: K("Adatméret bájtban", { "*": V("<bájt>", "0–65468", szam6(0, 65468), tovabb(), { vege: true }) })
     };
   }
   var ospfExec = (nev4) => K(`${nev4} adatai`, {
@@ -31621,19 +31694,35 @@
     clear: K("Törlés", {
       bgp: K("BGP", { neighbor: K("Kapcsolatok újraindítása", { all: F("Minden szomszéd"), "*": V("<cím>", "Szomszéd címe", ip4, {}, { vege: true }) }, { vege: true }) }),
       ospf: K("OSPF", { neighbor: F("Szomszédságok újraépítése (újraindítja az OSPF-et)") }),
-      ospf3: K("OSPFv3", { neighbor: F("Szomszédságok újraépítése (újraindítja az OSPFv3-at)") })
+      ospf3: K("OSPFv3", { neighbor: F("Szomszédságok újraépítése (újraindítja az OSPFv3-at)") }),
+      arp: F("A tanult ARP-bejegyzések törlése")
+    }),
+    request: K("Rendszerműveletek", {
+      system: K("Az eszköz egésze", {
+        reboot: F("Újraindítás"),
+        configuration: K("Konfiguráció", { rescue: K("Mentőkonfiguráció", { save: F("A mostani érvényes konfiguráció elmentése") }) })
+      })
     }),
     configure: F("Belépés a konfigurációs módba"),
     quit: F("Kilépés"),
     exit: F("Kilépés")
   };
   function routerParancs(r, ut) {
+    var _a;
     const k7 = ut.join(" ");
     if (ut[0] === "ping") {
       const opc = (n) => ut.indexOf(n, 2) > 0 ? ut[ut.indexOf(n, 2) + 1] : null;
-      return [pingFolyamat2(r, routerPing, ut[1], Number(opc("count") || 5), opc("source"))];
+      return [pingFolyamat2(r, routerPing, ut[1], Number(opc("count") || 5), opc("source"), { ttl: Number(opc("ttl")) || void 0, meret: Number((_a = opc("size")) != null ? _a : 56) })];
     }
     if (ut[0] === "traceroute") return [traceFolyamat2(r, routerPing, ut[1])];
+    if (k7 === "clear arp") {
+      for (const [ip3, b] of Object.entries(r.arpTabla)) if (!b.statikus) delete r.arpTabla[ip3];
+      return [];
+    }
+    if (k7 === "request system configuration rescue save") {
+      r.junosRescue = r.junos.ervenyes.map((s2) => [...s2]);
+      return ["[Szimulátor] A mentőkonfiguráció elmentve (rollback rescue hozza vissza)."];
+    }
     if (ut[1] === "bgp") {
       if (ut[0] === "clear") {
         bgpTorol(r, ut[3] && ut[3] !== "all" ? ut[3] : null);
@@ -31832,7 +31921,7 @@
     "system-services",
     "application"
   ]);
-  var szoveg = (s2) => /\s/.test(s2) ? `"${s2}"` : s2;
+  var szoveg = (s2) => /\s|^\$/.test(s2) ? `"${s2}"` : s2;
   function setSorok(sorok3) {
     return rendez(sorok3).map((s2) => `set ${s2.map(szoveg).join(" ")}`);
   }
@@ -31901,6 +31990,13 @@
     "route-filter",
     "l3-interface",
     "bridge-priority",
+    "encrypted-password",
+    "message",
+    "class",
+    "mac",
+    "aging-timer",
+    "root-login",
+    "protocol-version",
     "force-version",
     "cost",
     "mode",
@@ -32233,18 +32329,94 @@
     }
     prompt() {
       if (this.varakozas) return this.varakozas.prompt;
-      return `root@${this.eszkoz.hostname}${this.mod === "konfig" ? "#" : ">"} `;
+      return `${this.felhasznalo || "root"}@${this.eszkoz.hostname}${this.mod === "konfig" ? "#" : ">"} `;
     }
     tortenet() {
       return this.tortenetLista;
     }
+    rejtett() {
+      return !!(this.varakozas && this.varakozas.rejtett);
+    }
+    /** „… plain-text-password”: kétszer kéri a jelszót, és titkosítva (utánzat) teszi a jelöltbe. */
+    jelszoKeres(ut) {
+      const kerdes = (prompt, folytat) => {
+        this.varakozas = { prompt, folytat, rejtett: true, nyers: true };
+      };
+      kerdes("New password:", (elso) => {
+        if (elso.length < 6) return ["error: minimum password length is 6"];
+        if (/^[a-z]+$/.test(elso) || /^[A-Z]+$/.test(elso)) return ["error: require change of case, digits or punctuation"];
+        kerdes("Retype new password:", (masik) => {
+          if (masik !== elso) return ["error: Passwords do not match"];
+          const elotag2 = [...ut.slice(0, -1), "encrypted-password"];
+          const j = this.eszkoz.junos;
+          j.jelolt = j.jelolt.filter((s2) => !alatta([s2], elotag2).length);
+          j.jelolt.push([...elotag2, junosHash(elso)]);
+          return [];
+        });
+        return [];
+      });
+      return [];
+    }
+    /** request system reboot: megerősítés után elvész a jelölt konfiguráció, és újra be kell lépni. */
+    ujrainditas() {
+      this.varakozas = {
+        prompt: "Reboot the system ? [yes,no] (no) ",
+        folytat: (v) => {
+          if (!v || !"yes".startsWith(v)) return [];
+          const sw = this.eszkoz;
+          sw.junos.jelolt = sw.junos.ervenyes.map((s2) => [...s2]);
+          for (const [ip3, b] of Object.entries(sw.arpTabla || {})) if (!b.statikus) delete sw.arpTabla[ip3];
+          sw.ujraindulasok = (sw.ujraindulasok || 0) + 1;
+          const uzenet = ["Shutdown NOW!", "[Szimulátor] A router újraindult."];
+          if (this.bezar) {
+            this.bezar();
+            return uzenet;
+          }
+          this.felhasznalo = null;
+          if (sw.junosRoot) this.mod = "felhasznalo";
+          return sw.junosRoot ? [...uzenet, ...this.belepes()] : uzenet;
+        }
+      };
+      return [];
+    }
+    /** A konzolos belépés újraindítás után. */
+    belepes() {
+      const sw = this.eszkoz;
+      this.varakozas = {
+        prompt: `${sw.hostname} login: `,
+        nyers: true,
+        folytat: (nev4) => {
+          this.varakozas = {
+            prompt: "Password:",
+            nyers: true,
+            rejtett: true,
+            folytat: (jelszo) => {
+              const u = nev4.trim();
+              const hash2 = u === "root" ? sw.junosRoot : junosBelepo(sw, u);
+              if (hash2 && hash2 === junosHash(jelszo)) {
+                this.felhasznalo = u;
+                this.mod = "priv";
+                return ["", "--- JUNOS-szerű parancssor ---"];
+              }
+              return ["Login incorrect", ...this.belepes()];
+            }
+          };
+          return [];
+        }
+      };
+      return sw.junosUzenet ? [sw.junosUzenet, ""] : [""];
+    }
     bevitel(sor3) {
       this.utolsoKanonikus = "";
+      if (this.bezar && !this.varakozas && this.mod !== "konfig" && /^(exit|quit)$/i.test(sor3.trim())) {
+        this.bezar();
+        return { kimenet: [], lapozhato: false };
+      }
       let kimenet;
       if (this.varakozas) {
-        const { folytat } = this.varakozas;
+        const { folytat, nyers } = this.varakozas;
         this.varakozas = null;
-        kimenet = folytat(sor3.trim().toLowerCase());
+        kimenet = folytat(nyers ? sor3 : sor3.trim().toLowerCase());
       } else {
         if (sor3.trim() === "") return { kimenet: this.mod === "konfig" ? [this.editSor()] : [], lapozhato: false };
         if (this.tortenetLista[this.tortenetLista.length - 1] !== sor3) this.tortenetLista.push(sor3);
@@ -32322,6 +32494,7 @@
         default:
           break;
       }
+      if (k7 === "request system reboot") return this.ujrainditas();
       if (router || ["ping", "traceroute"].includes(ut[0]) || ["route", "arp"].includes(ut[1])) return routerParancs(sw, ut);
       if (ut[0] === "clear" && ut[1] === "error") {
         const p2 = sw.portok.find((x) => x.nev === ut[4].replace(/\.0$/, ""));
@@ -32449,6 +32622,10 @@
         if (b.ut[b.ut.length - 2] === "then" && (veg2 === "accept" || veg2 === "reject")) {
           const masik = [...b.ut.slice(0, -1), veg2 === "accept" ? "reject" : "accept"].join(" ");
           j.jelolt = j.jelolt.filter((s2) => s2.join(" ") !== masik);
+        }
+        if (b.ut[b.ut.length - 1] === "plain-text-password") {
+          this.utolsoKanonikus = `set ${tobbi.join(" ")}`;
+          return this.jelszoKeres(b.ut);
         }
         const uj2 = b.ut.join(" ");
         if (!j.jelolt.some((s2) => s2.join(" ") === uj2)) j.jelolt.push(b.ut);
@@ -34345,6 +34522,28 @@
       const v = r.vty || {};
       return e(v.login === "local" && v.transport === "ssh", "A VTY: login local, csak SSH.", "A VTY-vonalakon login local és transport input ssh kell.");
     }),
+    "junos-root"(f, c) {
+      return e(f.eszkoz(c.eszkoz).junosRoot === junosHash(c.jelszo), "A root jelszava jó.", "A root-authentication hiányzik vagy nem a megadott jelszó.");
+    },
+    "junos-felhasznalo"(f, c) {
+      const r = f.eszkoz(c.eszkoz);
+      const osztaly2 = r.junos.ervenyes.some((s2) => s2.join(" ") === `system login user ${c.nev} class super-user`);
+      return e(
+        osztaly2 && junosBelepo(r, c.nev) === junosHash(c.jelszo),
+        `A ${c.nev} felhasználó rendben.`,
+        `Kell egy ${c.nev} felhasználó (class super-user, a megadott jelszóval).`
+      );
+    },
+    "junos-uzenet"(f, c) {
+      return e((f.eszkoz(c.eszkoz).junosUzenet || "").trim(), "Van belépési üzenet.", "Nincs system login message.");
+    },
+    "junos-ssh"(f, c) {
+      const van4 = (s2) => f.eszkoz(c.eszkoz).junos.ervenyes.some((x) => x.join(" ") === `system services ssh ${s2}`);
+      return e(van4("root-login deny") && van4("protocol-version v2"), "Az SSH: csak 2-es verzió, root nem léphet be.", "Az SSH-nál root-login deny és protocol-version v2 kell.");
+    },
+    "junos-rescue"(f, c) {
+      return e(f.eszkoz(c.eszkoz).junosRescue, "Van mentőkonfiguráció.", "Nincs mentőkonfiguráció (request system configuration rescue save).");
+    },
     "mt-felhasznalo"(f, c) {
       const u = mtFelhasznalok(f.eszkoz(c.eszkoz)).find((x) => x.nev === c.nev);
       return e(
@@ -35970,7 +36169,7 @@
   function kapcsolodik(pm, nev4, cel, kiir, kesz) {
     tcpKapcsolodik(pm.halozat, pm.eszkoz, cel, 22, (e2) => {
       const r = pm.halozat.eszkozok.find((x) => x.tipus === "router" && x.portok.some((p2) => p2.ip === cel));
-      const kulcsNelkul = r && r.gyarto !== "mikrotik" && !(r.biztonsag && r.biztonsag.rsaBit);
+      const kulcsNelkul = r && r.gyarto !== "mikrotik" && r.gyarto !== "juniper" && !(r.biztonsag && r.biztonsag.rsaBit);
       if (e2.fajta !== "kapcsolodott" || !r || kulcsNelkul) {
         const idotullepes = !kulcsNelkul && e2.fajta !== "kapcsolodott" && e2.fajta !== "elutasitva";
         kiir(`ssh: connect to host ${cel} port 22: ${idotullepes ? "Connection timed out" : "Connection refused"}`);
@@ -35988,9 +36187,11 @@
       prompt: `${nev4}@${cel}'s password: `,
       valasz: (jelszo) => {
         const mt6 = r.gyarto === "mikrotik";
-        const f = mt6 ? mtFelhasznalok(r).find((x) => x.nev === nev4 && !x.letiltva) : felhasznaloKeres(r, nev4);
-        const helyi = mt6 || r.biztonsag && r.biztonsag.vty && r.vty && r.vty.login === "local";
-        if (!helyi || !f || f.jelszo !== jelszo) {
+        const junos = r.gyarto === "juniper";
+        const f = junos ? junosFelhasznalo(r, nev4) : mt6 ? mtFelhasznalok(r).find((x) => x.nev === nev4 && !x.letiltva) : felhasznaloKeres(r, nev4);
+        const helyi = mt6 || junos || r.biztonsag && r.biztonsag.vty && r.vty && r.vty.login === "local";
+        const jo7 = f && (junos ? f.hash === junosHash(jelszo) : f.jelszo === jelszo);
+        if (!helyi || !jo7) {
           if (proba2 < 2) {
             jelszoKeres(pm, r, nev4, cel, proba2 + 1);
             return ["Permission denied, please try again."];
@@ -36012,6 +36213,10 @@
     mm.bezar = bezar;
     pm.tavoli = mm;
     r.sshBelepett = f.nev;
+    if (r.gyarto === "juniper") {
+      mm.felhasznalo = f.nev;
+      return [...r.junosUzenet ? [r.junosUzenet, ""] : [], "--- JUNOS-szerű parancssor ---"];
+    }
     if (r.gyarto === "mikrotik") {
       mm.felhasznalo = f.nev;
       const n = r.mtNote;
@@ -37696,7 +37901,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.39.0" : "fejlesztői";
+  var VERZIO = true ? "0.40.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

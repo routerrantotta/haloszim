@@ -207,7 +207,7 @@ export function routerEllenorzes(c) {
       if (tag && csalad && vid === undefined) hibak.push(hely, '  VLAN-ID must be specified on tagged ethernet interfaces');
     }
     const cimek = alatta(c, ['interfaces', n, 'unit']).filter((s) => s[4] === 'family' && s[5] === 'inet' && s[6] === 'address');
-    const egysegek = cimek.map((s) => s[3]);
+    const egysegek = [...new Set(cimek.map((s) => `${s[3]} ${s[7]}`))].map((x) => x.split(' ')[0]);
     if (new Set(egysegek).size !== egysegek.length) {
       hibak.push(`[edit interfaces ${n}]`, '  [Szimulátor] Egy egységen egy IPv4-cím lehet: a régit töröld (delete … address).');
     }
@@ -280,6 +280,27 @@ function portBeallit(r, p, c, ut) {
   p.mtu6 = m6 ? Number(m6) : null;
   const m4 = ertek(c, ...ut, 'family', 'inet', 'mtu');
   p.mtu = m4 ? Number(m4) : null;
+}
+
+/** Statikus ARP (interfaces … address … arp), proxy ARP és az élettartam (system arp aging-timer). */
+function arpBeallit(r, c) {
+  r.junosUzenet = ertek(c, 'system', 'login', 'message') || '';
+  r.junosRoot = ertek(c, 'system', 'root-authentication', 'encrypted-password') || '';
+  const perc = Number(ertek(c, 'system', 'arp', 'aging-timer') || 20);
+  for (const [ip, b] of Object.entries(r.arpTabla)) if (b.statikus) delete r.arpTabla[ip];
+  for (const p of r.portok) {
+    const [n, u = '0'] = p.nev.split('.');
+    const ut = ['interfaces', n, 'unit', u];
+    p.arpIdo = perc * 60;
+    p.proxyArp = van(c, ...ut, 'proxy-arp');
+    for (const cim of nevek(c, ...ut, 'family', 'inet', 'address')) {
+      const arp = [...ut, 'family', 'inet', 'address', cim, 'arp'];
+      for (const ip of nevek(c, ...arp)) {
+        const mac = ertek(c, ...arp, ip, 'mac');
+        if (mac) r.arpTabla[ip] = { mac: mac.replace(/:/g, '').toLowerCase(), port: p.nev, ido: 0, statikus: true };
+      }
+    }
+  }
 }
 
 function interfeszek(r, c) {
@@ -644,6 +665,7 @@ export function routerAlkalmaz(r) {
   r.hostname = ertek(c, 'system', 'host-name') || 'router';
   const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
   const valtozott = interfeszek(r, c);
+  arpBeallit(r, c);
   r.ipv6Routing = r.portok.some((p) => p.ipv6Be);
   const dhcpUtak = r.statikus.filter((s) => s.dhcp);
   statikusUtak(r, c);

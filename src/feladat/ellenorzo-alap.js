@@ -4,6 +4,7 @@
  */
 import { mentveVan } from '../gyartok/ios/parancsok/alapbiztonsag.js';
 import { bizt, felhasznaloKeres } from '../gyartok/ios/biztonsag.js';
+import { junosHash, junosBelepo } from '../modell/junos-hitelesites.js';
 import { mtFelhasznalok } from '../gyartok/routeros/menuk-alap.js';
 
 const e = (ok, jo, rossz) => ({ ok: !!ok, megjegyzes: ok ? jo : rossz });
@@ -43,6 +44,25 @@ export const ALAP_CELOK = {
     const v = r.vty || {};
     return e(v.login === 'local' && v.transport === 'ssh', 'A VTY: login local, csak SSH.', 'A VTY-vonalakon login local és transport input ssh kell.');
   }),
+  'junos-root'(f, c) {
+    return e(f.eszkoz(c.eszkoz).junosRoot === junosHash(c.jelszo), 'A root jelszava jó.', 'A root-authentication hiányzik vagy nem a megadott jelszó.');
+  },
+  'junos-felhasznalo'(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    const osztaly = r.junos.ervenyes.some((s) => s.join(' ') === `system login user ${c.nev} class super-user`);
+    return e(osztaly && junosBelepo(r, c.nev) === junosHash(c.jelszo), `A ${c.nev} felhasználó rendben.`,
+      `Kell egy ${c.nev} felhasználó (class super-user, a megadott jelszóval).`);
+  },
+  'junos-uzenet'(f, c) {
+    return e((f.eszkoz(c.eszkoz).junosUzenet || '').trim(), 'Van belépési üzenet.', 'Nincs system login message.');
+  },
+  'junos-ssh'(f, c) {
+    const van = (s) => f.eszkoz(c.eszkoz).junos.ervenyes.some((x) => x.join(' ') === `system services ssh ${s}`);
+    return e(van('root-login deny') && van('protocol-version v2'), 'Az SSH: csak 2-es verzió, root nem léphet be.', 'Az SSH-nál root-login deny és protocol-version v2 kell.');
+  },
+  'junos-rescue'(f, c) {
+    return e(f.eszkoz(c.eszkoz).junosRescue, 'Van mentőkonfiguráció.', 'Nincs mentőkonfiguráció (request system configuration rescue save).');
+  },
   'mt-felhasznalo'(f, c) {
     const u = mtFelhasznalok(f.eszkoz(c.eszkoz)).find((x) => x.nev === c.nev);
     return e(u && !u.letiltva && u.csoport === 'full' && u.jelszo === c.jelszo, `A ${c.nev} felhasználó rendben.`,

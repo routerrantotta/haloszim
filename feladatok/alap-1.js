@@ -191,3 +191,77 @@
   f.gyartok = { mikrotik: valtozat(MT, { topologia: topologia('ether1'), kiindulo: kiindulo('MikroTik'), celok: MT_CELOK }) };
   (g.HaloszimFeladatok = g.HaloszimFeladatok || []).push(f);
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'alap-1'; })[0];
+  var mt = f.gyartok.mikrotik;
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.filter(function (s) { return s !== ''; }).map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  /** A MikroTik-topológia átírása: a routerek Juniperek, a portnevek a map szerint. */
+  function topo(map) {
+    var t = mt.topologia, routerek = {};
+    var e = t.eszkozok.map(function (x) {
+      if (x.tipus === 'router' && map[x.nev]) { routerek[x.nev] = 1; return Object.assign({}, x, { gyarto: 'juniper' }); }
+      return x.tipus === 'pc' || x.gyarto ? x : Object.assign({}, x, { gyarto: 'cisco' });
+    });
+    var port = function (d, p) { return routerek[d] ? map[d][p] : p; };
+    return Object.assign({}, t, { eszkozok: e, kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }) });
+  }
+  function kesz(lepesek, tobbi) {
+    var vege = mt.bemutato[mt.bemutato.length - 1];
+    f.gyartok.juniper = Object.assign({
+      lepesek: lepesek.map(function (x) { return x.teendo; }),
+      bemutato: lepesek.map(function (x) { return x.demo; }).concat([vege]),
+    }, tobbi);
+  }
+
+  var IP = '192.168.10.1', ROOT = 'Titok123!', JELSZO = 'Rendszer123!';
+  function C(tipus, tobbi) { return Object.assign({ tipus: tipus, eszkoz: 'R1' }, tobbi); }
+  var UZ = 'set system login message "Csak engedellyel! A jogosulatlan belepes tilos."';
+  var lepesek = [
+    L('R1', 'Lépj be konfigurációs módba, és nevezd el a routert R1-nek', ['configure', 'set system host-name R1'],
+      'A változás először csak a jelölt (candidate) konfigurációba kerül: a commitig a router még a régi neven fut.', P('R1', 'set system host-name R1'), 'configure, set system host-name'),
+    L('R1', 'Adj IP-címet a PC felőli interfésznek, és érvényesítsd', ['set interfaces ge-0/0/0 unit 0 family inet address 192.168.10.1/24', 'commit'],
+      'A commit ellenőrzi és egyszerre élesíti a jelölt konfigurációt.', [C('gepnev', { nev: 'R1' }), C('port-ip', { port: 'ge-0/0/0', ip: IP })], 'set interfaces …, commit'),
+    L('R1', 'Állítsd be a root jelszavát: ' + ROOT, ['set system root-authentication plain-text-password', ROOT, ROOT, 'commit'],
+      'A jelszót a router kétszer kéri, gépelés közben nem látszik, a konfigurációba pedig titkosítva (hash) kerül.', C('junos-root', { jelszo: ROOT }), 'set system root-authentication plain-text-password'),
+    L('R1', 'Vedd fel a rendszer nevű, teljes jogú felhasználót (jelszó: ' + JELSZO + ')',
+      ['set system login user rendszer class super-user', 'set system login user rendszer authentication plain-text-password', JELSZO, JELSZO, 'commit'],
+      'A super-user osztály mindent megtehet. A mindennapi munkához saját felhasználót használunk, nem a rootot.', C('junos-felhasznalo', { nev: 'rendszer', jelszo: JELSZO }), 'set system login user …'),
+    L('R1', 'Írj figyelmeztető üzenetet a belépéshez', [UZ, 'commit'], 'Ez a Cisco „banner motd” megfelelője.', C('junos-uzenet'), 'set system login message "…"'),
+    L('R1', 'Kapcsold be az SSH-t: csak 2-es verzió, root ne léphessen be; nézd meg a változást, majd érvényesítsd',
+      ['set system services ssh root-login deny', 'set system services ssh protocol-version v2', 'show | compare', 'commit'],
+      'A show | compare commit előtt megmutatja a különbséget. A telnet szolgáltatást nem kapcsoljuk be, mert titkosítatlan.', C('junos-ssh'), 'set system services ssh …'),
+    L('PC1', 'Próbáld ki a Telnetet a PC-ről: nem szabad sikerülnie', ['telnet ' + IP], 'A Telnet szolgáltatás nincs bekapcsolva.', P('PC1', 'telnet ' + IP), 'telnet <cím>'),
+    L('PC1', 'Lépj be SSH-val rendszer felhasználóval', ['ssh -l rendszer ' + IP], 'Az SSH titkosított: a jelszó nem olvasható le a hálózatról.', P('PC1', 'ssh'), 'ssh -l <név> <cím>'),
+    L('PC1', 'Írd be a jelszót: ' + JELSZO, [JELSZO], 'Gépelés közben a jelszó nem látszik.', C('ssh-belepett', { felhasznalo: 'rendszer' }), 'A felhasználó jelszava.'),
+    L('PC1', 'Zárd be az SSH-kapcsolatot', ['exit'], 'Kilépés után újra a PC parancssorában vagy.', P('PC1', 'exit'), 'exit'),
+    L('R1', 'Mentsd el a mostani állapotot mentőkonfigurációnak', ['run request system configuration rescue save'],
+      'A commit után a beállítás már tartós. A mentőkonfiguráció egy ismert jó állapot, amelyre baj esetén vissza lehet állni.', C('junos-rescue'), 'run request system configuration rescue save'),
+    L('R1', 'Indítsd újra a routert', ['run request system reboot', 'yes'], 'Újraindításkor az utoljára commitolt konfiguráció töltődik be.', C('ujraindult'), 'run request system reboot, majd yes'),
+    L('R1', 'Lépj be újra a konzolon a rendszer felhasználóval', ['rendszer', JELSZO], 'Előbb az üzenet látszik, utána a név és a jelszó kérése.', { tipus: 'mod', eszkoz: 'R1', mod: 'priv' }, 'név, majd jelszó'),
+  ];
+  var t = topo({ R1: { ether1: 'ge-0/0/0' } });
+  kesz(lepesek, {
+    topologia: t,
+    kiindulo: Object.assign({}, mt.kiindulo, { R1: {} }),
+    leiras: [f.leiras[0], 'Ezután lépj be SSH-val a PC1-ről, ments mentőkonfigurációt, és indítsd újra a routert. A jelszavak a teendőknél szerepelnek.'],
+    magyarazat: [f.magyarazat[0],
+      'Junosban a set parancsok a jelölt konfigurációt írják, a commit teszi érvényessé és tartóssá – külön „mentés” nincs. A show | compare a különbséget, a rollback a korábbi állapotot adja.',
+      'A rootot csak konzolról használjuk; SSH-n saját, super-user osztályú felhasználóval lépünk be. A jelszavak hash-elve látszanak.',
+      '[Szimulátor] A jelszó-hash csak a formát utánozza. A valódi SRX-en az SSH-hoz zónák esetén host-inbound-traffic is kell.'],
+    celok: mt.celok.filter(function (c) { return ['ping', 'gepnev', 'tcp', 'ujraindult'].indexOf(c.tipus) >= 0; }).concat([
+      G(C('junos-root', { jelszo: ROOT }), 'A root jelszava beállítva'),
+      G(C('junos-felhasznalo', { nev: 'rendszer', jelszo: JELSZO }), 'A rendszer felhasználó super-user'),
+      G(C('junos-uzenet'), 'Van belépési üzenet'),
+      G(C('junos-ssh'), 'SSH: v2, root-login deny'),
+      G(C('ssh-belepett', { felhasznalo: 'rendszer' }), 'Beléptél SSH-val'),
+      G(C('junos-rescue'), 'Van mentőkonfiguráció')]),
+  });
+}(typeof window !== 'undefined' ? window : globalThis));
