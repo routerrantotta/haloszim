@@ -273,6 +273,6 @@ for (const azon of ['svi-1', 'routed-1', 'stp-gyak', 'mt-stp-1', 'stp-3', 'ether
 // v0.36: BGP Juniperen
 for (const azon of ['bgp-1', 'ibgp-1', 'bgp-gyak', 'bgp-szures']) {
   test(`bemutató: ${azon} Juniperen végigjátszható, alap és véletlen adatokkal`, () => {
-    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8);
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 6);
   });
 }

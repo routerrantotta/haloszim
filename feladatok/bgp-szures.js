@@ -465,7 +465,7 @@
       [pol('PREPEND', 'term 1 from protocol direct'), pol('PREPEND', 'term 1 from route-filter ' + LAN + ' exact'), pol('PREPEND', 'term 1 then as-path-prepend "65000 65000 65000"'), pol('PREPEND', 'term 1 then accept')].concat(szuro('TRANZIT PREPEND'), ['commit']),
       'Külön házirendet írj, és csak a külső csoportban használd, különben a belső szomszéd is a hosszabbított utat kapja.', 'A hosszabb AS_PATH-ot a távoli routerek kerülik.', { tipus: 'bgp-ut', eszkoz: 'NET', halozat: LAN, asPath: '65200 65000' }),
     L('R2-n adj 50-es MED-et a saját LAN-nak a második szolgáltató felé.', 'R2',
-      [pol('MED', 'term 1 from protocol bgp'), pol('MED', 'term 1 from route-filter ' + LAN + ' exact'), pol('MED', 'term 1 then metric 50'), pol('MED', 'term 1 then accept')].concat(szuro('TRANZIT MED'), ['commit and-quit']),
+      [pol('MED', 'term 1 from route-filter ' + LAN + ' exact'), pol('MED', 'term 1 then metric 50'), pol('MED', 'term 1 then accept')].concat(szuro('TRANZIT MED'), ['commit and-quit']),
       'A MED a metric teendő; a házirend az export listában a LAN elé kerüljön.', 'A MED a szomszéd AS-nek szóló kérés: merre küldje a forgalmat.', { tipus: 'bgp-ut', eszkoz: 'ISP2', halozat: LAN, asPath: '65000', med: 50 }),
     L('Nézd meg R2-n, mi megy most a második szolgáltatónak.', 'R2', ['show route advertising-protocol bgp 203.0.113.5'],
       'A MED oszlopot figyeld.', 'Csak a saját LAN, 50-es MED-del.', P('R2', 'show', 'route', 'advertising-protocol')),
