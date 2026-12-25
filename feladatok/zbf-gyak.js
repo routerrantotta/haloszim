@@ -745,7 +745,11 @@
     L('R1', 'Végül nézd át a zónákat és a szabályokat', ['run show security zones', 'run show security policies'], 'Ami nincs engedve, az tilos.', P('R1', 'show security policies'), 'run show security policies'),
   ];
   f.gyartok.juniper = {
-    leiras: f.gyartok.mikrotik.leiras,
+    leiras: [
+      'A cég routere (R1, Juniper SRX) a peremrouter. Négy hálózata van: BELSO (ge-0/0/0, az iroda), VENDEG (ge-0/0/1), DMZ (ge-0/0/2: web- és DNS-szerver) és KULSO (ge-0/0/3: a szolgáltató és mögötte az internet, benne a NET szerverrel).',
+      'Most nincs tűzfal: az internetről az iroda gépei is elérhetők. A feladat: építsd fel biztonsági zónákkal (security zones) és a zónák közötti szabályokkal (security policies).',
+      f.leiras[f.leiras.length - 1],
+    ],
     lepesek: lepesek.map(function (x) { return x.teendo; }),
     bemutato: lepesek.map(function (x) { return x.demo; }).concat([{ hol: 'ellenorzes', szoveg: 'Kész! Kattints az Ellenőrzés gombra.', miert: 'Az ellenőrző valódi forgalommal próbálja végig a szabályzatot.', kesz: { tipus: 'ellenorzes' } }]),
     topologia: topo,
