@@ -1,4 +1,4 @@
-/* Haloszim v0.47.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.48.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -29873,6 +29873,93 @@
     return hash2 ? { nev: nev4, hash: hash2 } : null;
   }
 
+  // src/gyartok/junos/ssh-kapcsolat.js
+  var FIGYELES = 1e3;
+  var TURES = 3e3;
+  function junosKezelhetoE(h, pc, sw, ip3) {
+    if (!pc.ip || !pc.maszk || !pc.portok[0].fent) return false;
+    const irb = (sw.sviK || []).find((x) => x.ip === ip3 && x.fent && !x.leallitva);
+    if (!irb) return false;
+    for (const maszk of [pc.maszk, irb.maszk]) {
+      const hossz = prefixHossz(maszk);
+      if (halozatSzam(ipSzam(pc.ip), hossz) !== halozatSzam(ipSzam(ip3), hossz)) return false;
+    }
+    const k7 = h.kabelVege(pc, pc.portok[0]);
+    if (!k7) return false;
+    const tul = k7.a.eszkoz === pc ? k7.b : k7.a;
+    if (tul.eszkoz !== sw || !tul.port.fent || tul.port.routed) return false;
+    return (tul.port.mod === "trunk" ? tul.port.nativVlan : tul.port.accessVlan) === irb.vlan;
+  }
+  var SSH_KAPCSOLAT = {
+    kapcsolatBeallit(kapcsolat) {
+      this.kapcsolat = kapcsolat && kapcsolat.mod === "ssh" ? { ...kapcsolat } : { mod: "konzol" };
+      this.allapot = "el";
+      this.ujraBelepesek = 0;
+      this.rosszIdo = null;
+      this.figyeles = null;
+      if (this.kapcsolat.mod === "ssh") this.figyelesIndit();
+    },
+    figyelesIndit() {
+      if (this.figyeles) return;
+      const tick2 = () => {
+        this.figyeles = null;
+        if (this.allapot !== "el" || this.kapcsolat.mod !== "ssh") return;
+        this.kapcsolatEllenoriz();
+        if (this.allapot === "el") this.figyeles = this.ora.utemez(FIGYELES, tick2);
+      };
+      this.figyeles = this.ora.utemez(FIGYELES, tick2);
+    },
+    kapcsolatEllenoriz() {
+      const h = this.eszkoz.halozat;
+      if (this.allapot !== "el" || this.kapcsolat.mod !== "ssh" || !h) return;
+      if (junosKezelhetoE(h, this.kapcsolat.honnan, this.eszkoz, this.kapcsolat.ip)) {
+        this.rosszIdo = null;
+        return;
+      }
+      if (this.rosszIdo === null) this.rosszIdo = this.ora.ido;
+      else if (this.ora.ido - this.rosszIdo >= TURES) this.megszakad();
+    },
+    megszakad() {
+      const k7 = this.kapcsolat;
+      const h = this.eszkoz.halozat;
+      const ki2 = (sor3) => h.esemeny({ tipus: "naplo", eszkoz: this.eszkoz, sor: sor3 });
+      this.allapot = "megszakadt";
+      this.varakozas = null;
+      this.rosszIdo = null;
+      this.mod = "priv";
+      this.szint = [];
+      ki2(`[Szimulátor] Megszakadt a kapcsolat: ${k7.honnan.hostname} nem éri el a switch ${k7.ip} címét (az SSH-kapcsolat lefagyott, majd bezárult).`);
+      ki2(this.eszkoz.junos.megerosites ? "[Szimulátor] „commit confirmed” van folyamatban: ha nem erősíted meg, a switch visszaállítja az előző konfigurációt." : "[Szimulátor] A változtatás végleges (nem „commit confirmed” volt). Ha a switch egyik címét sem éred el, csak a konzolkábel segít.");
+      ki2("[Szimulátor] Most a gép parancssorában vagy: ssh admin@<cím> vagy konzol (a ? megmutatja).");
+      this.ertesit();
+    },
+    pcParancs(sor3) {
+      const s2 = sor3.trim();
+      if (!s2) return [];
+      const belep2 = (kapcsolat) => {
+        this.kapcsolat = kapcsolat;
+        this.allapot = "el";
+        this.ujraBelepesek++;
+        this.mod = "priv";
+        this.szint = [];
+        this.rosszIdo = null;
+      };
+      if (/^konzol$/i.test(s2)) {
+        belep2({ mod: "konzol" });
+        this.ertesit();
+        return [`[Szimulátor] A konzolkábellel csatlakoztál ${this.eszkoz.hostname} soros portjára (ehhez a valóságban oda kell menni a switchhez).`];
+      }
+      const m = /^ssh\s+(?:(\S+)@)?(\d+\.\d+\.\d+\.\d+)$/i.exec(s2);
+      if (!m) return [/^ssh\b/i.test(s2) ? "usage: ssh [user@]hostname" : `[Szimulátor] Itt csak az ssh és a konzol parancs működik; a gép többi parancsához kattints a rajzon a gépre (${this.kapcsolat.honnan.hostname}).`];
+      const honnan = this.kapcsolat.honnan;
+      if (!junosKezelhetoE(this.eszkoz.halozat, honnan, this.eszkoz, m[2])) return [{ varj: 1500 }, `ssh: connect to host ${m[2]} port 22: Connection timed out`];
+      belep2({ mod: "ssh", honnan, ip: m[2] });
+      this.figyelesIndit();
+      this.ertesit();
+      return [`[Szimulátor] Bejelentkezve: ${this.eszkoz.hostname} (${m[2]}), felhasználó: ${m[1] || "root"}.`];
+    }
+  };
+
   // src/modell/junos-router.js
   var JUNOS_STATIKUS = 5;
   function fizikaiPort(hostname, i) {
@@ -33136,7 +33223,7 @@
     quit: "Kilépés a konfigurációs módból"
   };
   var JunosMunkamenet = class {
-    constructor({ eszkoz, ora }) {
+    constructor({ eszkoz, ora, kapcsolat }) {
       this.eszkoz = eszkoz;
       this.ora = ora;
       this.mod = "priv";
@@ -33150,6 +33237,7 @@
       this.sugoBillentyu = true;
       this.vanTab = true;
       this.vanCtrlZ = false;
+      this.kapcsolatBeallit(kapcsolat);
     }
     figyel(fn) {
       this.figyelok.push(fn);
@@ -33158,10 +33246,13 @@
       for (const fn of this.figyelok) fn();
     }
     fejlec() {
+      if (this.allapot === "megszakadt") return `${this.kapcsolat.honnan.hostname} – parancssor (nincs kapcsolat a switch-csel)`;
+      if (this.kapcsolat.mod === "ssh") return `${this.eszkoz.hostname} – SSH (${this.kapcsolat.honnan.hostname} → ${this.kapcsolat.ip})`;
       return `${this.eszkoz.hostname} – konzol`;
     }
     prompt() {
       if (this.varakozas) return this.varakozas.prompt;
+      if (this.allapot === "megszakadt") return "C:\\>";
       return `${this.felhasznalo || "root"}@${this.eszkoz.hostname}${this.mod === "konfig" ? "#" : ">"} `;
     }
     tortenet() {
@@ -33241,6 +33332,7 @@
     }
     bevitel(sor3) {
       this.utolsoKanonikus = "";
+      if (this.allapot === "megszakadt") return { kimenet: this.pcParancs(sor3), lapozhato: false };
       if (this.bezar && !this.varakozas && this.mod !== "konfig" && /^(exit|quit)$/i.test(sor3.trim())) {
         this.bezar();
         return { kimenet: [], lapozhato: false };
@@ -33588,6 +33680,7 @@
       return illik4.length === 1 ? sor3.slice(0, sor3.length - felkesz.length) + illik4[0][0] + " " : null;
     }
   };
+  Object.assign(JunosMunkamenet.prototype, SSH_KAPCSOLAT);
 
   // src/gyartok/index.js
   var GYARTOK = {
@@ -33602,7 +33695,7 @@
   }
   function munkamenetKeszit(eszkoz, ora, kapcsolat) {
     if (gyartoja2(eszkoz) === "mikrotik") return new RouterOsMunkamenet({ eszkoz, ora, kapcsolat });
-    if (gyartoja2(eszkoz) === "juniper") return new JunosMunkamenet({ eszkoz, ora });
+    if (gyartoja2(eszkoz) === "juniper") return new JunosMunkamenet({ eszkoz, ora, kapcsolat });
     return new Munkamenet({ szemelyiseg: szemelyiseg(eszkoz), eszkoz, ora });
   }
 
@@ -36221,6 +36314,16 @@
       if (sw.gyarto === "mikrotik") return MT_CELOK["ip-routing"](f, c);
       return sw.ipRouting ? { ok: true, megjegyzes: `${c.eszkoz}-en be van kapcsolva az ip routing.` } : { ok: false, megjegyzes: `${c.eszkoz} még nem routol: hiányzik az „ip routing” (a switch alapból csak kapcsol).` };
     },
+    /** Junos: nincs megerősítésre váró „commit confirmed”. { eszkoz } */
+    "commit-megerositve"(f, c) {
+      const j = f.eszkoz(c.eszkoz).junos;
+      return j && !j.megerosites ? { ok: true, megjegyzes: `${c.eszkoz}: nincs megerősítetlen commit.` } : { ok: false, megjegyzes: `${c.eszkoz}: a „commit confirmed” még nincs megerősítve (adj ki egy újabb commitot, különben visszaáll).` };
+    },
+    /** Junos: egyik irb interfészen sincs a megadott cím. { eszkoz, ip } */
+    "irb-nincs"(f, c) {
+      const irb = (f.eszkoz(c.eszkoz).sviK || []).find((x) => x.ip === c.ip);
+      return irb ? { ok: false, megjegyzes: `${c.eszkoz}: a ${c.ip} cím még rajta van a(z) ${irb.nev} interfészen.` } : { ok: true, megjegyzes: `${c.eszkoz}: a ${c.ip} cím megszűnt.` };
+    },
     /** SVI: { eszkoz, vlan, ip, hossz } – az interface vlan N megvan, a címe jó, nincs leállítva, és „up/up”. */
     svi(f, c) {
       const sw = f.eszkoz(c.eszkoz);
@@ -38768,7 +38871,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.47.0" : "fejlesztői";
+  var VERZIO = true ? "0.48.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

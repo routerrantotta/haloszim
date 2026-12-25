@@ -32,6 +32,6 @@ export function gyartoja(eszkoz) {
  */
 export function munkamenetKeszit(eszkoz, ora, kapcsolat) {
   if (gyartoja(eszkoz) === 'mikrotik') return new RouterOsMunkamenet({ eszkoz, ora, kapcsolat });
-  if (gyartoja(eszkoz) === 'juniper') return new JunosMunkamenet({ eszkoz, ora });
+  if (gyartoja(eszkoz) === 'juniper') return new JunosMunkamenet({ eszkoz, ora, kapcsolat });
   return new Munkamenet({ szemelyiseg: szemelyiseg(eszkoz), eszkoz, ora });
 }

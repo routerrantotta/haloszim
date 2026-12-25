@@ -68,6 +68,7 @@ function vegigjatszik(azon, mag, gyarto = 'cisco') {
       }
       // Routereknél a RIP 30 másodperces frissítését, OSPF-nél a 40 másodperces Wait- és Dead-időt is ki kell várni.
       f.lep(azon === 'portsec-2' ? 40000 // port security: a 30 mp-es automatikus helyreállítást ki kell várni
+        : azon === 'mgmt-1' && gyarto === 'juniper' ? 70000 // commit confirmed 1: az 1 perces visszaállást ki kell várni
         : f.feladat.stp ? 60000 // a feszítőfa összeállása (PVST+: ~30–50 s)
         : !vanRouter ? (gyarto === 'mikrotik' || f.feladat.gyarto === 'mikrotik' ? 20000 : 10000)
         : azon.startsWith('ospf') || /^(hsrp|vrrp|glbp|fhrp)/.test(azon) ? 60000 : azon.startsWith('eigrp') ? 30000 : 40000);
@@ -339,4 +340,8 @@ test('Juniper STP bemutatók végigjátszhatók', () => {
   for (const azon of ['stp-1', 'stp-2', 'mt-stp-2']) {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
+});
+
+test('Juniper menedzsment-VLAN bemutató végigjátszható (SSH, commit confirmed)', () => {
+  for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('mgmt-1', mag, 'juniper') >= 8);
 });

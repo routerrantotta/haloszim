@@ -112,6 +112,22 @@ const ALLAPOT_CELOK = {
       : { ok: false, megjegyzes: `${c.eszkoz} még nem routol: hiányzik az „ip routing” (a switch alapból csak kapcsol).` };
   },
 
+  /** Junos: nincs megerősítésre váró „commit confirmed”. { eszkoz } */
+  'commit-megerositve'(f, c) {
+    const j = f.eszkoz(c.eszkoz).junos;
+    return j && !j.megerosites
+      ? { ok: true, megjegyzes: `${c.eszkoz}: nincs megerősítetlen commit.` }
+      : { ok: false, megjegyzes: `${c.eszkoz}: a „commit confirmed” még nincs megerősítve (adj ki egy újabb commitot, különben visszaáll).` };
+  },
+
+  /** Junos: egyik irb interfészen sincs a megadott cím. { eszkoz, ip } */
+  'irb-nincs'(f, c) {
+    const irb = (f.eszkoz(c.eszkoz).sviK || []).find((x) => x.ip === c.ip);
+    return irb
+      ? { ok: false, megjegyzes: `${c.eszkoz}: a ${c.ip} cím még rajta van a(z) ${irb.nev} interfészen.` }
+      : { ok: true, megjegyzes: `${c.eszkoz}: a ${c.ip} cím megszűnt.` };
+  },
+
   /** SVI: { eszkoz, vlan, ip, hossz } – az interface vlan N megvan, a címe jó, nincs leállítva, és „up/up”. */
   svi(f, c) {
     const sw = f.eszkoz(c.eszkoz);

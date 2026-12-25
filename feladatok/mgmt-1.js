@@ -379,3 +379,141 @@
     ],
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'mgmt-1'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      if (!s.hova) {
+        var h = s.interfesz.replace(/^G(?=\d)/, 'GigabitEthernet').replace(/^S(?=\d)/, 'Serial').replace(/^Lo(?=\d)/, 'Loopback');
+        return map[s.eszkoz] && map[s.eszkoz][h] ? Object.assign({}, s, { interfesz: map[s.eszkoz][h] }) : s;
+      }
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa(?=\d)/, 'FastEthernet').replace(/^Gi(?=\d)/, 'GigabitEthernet');
+      return map[d[0]] && map[d[0]][hosszu] ? Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] })
+        : Object.assign({}, s, { hova: s.hova.replace('Gi0/1', 'ge-0/0/23') }, s.interfesz === 'G0/0/0' ? { interfesz: 'ge-0/0/0' } : {});
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var P0 = 'ge-0/0/0', P1 = 'ge-0/0/1', P2 = 'ge-0/0/8';
+  var PM = { SW1: { ether1: P0, ether2: P1, ether9: P2 } };
+  var kiindulo = {
+    ADMIN: f.kiindulo.ADMIN, PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2,
+    SW1: { parancsok: ['set interfaces irb unit 0 family inet address 192.168.88.1/24', 'set vlans default l3-interface irb.0']
+      .concat(acc(P0, 'default'), acc(P1, 'default'), acc(P2, 'default')) },
+  };
+  var IRB = { tipus: 'svi', eszkoz: 'SW1', vlan: '{M}', ip: '192.168.{M}.2', hossz: 24 };
+  function Ap(port, v) { return { tipus: 'access-port', eszkoz: 'SW1', port: port, vlan: v }; }
+  var KI = { tipus: 'kapcsolat', eszkoz: 'SW1', allapot: 'megszakadt' };
+  function BE(ip) { return { tipus: 'kapcsolat', eszkoz: 'SW1', allapot: 'el', ip: ip, ujra: true }; }
+  var ATTESZ = ['configure', 'delete interfaces ' + P0 + ' unit 0 family ethernet-switching vlan members', 'set interfaces ' + P0 + ' unit 0 family ethernet-switching vlan members MGMT'];
+
+  L('Hozd létre a VLAN-okat: MGMT ({M}), IRODA ({V1}), VENDEG ({V2}), és adj a switchnek kezelő címet (192.168.{M}.2/24) az MGMT VLAN irb interfészén.',
+    'vlans … vlan-id; interfaces irb unit … family inet address; a VLAN-nál l3-interface irb.…',
+    'Junoson a switch saját „lába” egy VLAN-ban az irb egység. Ez még nem veszélyes: az ADMIN gép útja nem változik.',
+    [['SW1', konf(['set vlans MGMT vlan-id {M}', 'set vlans IRODA vlan-id {V1}', 'set vlans VENDEG vlan-id {V2}',
+      'set interfaces irb unit {M} family inet address 192.168.{M}.2/24', 'set vlans MGMT l3-interface irb.{M}']),
+    [{ tipus: 'vlan', eszkoz: 'SW1', vlan: '{M}', nev: 'MGMT' }, { tipus: 'vlan', eszkoz: 'SW1', vlan: '{V1}', nev: 'IRODA' }, { tipus: 'vlan', eszkoz: 'SW1', vlan: '{V2}', nev: 'VENDEG' }]]]);
+
+  L('A felhasználói portok kerüljenek a saját VLAN-jukba: ge-0/0/1 (PC1) az IRODA, ge-0/0/8 (PC2) a VENDEG access portja.',
+    'interfaces … unit 0 family ethernet-switching vlan members: előbb töröld a default tagságot, aztán vedd fel az újat.',
+    'Egy access port csak egy VLAN tagja lehet. Az ADMIN gép portja egyelőre marad.',
+    [['SW1', konf([].concat.apply([], [[P1, 'IRODA'], [P2, 'VENDEG']].map(function (x) {
+      return ['delete interfaces ' + x[0] + ' unit 0 family ethernet-switching vlan members', 'set interfaces ' + x[0] + ' unit 0 family ethernet-switching vlan members ' + x[1]];
+    }))), [Ap(P1, '{V1}'), Ap(P2, '{V2}')]]]);
+
+  L('Próbáld ki a biztonsági hálót: tedd az ADMIN gép portját (ge-0/0/0) az MGMT VLAN-ba „commit confirmed 1”-gyel. A kapcsolat meg fog szakadni.',
+    'commit confirmed <perc>: ha a megadott időn belül nem jön újabb commit, a switch visszaáll az előző konfigurációra.',
+    'Az ADMIN gép még a régi címét használja, a switch régi címe pedig a default VLAN-ban maradt: az út megszakad. A commit confirmed ezért kötelező ilyenkor.',
+    [['SW1', ATTESZ.concat(['commit confirmed 1']), KI]]);
+
+  L('Várj egy percet, amíg a switch visszaáll, majd lépj be újra: ssh root@192.168.88.1.', 'A terminál most a gép parancssora: ssh root@<cím>.',
+    'Nem jött megerősítő commit, ezért a switch magától visszaállította az előző konfigurációt: nem zártad ki magad.',
+    [['SW1', ['ssh root@192.168.88.1'], BE('192.168.88.1')]]);
+
+  L('Most csináld végig az átállást: tedd át újra az ADMIN portot az MGMT VLAN-ba, ezúttal „commit confirmed 5”-tel.',
+    'Ugyanaz a három parancs, hosszabb megerősítési idővel.',
+    'A kapcsolat megint megszakad, de most 5 perced van átállítani az ADMIN gépet és megerősíteni a változtatást.',
+    [['SW1', ATTESZ.concat(['commit confirmed 5']), KI]]);
+
+  lepesek.push({ cel: 'Állítsd át az ADMIN gép IP-címét a kezelő hálózatba: 192.168.{M}.10 /24.', parancsok: 'ADMIN: IP-cím 192.168.{M}.10, maszk 255.255.255.0', tippek: ['Kattints a rajzon az ADMIN gépre, és írd át az IP-címét.'] });
+  valaszt('ADMIN');
+  demo.push({ hol: 'pc', eszkoz: 'ADMIN', szoveg: 'ADMIN: IP-cím `192.168.{M}.10`, maszk `255.255.255.0`.', miert: 'A kezelő gépnek a switch új címével egy hálózatban kell lennie.',
+    kesz: { tipus: 'pc-ip', eszkoz: 'ADMIN', ip: '192.168.{M}.10', maszk: '255.255.255.0' } });
+
+  L('Lépj be a switch új címére: ssh root@192.168.{M}.2.', 'ssh root@<új cím>', 'A kezelés most már a kezelő VLAN-ban működik.',
+    [['SW1', ['ssh root@192.168.{M}.2'], BE('192.168.{M}.2')]]);
+
+  L('Erősítsd meg a változtatást, mielőtt a switch visszaállítaná.', 'Konfigurációs módban egy sima commit.',
+    'Az újabb commit megerősíti a „commit confirmed”-et: az időzítő leáll, a beállítás végleges.',
+    [['SW1', konf([]), { tipus: 'commit-megerositve', eszkoz: 'SW1' }]]);
+
+  L('Töröld a switch régi címét (irb.0, 192.168.88.1) és a default VLAN l3-interface beállítását.',
+    'delete interfaces irb unit 0; delete vlans default l3-interface; majd commit.',
+    'A régi cím felesleges támadási felület: a kezelés már csak a kezelő VLAN-ból érhető el.',
+    [['SW1', konf(['delete interfaces irb unit 0', 'delete vlans default l3-interface']), { tipus: 'irb-nincs', eszkoz: 'SW1', ip: '192.168.88.1' }]]);
+
+  var celok = [
+    G(IRB, 'SW1 kezelő címe: 192.168.{M}.2/24 az irb.{M} interfészen'),
+    G({ tipus: 'vlan', eszkoz: 'SW1', vlan: '{M}', nev: 'MGMT' }, 'SW1: van {M|es} VLAN, a neve MGMT'),
+    G({ tipus: 'vlan', eszkoz: 'SW1', vlan: '{V1}', nev: 'IRODA' }, 'SW1: van {V1|es} VLAN, a neve IRODA'),
+    G({ tipus: 'vlan', eszkoz: 'SW1', vlan: '{V2}', nev: 'VENDEG' }, 'SW1: van {V2|es} VLAN, a neve VENDEG'),
+    G(Ap(P0, '{M}'), 'SW1 ge-0/0/0 (ADMIN): access port, VLAN {M}'),
+    G(Ap(P1, '{V1}'), 'SW1 ge-0/0/1 (PC1): access port, VLAN {V1}'),
+    G(Ap(P2, '{V2}'), 'SW1 ge-0/0/8 (PC2): access port, VLAN {V2}'),
+    G({ tipus: 'irb-nincs', eszkoz: 'SW1', ip: '192.168.88.1' }, 'A switch régi címe (192.168.88.1) törölve'),
+    G({ tipus: 'commit-megerositve', eszkoz: 'SW1' }, 'Nincs megerősítésre váró commit'),
+  ].concat(f.celok.filter(function (c) { return c.tipus === 'pc-ip' || c.tipus === 'ping' || c.tipus === 'szoras'; }));
+  kesz(PM, {
+    kiindulo: kiindulo,
+    celok: celok,
+    cim: 'Menedzsment-VLAN és commit confirmed',
+    leiras: [
+      'Egy Juniper switchet (SW1) az ADMIN gépről, hálózaton át (SSH-val) kezelsz – most még a 192.168.88.1 címen (irb.0), a default VLAN-ban, ugyanott, ahol a felhasználók gépei is vannak.',
+      'A feladat: a switch kezelése kerüljön külön, kezelő (management) VLAN-ba (VLAN {M}, 192.168.{M}.0/24), a felhasználók gépei pedig a saját VLAN-jukba (PC1: VLAN {V1}, PC2: VLAN {V2}).',
+      'Vigyázz: egy rossz commit megszakítja a kapcsolatot, és kizárod magad. Ez ellen véd a commit confirmed: ha nem erősíted meg, a switch visszaáll.',
+    ],
+    magyarazat: [
+      f.magyarazat[0],
+      { cim: 'irb: a switch címe egy VLAN-ban', szoveg: ['A switch IP-címe az irb interfész egy egységén van, amelyet a VLAN l3-interface beállítása köt a VLAN-hoz.'] },
+      { cim: 'commit confirmed', szoveg: ['A commit confirmed <perc> érvényesíti a változtatást, de visszaállítja az előzőt, ha a megadott időn belül nem jön újabb commit. Távoli kezelésnél ez véd a kizárástól. Alapértelmezett idő: 10 perc.'] },
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

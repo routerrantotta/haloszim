@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.48 (2026-12-25) – Juniper: menedzsment-VLAN és commit confirmed
+
+- A menedzsment-VLAN feladat (mgmt-1) Juniperen is megoldható: SSH-kapcsolat az ADMIN gépről az irb címre, megszakadás, commit confirmed automatikus visszaállással, megerősítés.
+- Ezzel minden Juniperen megvalósítható feladatnak van Juniper változata (kimaradt 7 Cisco-saját: VTP, EIGRP, GLBP, HSRP, PAgP-s EtherChannel).
+
 ## v0.47 (2026-12-25) – Juniper: VSTP és MSTP
 
 - A három STP-feladat (stp-1, stp-2, mt-stp-2) Juniperen is megoldható: protocols vstp / mstp, show spanning-tree VLAN-onként és példányonként, show spanning-tree mstp configuration.

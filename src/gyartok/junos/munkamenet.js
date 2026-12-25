@@ -6,6 +6,7 @@
  */
 
 import { junosBelepo, junosHash } from '../../modell/junos-hitelesites.js';
+import { SSH_KAPCSOLAT } from './ssh-kapcsolat.js';
 import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol, portHibaTorol } from '../../modell/junos.js';
 import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
 import { showSpanningBridge, showSpanningInterface, showMstp, showLacp, showEthernetInterfaces, showInterfesz, showKotesek, showArpStat, showAnalyzer } from './kimenetek-switch.js';
@@ -286,7 +287,7 @@ const KONFIG_PARANCSOK = {
 };
 
 export class JunosMunkamenet {
-  constructor({ eszkoz, ora }) {
+  constructor({ eszkoz, ora, kapcsolat }) {
     this.eszkoz = eszkoz;
     this.ora = ora;
     this.mod = 'priv'; // 'priv' = operációs, 'konfig' = konfigurációs (a bemutató is ezt nézi)
@@ -300,6 +301,7 @@ export class JunosMunkamenet {
     this.sugoBillentyu = true;
     this.vanTab = true;
     this.vanCtrlZ = false;
+    this.kapcsolatBeallit(kapcsolat);
   }
 
   figyel(fn) {
@@ -311,11 +313,14 @@ export class JunosMunkamenet {
   }
 
   fejlec() {
+    if (this.allapot === 'megszakadt') return `${this.kapcsolat.honnan.hostname}\u00a0– parancssor (nincs kapcsolat a switch-csel)`;
+    if (this.kapcsolat.mod === 'ssh') return `${this.eszkoz.hostname}\u00a0– SSH (${this.kapcsolat.honnan.hostname} → ${this.kapcsolat.ip})`;
     return `${this.eszkoz.hostname}\u00a0– konzol`;
   }
 
   prompt() {
     if (this.varakozas) return this.varakozas.prompt;
+    if (this.allapot === 'megszakadt') return 'C:\\>';
     return `${this.felhasznalo || 'root'}@${this.eszkoz.hostname}${this.mod === 'konfig' ? '#' : '>'} `;
   }
 
@@ -399,6 +404,7 @@ export class JunosMunkamenet {
 
   bevitel(sor) {
     this.utolsoKanonikus = '';
+    if (this.allapot === 'megszakadt') return { kimenet: this.pcParancs(sor), lapozhato: false };
     if (this.bezar && !this.varakozas && this.mod !== 'konfig' && /^(exit|quit)$/i.test(sor.trim())) {
       this.bezar();
       return { kimenet: [], lapozhato: false };
@@ -766,3 +772,5 @@ export class JunosMunkamenet {
     return illik.length === 1 ? sor.slice(0, sor.length - felkesz.length) + illik[0][0] + ' ' : null;
   }
 }
+
+Object.assign(JunosMunkamenet.prototype, SSH_KAPCSOLAT);

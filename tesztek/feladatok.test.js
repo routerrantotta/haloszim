@@ -10,7 +10,7 @@ import { lepesAlak, idoSzoveg, MODOK } from '../src/nezet/panel.js';
 import { feladatValtozat } from '../src/feladat/veletlen.js';
 
 const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'alinterfesz', 'pc-ip', 'vtp', 'vtp-szinkron', 'ping', 'szoras',
-  'rip', 'ripng', 'ipv6-routing', 'utvonal', 'ospf', 'ospf-szomszed', 'ospf-interfesz', 'ospf-terulet', 'ospf-range', 'ospf-kulso-osszegzes', 'ospf-vlink', 'ospf-utvonal', 'ospf-ujraeloszt', 'kezelo-ip',
+  'rip', 'ripng', 'ipv6-routing', 'utvonal', 'ospf', 'ospf-szomszed', 'ospf-interfesz', 'ospf-terulet', 'ospf-range', 'ospf-kulso-osszegzes', 'ospf-vlink', 'ospf-utvonal', 'ospf-ujraeloszt', 'kezelo-ip', 'commit-megerositve', 'irb-nincs',
   'eigrp', 'eigrp-szomszed', 'eigrp-topologia', 'bgp', 'bgp-szomszed', 'bgp-ut', 'bgp-nem-hirdet', 'svi', 'routed-port', 'ip-routing',
   'stp-mod', 'stp-gyoker', 'stp-szerep', 'stp-edge', 'stp-guard', 'stp-regio', 'stp-hibaport', 'stp-prioritas', 'stp-koltseg',
   'tcp', 'dns', 'szures', 'acl-interfesz', 'acl-nincs', 'zona', 'zona-letezik', 'zbf-osztaly', 'zbf-szabalyzat', 'zbf-par', 'mt-cimlista', 'mt-lanc',
