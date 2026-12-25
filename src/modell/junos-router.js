@@ -14,6 +14,7 @@ import { bgpValtozott } from '../mag/bgp.js';
 import { ciscoKliensBe, ciscoKliensKi, ujPool } from '../mag/dhcp.js';
 import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE, eui64LinkLocal } from '../mag/ipv6.js';
+import { flow } from '../mag/netflow.js';
 import { ntp, naploz, snmp, ntpValtozott, SYSLOG_SZINT } from '../mag/felugyelet.js';
 import { csoportKeres, csoportLetrehoz, csoportTorol, vmac, fhrpValtozott } from '../mag/fhrp.js';
 
@@ -196,6 +197,18 @@ function dhcpEllenorzes(c, hibak) {
 }
 
 /** A commit ellenőrzése. */
+function flowEllenorzes(c, hibak) {
+  for (const nev of nevek(c, 'forwarding-options', 'sampling', 'instance')) {
+    const ut = ['forwarding-options', 'sampling', 'instance', nev, 'family', 'inet', 'output', 'flow-server'];
+    for (const cim of nevek(c, ...ut)) {
+      const hely = `[edit forwarding-options sampling instance ${nev} family inet output flow-server ${cim}]`;
+      const v9 = ertek(c, ...ut, cim, 'version9', 'template');
+      if (v9 !== undefined && ertek(c, ...ut, cim, 'version') !== undefined) hibak.push(hely, '  version and version9 cannot both be configured');
+      if (v9 !== undefined && !van(c, 'services', 'flow-monitoring', 'version9', 'template', v9)) hibak.push(hely, `  Template ${v9} is not defined under services flow-monitoring`);
+    }
+  }
+}
+
 export function routerEllenorzes(c) {
   const hibak = [];
   for (const n of nevek(c, 'interfaces')) {
@@ -255,6 +268,7 @@ export function routerEllenorzes(c) {
       }
     }
   }
+  flowEllenorzes(c, hibak);
   return hibak;
 }
 
@@ -755,6 +769,27 @@ function felugyeletBeallit(r, c) {
   });
 }
 
+/** family inet sampling + forwarding-options sampling → a NetFlow-mag (mag/netflow.js) beállításai. */
+function flowBeallit(r, c) {
+  for (const p of r.portok) {
+    const [n, u = '0'] = p.nev.split('.');
+    const ut = ['interfaces', n, 'unit', u, 'family', 'inet', 'sampling'];
+    p.flowBe = van(c, ...ut, 'input');
+    p.flowKi = van(c, ...ut, 'output');
+  }
+  const f = flow(r);
+  f.export = { cel: null, port: null, verzio: 9, forras: null };
+  for (const nev of nevek(c, 'forwarding-options', 'sampling', 'instance')) {
+    const ut = ['forwarding-options', 'sampling', 'instance', nev, 'family', 'inet', 'output', 'flow-server'];
+    for (const cim of nevek(c, ...ut)) {
+      const port = ertek(c, ...ut, cim, 'port');
+      const v9 = ertek(c, ...ut, cim, 'version9', 'template');
+      const v = ertek(c, ...ut, cim, 'version');
+      if (port && (v9 !== undefined || v !== undefined)) f.export = { cel: cim, port: Number(port), verzio: v9 !== undefined ? 9 : Number(v), forras: null };
+    }
+  }
+}
+
 /** Az érvényes konfiguráció alkalmazása a routerre. */
 export function routerAlkalmaz(r) {
   const c = r.junos.ervenyes;
@@ -777,6 +812,7 @@ export function routerAlkalmaz(r) {
   hazirendek(r, c);
   bgpBeallit(r, c);
   felugyeletBeallit(r, c);
+  flowBeallit(r, c);
   if (!r.halozat) return;
   ntpValtozott(r);
   for (const p of valtozott) portValtozott(r, p);

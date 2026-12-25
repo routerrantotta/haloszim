@@ -33,13 +33,37 @@
     tobbi.bemutato = lepesek.map(function (l) { return l.demo; }).concat([ELLENORZES]);
     return tobbi;
   }
-  /** Cisco és MikroTik változat egy feladathoz. */
+  /** Junos: konfigurációs módba lépés, a sorok, majd véglegesítés. */
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function JP(port) { return 'set interfaces ' + port + ' unit 0 family ethernet-switching '; }
+  function access(port) { return [JP(port) + 'interface-mode access', JP(port) + 'vlan members IRODA']; }
+  var AN = 'set forwarding-options analyzer FIGYEL ';
+  var TRUNK = 'ge-0/0/23';
+  var JUNOS_MAGY = {
+    'span-1': [
+      'Junoson a porttükrözés neve analyzer: forwarding-options analyzer NÉV input … (mit) és output … (hova).',
+      'input ingress = ami a portra bejön, input egress = ami a porton kimegy. VLAN is lehet forrás.',
+      'Távoli megfigyelés (RSPAN): az egyik switchen output vlan, a másikon input ingress vlan ugyanarra a VLAN-ra. Állapot: show forwarding-options analyzer.',
+    ],
+    'netflow-1': [
+      'Junos (SRX): a porton family inet sampling input, a gyűjtő pedig a forwarding-options sampling instance … flow-server alatt adható meg.',
+      'A 9-es verzióhoz sablon kell: services flow-monitoring version9 template NÉV ipv4-template.',
+      'Junoson nincs „top talkers” parancs; a legnagyobb forgalmazót a gyűjtőn keresd meg.',
+    ],
+    'forgalom-gyak': [
+      'Junos: show forwarding-options analyzer, show configuration forwarding-options, show services accounting flow.',
+      'Javítani delete és set sorokkal, majd commit paranccsal lehet.',
+    ],
+  };
+
+  /** Cisco, MikroTik és Juniper változat egy feladathoz. */
   function osszeallit(alapAdat, epit) {
     var f = {};
     for (var k in alapAdat) f[k] = alapAdat[k];
     var c = epit(false);
     for (var k2 in c) f[k2] = c[k2];
-    f.gyartok = { mikrotik: epit(true) };
+    f.gyartok = { mikrotik: epit(true), juniper: epit('juniper') };
+    f.gyartok.juniper.magyarazat = f.magyarazat.slice(0, -1).concat([{ cim: 'Junoson', szoveg: JUNOS_MAGY[f.azon] }]);
     g.HaloszimFeladatok = g.HaloszimFeladatok || [];
     g.HaloszimFeladatok.push(f);
   }
@@ -48,6 +72,7 @@
   // Porttükrözés: közös topológia
   // =========================================================================
   function spanNevek(mt) {
+    if (mt === 'juniper') return { pc1: 'ge-0/0/0', pc2: 'ge-0/0/1', mon: 'ge-0/0/9', t1: TRUNK, t2: TRUNK, tmon: 'ge-0/0/9' };
     return mt
       ? { pc1: 'ether1', pc2: 'ether2', mon: 'ether10', t1: 'ether24', t2: 'ether24', tmon: 'ether10' }
       : { pc1: 'FastEthernet0/1', pc2: 'FastEthernet0/2', mon: 'FastEthernet0/10', t1: 'GigabitEthernet0/1', t2: 'GigabitEthernet0/1', tmon: 'FastEthernet0/10' };
@@ -63,7 +88,7 @@
   }
   function spanTopologia(mt) {
     var n = spanNevek(mt);
-    var gy = mt ? 'mikrotik' : 'cisco';
+    var gy = mt === 'juniper' ? 'juniper' : mt ? 'mikrotik' : 'cisco';
     return {
       meret: { szel: 800, mag: 420 },
       eszkozok: [
@@ -87,7 +112,12 @@
       MONITOR: { ip: '192.168.10.99', maszk: M, elfogo: true },
       TAVMONITOR: { ip: '192.168.10.98', maszk: M, elfogo: true },
     };
-    if (mt) {
+    if (mt === 'juniper') {
+      var vl = 'set vlans IRODA vlan-id 10';
+      var tr = [JP(TRUNK) + 'interface-mode trunk', JP(TRUNK) + 'vlan members IRODA'];
+      x.SW1 = { parancsok: [vl].concat(access('ge-0/0/0'), access('ge-0/0/1'), tr) };
+      x.SW2 = { parancsok: [vl].concat(tr) };
+    } else if (mt) {
       x.SW1 = { hid: { vlanSzures: true }, hidPortok: { ether1: { pvid: 10 }, ether2: { pvid: 10 } }, hidVlanok: [{ vlanok: 10, cimkezett: [], cimkezetlen: ['ether1', 'ether2'] }], parancsok: extra1 || [] };
       x.SW2 = { hid: { vlanSzures: true } };
     } else {
@@ -133,7 +163,32 @@
       ] },
     ],
   }, function (mt) {
-    var l = mt ? [
+    var ju = mt === 'juniper';
+    mt = mt === true;
+    var lj = ju ? [
+      L('SW1', 'SW1: tükrözd a PC1 portjának mindkét irányát a MONITOR portjára', konf([AN + 'input ingress interface ge-0/0/0.0', AN + 'input egress interface ge-0/0/0.0', AN + 'output interface ge-0/0/9.0']),
+        'Egy analyzer: a forrás mindkét irányban a PC1 portja, a cél a MONITOR portja.', { tipus: 'tukor', eszkoz: 'SW1', port: 'ge-0/0/0', irany: 'both', cel: 'ge-0/0/9' },
+        'forwarding-options analyzer FIGYEL: input ingress interface, input egress interface, output interface.'),
+      pingLepes('PC1: küldj forgalmat, hogy legyen mit elfogni', 'A ping kérése a porton bejön, a válasz kimegy.', 'MONITOR'),
+      L('MONITOR', 'MONITOR: nézd meg az elfogott kereteket', ['elfogas'], 'A kérés és a válasz is ott van, pedig egyik sem a MONITOR-nak szólt.', P('MONITOR', 'elfogas'), 'A parancs neve: elfogas.'),
+      L('SW1', 'SW1: csak azt tükrözd, amit PC1 küld (bejövő irány)', konf(['delete forwarding-options analyzer FIGYEL input egress']).concat(['show forwarding-options analyzer']),
+        'Az ingress a porton beérkező keretek iránya.', P('SW1', 'show forwarding-options analyzer'), 'Töröld az input egress ágat, majd nézd meg a show forwarding-options analyzer kimenetét.'),
+      L('SW1', 'SW1: most az egész VLAN 10 (IRODA) bejövő forgalmát tükrözd', konf(['delete forwarding-options analyzer FIGYEL input ingress interface', AN + 'input ingress vlan IRODA']),
+        'Forrásként VLAN is megadható.', { tipus: 'tukor', eszkoz: 'SW1', vlan: 10, irany: 'rx', cel: 'ge-0/0/9' }, 'Töröld a portos forrást, és add meg az input ingress vlan sort.'),
+      torles(),
+      pingLepes('PC1: küldj újra forgalmat', 'Most a kérés és a válasz is látszik, mert mindkét gép a VLAN 10-ben küld.', 'MONITOR', '192.168.10.12', '192.168.10.11'),
+      L('SW2', 'SW2: hozd létre a 99-es (TUKOR) VLAN-t, engedd át a trunkön, és add ki a TAVMONITOR portjára',
+        konf(['set vlans TUKOR vlan-id 99', JP(TRUNK) + 'vlan members TUKOR', AN + 'input ingress vlan TUKOR', AN + 'output interface ge-0/0/9.0']),
+        'A túlsó switch a 99-es VLAN-ból veszi a másolatokat, és a megfigyelő portra adja.', { tipus: 'rspan-cel', eszkoz: 'SW2', vlan: 99, cel: 'ge-0/0/9' },
+        'VLAN (TUKOR, 99), a trunk tagságához hozzáadva, majd analyzer: input ingress vlan TUKOR, output interface.'),
+      L('SW1', 'SW1: küldd PC1 bejövő forgalmának másolatát a 99-es VLAN-ba',
+        konf(['set vlans TUKOR vlan-id 99', JP(TRUNK) + 'vlan members TUKOR', 'delete forwarding-options analyzer FIGYEL', AN + 'input ingress interface ge-0/0/0.0', AN + 'output vlan TUKOR']),
+        'Itt nem port a cél, hanem a távoli VLAN: a trunkön jut át SW2-re.', { tipus: 'rspan-forras', eszkoz: 'SW1', vlan: 99, forras: 'ge-0/0/0' },
+        'Ugyanaz a VLAN SW1-en is; a régi analyzert töröld, majd input ingress interface és output vlan.'),
+      pingLepes('PC1: küldj forgalmat a távoli megfigyeléshez', 'A kérés másolata a 99-es VLAN-ban jut át SW2-re.', 'TAVMONITOR'),
+      L('TAVMONITOR', 'TAVMONITOR: nézd meg, megérkezett-e a másolat', ['elfogas'], 'A másik switchen lévő gép is látja PC1 kéréseit.', P('TAVMONITOR', 'elfogas'), 'Ugyanaz a parancs, mint a MONITOR-on.'),
+    ] : null;
+    var l = ju ? lj : mt ? [
       L('SW1', 'SW1: tükrözd a PC1 portjának mindkét irányát a MONITOR portjára', ['/interface ethernet switch set switch1 mirror-target=ether10', '/interface ethernet switch port set ether1 mirror-ingress=yes mirror-egress=yes'],
         'Először a célport (mirror-target), utána a forrásport irányai.', P('SW1', '/interface ethernet switch port set'), 'A /interface ethernet switch menüben a mirror-target, alatta a port menüben a mirror-ingress és mirror-egress.'),
       pingLepes('PC1: küldj forgalmat, hogy legyen mit elfogni', 'A ping kérése a porton bejön (rx), a válasz kimegy (tx).', 'MONITOR'),
@@ -168,7 +223,7 @@
       pingLepes('PC1: küldj forgalmat a távoli megfigyeléshez', 'A kérés másolata a 99-es VLAN-ban jut át SW2-re.', 'TAVMONITOR'),
       L('TAVMONITOR', 'TAVMONITOR: nézd meg, megérkezett-e a másolat', ['elfogas'], 'A másik switchen lévő gép is látja PC1 kéréseit.', P('TAVMONITOR', 'elfogas'), 'Ugyanaz a parancs, mint a MONITOR-on.'),
     ];
-    var n = spanNevek(mt);
+    var n = spanNevek(ju ? 'juniper' : mt);
     var celok = (mt ? [
       G({ tipus: 'rspan-forras', eszkoz: 'SW1', vlan: 99, forras: n.pc1, cel: n.t1 }, 'SW1: PC1 bejövő forgalma RSPAN-nal (VLAN 99) megy SW2 felé'),
     ] : [
@@ -180,13 +235,13 @@
       G({ tipus: 'elfogott', gep: 'TAVMONITOR', forras: '192.168.10.11', cel: '192.168.10.12' }, 'A TAVMONITOR elfogta PC1 → PC2 forgalmát'),
       G({ tipus: 'ping', honnan: 'PC1', cel: 'PC2', ip: '192.168.10.12' }, 'PC1 továbbra is eléri PC2-t'),
     ]);
-    return valtozat(belepes(l, mt ? 'mikrotik' : 'cisco'), {
+    return valtozat(belepes(l, ju ? 'juniper' : mt ? 'mikrotik' : 'cisco'), {
       leiras: [
         'PC1 és PC2 a VLAN 10-ben van az SW1 switchen. A MONITOR gépen keretelfogó program fut, de a switch mások forgalmát nem küldi neki.',
         'Állíts be porttükrözést: előbb PC1 portjára, majd a VLAN 10-re, végül úgy, hogy a másik switchen lévő TAVMONITOR is megkapja a másolatot.',
         'A VLAN-ok és a switchek közötti trunk már be vannak állítva.',
       ],
-      cimterv: spanCimterv(mt), topologia: spanTopologia(mt), kiindulo: spanKiindulo(mt), celok: celok,
+      cimterv: spanCimterv(ju ? 'juniper' : mt), topologia: spanTopologia(ju ? 'juniper' : mt), kiindulo: spanKiindulo(ju ? 'juniper' : mt), celok: celok,
     });
   });
 
@@ -196,7 +251,7 @@
   var SRV = '192.168.20.10';
   var WEB = '198.51.100.80';
 
-  function nfPortok(mt) { return mt ? ['ether1', 'ether2', 'ether3'] : ['GigabitEthernet0/0/0', 'GigabitEthernet0/0/1', 'GigabitEthernet0/0/2']; }
+  function nfPortok(mt) { return mt === 'juniper' ? ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'] : mt ? ['ether1', 'ether2', 'ether3'] : ['GigabitEthernet0/0/0', 'GigabitEthernet0/0/1', 'GigabitEthernet0/0/2']; }
   function nfCimterv(mt) {
     var p = nfPortok(mt);
     return [
@@ -215,7 +270,7 @@
     return {
       meret: { szel: 800, mag: 460 },
       eszkozok: [
-        { nev: 'R1', tipus: 'router', gyarto: mt ? 'mikrotik' : 'cisco', x: 250, y: 60, felirat: 'fent' },
+        { nev: 'R1', tipus: 'router', gyarto: mt === 'juniper' ? 'juniper' : mt ? 'mikrotik' : 'cisco', x: 250, y: 60, felirat: 'fent' },
         { nev: 'SW1', tipus: 'switch', gyarto: 'cisco', x: 50, y: 215 },
         { nev: 'PC1', tipus: 'pc', x: 80, y: 370 },
         { nev: 'PC2', tipus: 'pc', x: 190, y: 370 },
@@ -234,7 +289,8 @@
     var cimek = ['192.168.10.1', '192.168.20.1', '198.51.100.1'];
     var be = [];
     cimek.forEach(function (c, i) {
-      if (mt) be.push('/ip address add address=' + c + '/24 interface=' + p[i]);
+      if (mt === 'juniper') be.push('set interfaces ge-0/0/' + i + ' unit 0 family inet address ' + c + '/24');
+      else if (mt) be.push('/ip address add address=' + c + '/24 interface=' + p[i]);
       else be.push('interface g0/0/' + i, 'ip address ' + c + ' ' + M, 'no shutdown', 'exit');
     });
     var x = {
@@ -278,8 +334,31 @@
       ] },
     ],
   }, function (mt) {
+    var ju = mt === 'juniper';
     var p = nfPortok(mt);
-    var l = mt ? [
+    mt = mt === true;
+    var SI = 'set forwarding-options sampling instance MINTA ';
+    var FS = SI + 'family inet output flow-server ' + SRV + ' ';
+    var lj = ju ? [
+      L('R1', 'R1: mérd a LAN felől bejövő forgalmat', konf([SI + 'input rate 1', 'set interfaces ge-0/0/0 unit 0 family inet sampling input']),
+        'A sampling input a porton BEJÖVŐ forgalomból vesz mintát; a rate 1 minden csomagot jelent.', { tipus: 'flow-interfesz', eszkoz: 'R1', port: p[0] },
+        'A mintavételi példány (MINTA) input rate 1, majd az interfész family inet sampling input.'),
+      L('R1', 'R1: add meg a gyűjtőt, először 5-ös verzióval', konf([FS + 'port 2055', FS + 'version 5']),
+        'Kipróbáljuk, mi történik, ha a gyűjtő nem érti a verziót.', { tipus: 'flow-export', eszkoz: 'R1', cel: SRV, port: 2055, verzio: 5 },
+        'sampling instance MINTA family inet output flow-server <cím>: port és version.'),
+      forgalom('PC1', 20, 443),
+      L('SRV', 'SRV: nézd meg, mit kapott a gyűjtő', ['netflow'], 'A gyűjtő jelzi, hogy 5-ös verziót kapott, és eldobta.', P('SRV', 'netflow'), 'A gyűjtő parancsa: netflow.'),
+      L('R1', 'R1: állítsd át az exportot 9-es verzióra',
+        konf(['set services flow-monitoring version9 template SABLON ipv4-template', 'delete forwarding-options sampling instance MINTA family inet output flow-server ' + SRV + ' version', FS + 'version9 template SABLON']),
+        'A 9-es verzió sablont küld, ezért előbb a sablont kell megadni.', { tipus: 'flow-export', eszkoz: 'R1', cel: SRV, port: 2055, verzio: 9 },
+        'Sablon a services flow-monitoring alatt; a régi version sort töröld, és add meg a version9 template sort.'),
+      forgalom('PC2', 80, 8080),
+      forgalom('PC3', 10, 443),
+      L('R1', 'R1: nézd meg a beállítást és a folyamokat a routeren', ['show configuration forwarding-options', 'show services accounting flow'],
+        'Látszik a gyűjtő címe és verziója, és folyamonként egy sor.', P('R1', 'show services accounting flow'), 'show configuration … és show services accounting flow.'),
+      L('SRV', 'SRV: keresd meg a legnagyobb forgalmazót', ['netflow', 'netflow top'], 'A lista tetején az a cím van, amelyik a legtöbb bájtot küldte.', P('SRV', 'netflow top'), 'netflow top'),
+    ] : null;
+    var l = ju ? lj : mt ? [
       L('R1', 'R1: kapcsold be a Traffic Flow-t a LAN és a külső porton', ['/ip traffic-flow set enabled=yes interfaces=ether1,ether3'],
         'Alapból minden interfészt mér; itt csak az irodai és a külső oldal érdekel.', P('R1', '/ip traffic-flow set'), 'A /ip traffic-flow menüben: enabled és interfaces.'),
       L('R1', 'R1: add meg a gyűjtőt, először 5-ös verzióval', ['/ip traffic-flow target add dst-address=' + SRV + ' port=2055 version=5'],
@@ -318,18 +397,18 @@
       G({ tipus: 'flow-interfesz', eszkoz: 'R1', port: p[0] }, 'R1: a LAN felől bejövő forgalmat méri'),
       G({ tipus: 'flow-export', eszkoz: 'R1', cel: SRV, port: 2055, verzio: 9 }, 'R1: az export a gyűjtőre megy (UDP 2055, 9-es verzió)'),
     ];
-    if (!mt) celok.push(G({ tipus: 'top-talkers', eszkoz: 'R1' }, 'R1: top talkers lista beállítva'), G({ tipus: 'flow-monitor', eszkoz: 'R1', port: p[2] }, 'R1: Flexible NetFlow monitor a külső porton'));
+    if (!mt && !ju) celok.push(G({ tipus: 'top-talkers', eszkoz: 'R1' }, 'R1: top talkers lista beállítva'), G({ tipus: 'flow-monitor', eszkoz: 'R1', port: p[2] }, 'R1: Flexible NetFlow monitor a külső porton'));
     celok.push(
       G({ tipus: 'gyujto', szerver: 'SRV', forras: '192.168.10.12', cel: WEB }, 'A gyűjtő megkapta PC2 forgalmának adatait'),
       G({ tipus: 'ping', honnan: 'PC1', cel: 'WEB', ip: WEB }, 'PC1 eléri a külső szervert'),
     );
-    return valtozat(belepes(l, mt ? 'mikrotik' : 'cisco'), {
+    return valtozat(belepes(l, ju ? 'juniper' : mt ? 'mikrotik' : 'cisco'), {
       leiras: [
         'Az R1 router köti össze az irodát (PC1–PC3), a szerverhálózatot (SRV) és a külső hálózatot (WEB).',
         'A főnök tudni szeretné, ki forgalmaz a legtöbbet. Állítsd be, hogy R1 folyamstatisztikát küldjön az SRV gyűjtőnek (UDP 2055, 9-es verzió).',
         'A címek már be vannak állítva. A próbaforgalmat a gépek forgalom parancsával küldheted.',
       ],
-      cimterv: nfCimterv(mt), topologia: nfTopologia(mt), kiindulo: nfKiindulo(mt), celok: celok,
+      cimterv: nfCimterv(ju ? 'juniper' : mt), topologia: nfTopologia(ju ? 'juniper' : mt), kiindulo: nfKiindulo(ju ? 'juniper' : mt), celok: celok,
     });
   });
 
@@ -353,33 +432,54 @@
       ] },
     ],
   }, function (mt) {
+    var ju = mt === 'juniper';
+    var gy = mt;
     var p = nfPortok(mt);
-    var sp = mt ? ['ether24', 'ether1', 'ether2', 'ether3'] : ['GigabitEthernet0/1', 'FastEthernet0/1', 'FastEthernet0/2', 'FastEthernet0/3'];
-    var mon = mt ? 'ether10' : 'FastEthernet0/10';
-    var hiba = mt
+    mt = mt === true;
+    var sp = ju ? [TRUNK, 'ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'] : mt ? ['ether24', 'ether1', 'ether2', 'ether3'] : ['GigabitEthernet0/1', 'FastEthernet0/1', 'FastEthernet0/2', 'FastEthernet0/3'];
+    var mon = ju ? 'ge-0/0/9' : mt ? 'ether10' : 'FastEthernet0/10';
+    var JSI = 'set forwarding-options sampling instance MINTA ';
+    var JFS = JSI + 'family inet output flow-server ' + SRV + ' ';
+    var hiba = ju ? [JSI + 'input rate 1', 'set interfaces ge-0/0/1 unit 0 family inet sampling input', JFS + 'port 9995', JFS + 'version 5']
+      : mt
       ? ['/ip traffic-flow set enabled=yes interfaces=ether2', '/ip traffic-flow target add dst-address=' + SRV + ' port=9995 version=5']
       : ['interface g0/0/1', 'ip flow ingress', 'exit', 'ip flow-export destination ' + SRV + ' 9995', 'ip flow-export version 5'];
-    var swHiba = mt
+    var swHiba = ju ? ['set vlans IRODA vlan-id 10'].concat(access(TRUNK), access('ge-0/0/0'), access('ge-0/0/1'), access('ge-0/0/2'), [AN + 'input egress interface ge-0/0/1.0', AN + 'output interface ge-0/0/9.0'])
+      : mt
       ? ['/interface ethernet switch set switch1 mirror-target=ether10', '/interface ethernet switch port set ether2 mirror-egress=yes']
       : ['monitor session 1 source interface fa0/2 tx', 'monitor session 1 destination interface fa0/10'];
-    var kiindulo = nfKiindulo(mt, hiba, {
+    var kiindulo = nfKiindulo(gy, hiba, {
       PC1: { forgalom: { cim: WEB, port: 443, meret: 300, koz: 4000 } },
       PC3: { forgalom: { cim: WEB, port: 8080, meret: 1500, koz: 500 } },
     });
     kiindulo.MONITOR = { ip: '192.168.10.99', maszk: M, atjaro: '192.168.10.1', elfogo: true };
     kiindulo.SW1 = { parancsok: swHiba };
-    var top = nfTopologia(mt);
-    top.eszkozok[1].gyarto = mt ? 'mikrotik' : 'cisco';
+    var top = nfTopologia(gy);
+    top.eszkozok[1].gyarto = ju ? 'juniper' : mt ? 'mikrotik' : 'cisco';
     top.kabelek[0][3] = sp[0];
     top.kabelek[3][3] = sp[1];
     top.kabelek[4][3] = sp[2];
     top.kabelek[5][3] = sp[3];
     top.eszkozok.push({ nev: 'MONITOR', tipus: 'pc', x: 430, y: 370 });
     top.kabelek.push(['MONITOR', 'FastEthernet0', 'SW1', mon]);
-    var cimterv = nfCimterv(mt);
+    var cimterv = nfCimterv(gy);
     cimterv.push({ eszkoz: 'MONITOR', interfesz: 'Fa0', ip: '192.168.10.99/24', atjaro: '192.168.10.1', hova: 'megfigyelő gép, SW1 ' + mon });
 
-    var l = mt ? [
+    var lj = ju ? [
+      L('SW1', 'SW1: javítsd a tükrözést, hogy a PC1 által küldött keretek menjenek a MONITOR-ra',
+        ['show forwarding-options analyzer'].concat(konf(['delete forwarding-options analyzer FIGYEL input', AN + 'input ingress interface ge-0/0/0.0'])),
+        'A kimenetből látszik: rossz port (ge-0/0/1) és rossz irány (egress) van beállítva.', { tipus: 'tukor', eszkoz: 'SW1', port: 'ge-0/0/0', irany: 'rx', cel: 'ge-0/0/9' },
+        'show forwarding-options analyzer: melyik a forrás, és melyik irány?'),
+      L('R1', 'R1: javítsd, hol mér a mintavétel', ['show configuration interfaces'].concat(konf(['delete interfaces ge-0/0/1 unit 0 family inet sampling', 'set interfaces ge-0/0/0 unit 0 family inet sampling input'])),
+        'A mérés a szerverhálózat portján volt, a gépek forgalma a ge-0/0/0-n érkezik.', { tipus: 'flow-interfesz', eszkoz: 'R1', port: 'ge-0/0/0' }, 'Melyik interfészen van a sampling sor?'),
+      L('R1', 'R1: javítsd a gyűjtő portját és a verziót', ['show configuration forwarding-options'].concat(konf(['set services flow-monitoring version9 template SABLON ipv4-template',
+        JFS + 'port 2055', 'delete forwarding-options sampling instance MINTA family inet output flow-server ' + SRV + ' version', JFS + 'version9 template SABLON'])),
+        'A gyűjtő UDP 2055-ön, 9-es verziót vár.', { tipus: 'flow-export', eszkoz: 'R1', cel: SRV, port: 2055, verzio: 9 }, 'A flow-server sorában a port és a verzió is rossz; a 9-eshez sablon kell.'),
+      L('SRV', 'SRV: keresd meg, ki forgalmaz a legtöbbet', ['netflow top'], 'A PC3 (192.168.10.13) viszi a sávszélesség nagy részét.', P('SRV', 'netflow top'), 'netflow top'),
+      L('SW1', 'SW1: kapcsold le a nagyevő gép portját', konf(['set interfaces ge-0/0/2 disable']), 'Amíg kiderül, mi fut rajta, a gép ne terhelje a hálózatot.',
+        { tipus: 'port-letiltva', eszkoz: 'SW1', port: 'ge-0/0/2' }, 'A PC3 portja a ge-0/0/2: set interfaces … disable.'),
+    ] : null;
+    var l = ju ? lj : mt ? [
       L('SW1', 'SW1: javítsd a tükrözést, hogy a PC1 által küldött keretek menjenek a MONITOR-ra', ['/interface ethernet switch port print', '/interface ethernet switch port set ether2 mirror-egress=no', '/interface ethernet switch port set ether1 mirror-ingress=yes'],
         'A print megmutatja: rossz port (ether2) és rossz irány (egress) van beállítva.', { tipus: 'tukor', eszkoz: 'SW1', port: 'ether1', irany: 'rx', cel: 'ether10' }, 'Nézd meg a port menüt: melyik port tükröz, és melyik irányban?'),
       L('R1', 'R1: javítsd, hol mér a Traffic Flow', ['/ip traffic-flow print', '/ip traffic-flow set interfaces=ether1'], 'A mérés a szerverhálózat portján volt, a gépek forgalma az ether1-en érkezik.', { tipus: 'flow-interfesz', eszkoz: 'R1', port: 'ether1' }, 'Melyik interfészen érkezik az irodai forgalom?'),
@@ -403,7 +503,7 @@
       G({ tipus: 'port-letiltva', eszkoz: 'SW1', port: sp[3] }, 'A legtöbbet forgalmazó gép portja le van kapcsolva'),
       G({ tipus: 'ping', honnan: 'PC1', cel: 'WEB', ip: WEB }, 'PC1 eléri a külső szervert'),
     ];
-    return valtozat(belepes(l, mt ? 'mikrotik' : 'cisco'), {
+    return valtozat(belepes(l, ju ? 'juniper' : mt ? 'mikrotik' : 'cisco'), {
       leiras: [
         'Lassú a net az irodában. Egy kolléga beállított porttükrözést a MONITOR gépre és NetFlow-exportot az SRV gyűjtőre, de egyik sem működik.',
         'A cél: a MONITOR lássa, amit PC1 küld; az SRV (UDP 2055, 9-es verzió) kapja meg az irodai forgalom adatait; végül kapcsold le annak a gépnek a portját, amelyik a legtöbbet forgalmaz.',

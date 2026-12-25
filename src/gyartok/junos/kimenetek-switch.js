@@ -130,3 +130,22 @@ export function showArpStat(sw) {
     return `${String(v).padEnd(8)}${String(s.tovabb).padEnd(13)}${s.eldobott}`;
   })];
 }
+
+export function showAnalyzer(sw) {
+  const lista = Object.values(sw.span || {});
+  if (!lista.length) return ['[Szimulátor] Nincs beállított tükrözés (forwarding-options analyzer).'];
+  const ki = [];
+  for (const s of lista) {
+    ki.push(`  Analyzer name                  : ${s.nev}`);
+    for (const f of s.forrasok) {
+      if (f.irany !== 'tx') ki.push(`  Ingress monitored interfaces   : ${f.port}.0`);
+      if (f.irany !== 'rx') ki.push(`  Egress monitored interfaces    : ${f.port}.0`);
+    }
+    for (const v of s.vlanok) ki.push(`  Ingress monitored VLANs        : ${sw.vlanok[v.vlan].nev}`);
+    if (s.forrasRemote) ki.push(`  Ingress monitored VLANs        : ${sw.vlanok[s.forrasRemote].nev} (távoli)`);
+    if (s.cel) ki.push(`  Output interface               : ${s.cel}.0`);
+    if (s.celRemote) ki.push(`  Output VLAN                    : ${sw.vlanok[s.celRemote].nev}`);
+    ki.push('');
+  }
+  return ki;
+}

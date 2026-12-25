@@ -2,6 +2,7 @@
  * A Junos-szerű router parancsai: a konfigurációs sémafa, az operációs mód parancsfája és végrehajtása.
  * A súgószövegek saját megfogalmazások.
  */
+import { folyamok, exportCelok } from '../../mag/netflow.js';
 import { SYSLOG_SZINT, ntp, naploz, datum, eszkozIdo, zonaPerc, idoPontos } from '../../mag/felugyelet.js';
 import { routerPing } from '../../mag/router.js';
 import { ospfTorol } from '../../mag/ospf.js';
@@ -108,6 +109,7 @@ export function routerSema(r) {
         input: E('Bejövő csomagokra', '<filter-név>', nevJo),
         output: E('Kimenő csomagokra', '<filter-név>', nevJo),
       }),
+      sampling: K('Forgalmi mintavétel ezen a porton', { input: F('A bejövő csomagokból'), output: F('A kimenő csomagokból') }),
       mtu: E('IP MTU (bájt)', '<bájt>', szam(256, 9192)),
     }, { vege: true }),
     inet6: K('IPv6', {
@@ -301,6 +303,21 @@ export function routerSema(r) {
       }),
     }),
     'forwarding-options': K('Továbbítási beállítások', {
+      sampling: K('Forgalmi mintavétel (NetFlow)', {
+        instance: K('Mintavételi példány', {
+          '*': V('<név>', 'A példány neve', nevJo, {
+            input: K('Mintavétel', { rate: E('Minden hányadik csomagot (1 = mindet)', '<szám>', szam(1, 65535)) }),
+            family: K('Protokollcsalád', { inet: K('IPv4', { output: K('Export', {
+              'flow-server': K('Gyűjtő', { '*': V('<cím>', 'A gyűjtő címe', ip4, {
+                port: E('UDP-port', '<port>', szam(1, 65535)),
+                version: E('Régi formátum', '<5|8>', (x) => x === '5' || x === '8'),
+                version9: K('9-es verzió (sablonos)', { template: E('A sablon neve', '<sablon>', nevJo) }),
+              }, { hianyos: true }) }),
+              'inline-jflow': K('A router maga küldi', { 'source-address': E('Feladó cím', '<cím>', ip4) }),
+            }) }) }),
+          }, { hianyos: true }),
+        }),
+      }),
       'dhcp-relay': K('DHCP-relay', {
         'server-group': K('Szervercsoport', {
           '*': V('<group-name>', 'A csoport neve', nevJo, { '*': V('<cím>', 'A DHCP-szerver címe', ip4, {}, { vege: true }) }, { hianyos: true }),
@@ -315,6 +332,9 @@ export function routerSema(r) {
       }),
     }),
     services: K('Szolgáltatások', {
+      'flow-monitoring': K('Folyam-export sablonok', {
+        version9: K('9-es verzió', { template: K('Sablon', { '*': V('<sablon>', 'A sablon neve', nevJo, { 'ipv4-template': F('IPv4 mezők') }, { hianyos: true }) }) }),
+      }),
       rpm: K('Próbamérés (Real-time Performance Monitoring)', {
         probe: K('Mérés', {
           '*': V('<probe-név>', 'A mérés neve', nevJo, {
@@ -602,7 +622,7 @@ export const ROUTER_EXEC = {
       server: K('A helyi DHCP-szerver', { binding: F('Kiosztott címek'), statistics: F('Üzenetszámlálók') }),
       client: K('A router mint kliens', { binding: F('Kapott címek') }),
     }),
-    services: K('Szolgáltatások', {
+    services: K('Szolgáltatások', { accounting: K('Forgalmi statisztika', { flow: F('A mintavett folyamok') }),
       rpm: K('Próbamérés', { 'probe-results': F('Eredmények') }),
       'ip-monitoring': K('Útvonalváltás', { status: F('Állapot') }),
     }),
@@ -692,6 +712,8 @@ export function routerParancs(r, ut) {
       return showNtpAllapot(r);
     case 'show system uptime':
       return showIdo(r);
+    case 'show services accounting flow':
+      return showFolyamok(r);
     case 'show log messages':
       return showNaplo(r);
     case 'show services rpm probe-results':
@@ -734,4 +756,15 @@ function showIdo(r) {
 function showNaplo(r) {
   const p = naploz(r).puffer;
   return p.length ? [...p] : ['[Szimulátor] A naplóban még nincs esemény.'];
+}
+
+function showFolyamok(r) {
+  const lista = folyamok(r);
+  const celok = exportCelok(r);
+  return [
+    ...celok.map((c) => `Gyűjtő: ${c.cim}:${c.port}, ${c.verzio}-ös verzió`),
+    `Aktív folyamok: ${lista.length}`,
+    ...(lista.length ? ['Forrás           Cél              Prot  Célport  Csomag     Bájt',
+      ...lista.slice(0, 20).map((f) => `${String(f.forras).padEnd(17)}${String(f.cel).padEnd(17)}${String(f.proto).padEnd(6)}${String(f.celPort ?? '-').padEnd(9)}${String(f.db).padEnd(11)}${f.bajt}`)] : []),
+  ];
 }

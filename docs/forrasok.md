@@ -716,3 +716,7 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 ## v0.44, Junos-szerű: Juniper: NTP, syslog, SNMP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
 
 - A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.
+
+## v0.45, Junos-szerű: Juniper: SPAN (analyzer) és NetFlow (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.

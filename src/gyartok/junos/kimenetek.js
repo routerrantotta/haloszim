@@ -6,7 +6,7 @@ import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
 const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'security-zone', 'rule-set', 'rule', 'from-zone', 'to-zone', 'pool', 'range', 'host', 'probe', 'test', 'policy',
-  'vrrp-group', 'vrrp-inet6-group', 'static-ip', 'interface-mac-limit', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path', 'user', 'community', 'trap-group', 'file', 'server', 'security-name']);
+  'vrrp-group', 'vrrp-inet6-group', 'static-ip', 'interface-mac-limit', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path', 'user', 'community', 'trap-group', 'file', 'server', 'security-name', 'analyzer', 'instance', 'flow-server', 'template']);
 
 /** Több értéknél: „members [ A B ];”. */
 const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',

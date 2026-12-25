@@ -330,6 +330,49 @@ function macKorlat(sw, c) {
   for (const p of sw.portok) psHelyreallitasUtemez(sw, p);
 }
 
+/**
+ * forwarding-options analyzer → a porttükrözés magja (mag/tukrozes.js).
+ * Ha a bemeneti VLAN-nak itt nincs access portja, az egy távoli tükrözés (RSPAN) fogadó oldala.
+ */
+function tukrozesBeallit(sw, c) {
+  sw.span = {};
+  let n = 0;
+  for (const nev of nevek(c, 'forwarding-options', 'analyzer')) {
+    n += 1;
+    const ut = ['forwarding-options', 'analyzer', nev];
+    const s = { nev, forrasok: [], vlanok: [], forrasRemote: null, cel: null, celRemote: null };
+    for (const [ag, irany] of [['ingress', 'rx'], ['egress', 'tx']]) {
+      for (const logikai of nevek(c, ...ut, 'input', ag, 'interface')) {
+        const port = egysegNelkul(logikai);
+        const van0 = s.forrasok.find((f) => f.port === port);
+        if (van0) van0.irany = 'both';
+        else s.forrasok.push({ port, irany });
+      }
+    }
+    for (const tag of nevek(c, ...ut, 'input', 'ingress', 'vlan')) {
+      const vlan = vlanSzam(c, tag);
+      if (vlan === null) continue;
+      const helyi = sw.portok.some((p) => !p.logikai && !p.routed && p.mod === 'access' && p.accessVlan === vlan);
+      if (helyi) s.vlanok.push({ vlan, irany: 'rx' });
+      else {
+        s.forrasRemote = vlan;
+        if (sw.vlanok[vlan]) sw.vlanok[vlan].rspan = true;
+      }
+    }
+    const cel = nevek(c, ...ut, 'output', 'interface')[0];
+    if (cel) s.cel = egysegNelkul(cel);
+    const tavoli = ertek(c, ...ut, 'output', 'vlan');
+    if (tavoli !== undefined) {
+      const vlan = vlanSzam(c, tavoli);
+      if (vlan !== null && sw.vlanok[vlan]) {
+        s.celRemote = vlan;
+        sw.vlanok[vlan].rspan = true;
+      }
+    }
+    sw.span[n] = s;
+  }
+}
+
 /** vlans … forwarding-options dhcp-security → DHCP snooping és ARP inspection. */
 function dhcpVedelem(sw, c) {
   const snoopVlanok = [];
@@ -412,6 +455,7 @@ export function alkalmaz(sw) {
   if (feszitofa(sw, c)) stpKell = true;
   macKorlat(sw, c);
   dhcpVedelem(sw, c);
+  tukrozesBeallit(sw, c);
   if (sw.portok.some((p) => p.logikai) || kotegValtozott) csatornaValtozott(sw);
   if (stpKell) stpValtozott(sw);
   if (sw.halozat) sw.halozat.esemeny({ tipus: 'allapot' });

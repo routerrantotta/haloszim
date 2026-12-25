@@ -1,4 +1,4 @@
-/* Haloszim v0.44.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.45.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -30011,6 +30011,17 @@
       if (!aktiv2 && !ertek(c, ...RELAY2, "group", g, "active-server-group")) hibak.push(`[edit forwarding-options dhcp-relay group ${g}]`, "  [Szimulátor] Add meg, melyik szervercsoport az aktív: active-server-group <név>.");
     }
   }
+  function flowEllenorzes(c, hibak) {
+    for (const nev4 of nevek(c, "forwarding-options", "sampling", "instance")) {
+      const ut = ["forwarding-options", "sampling", "instance", nev4, "family", "inet", "output", "flow-server"];
+      for (const cim3 of nevek(c, ...ut)) {
+        const hely = `[edit forwarding-options sampling instance ${nev4} family inet output flow-server ${cim3}]`;
+        const v9 = ertek(c, ...ut, cim3, "version9", "template");
+        if (v9 !== void 0 && ertek(c, ...ut, cim3, "version") !== void 0) hibak.push(hely, "  version and version9 cannot both be configured");
+        if (v9 !== void 0 && !van2(c, "services", "flow-monitoring", "version9", "template", v9)) hibak.push(hely, `  Template ${v9} is not defined under services flow-monitoring`);
+      }
+    }
+  }
   function routerEllenorzes(c) {
     const hibak = [];
     for (const n of nevek(c, "interfaces")) {
@@ -30070,6 +30081,7 @@
         }
       }
     }
+    flowEllenorzes(c, hibak);
     return hibak;
   }
   function portBeallit(r, p2, c, ut) {
@@ -30564,6 +30576,25 @@
       };
     });
   }
+  function flowBeallit(r, c) {
+    for (const p2 of r.portok) {
+      const [n, u = "0"] = p2.nev.split(".");
+      const ut = ["interfaces", n, "unit", u, "family", "inet", "sampling"];
+      p2.flowBe = van2(c, ...ut, "input");
+      p2.flowKi = van2(c, ...ut, "output");
+    }
+    const f = flow(r);
+    f.export = { cel: null, port: null, verzio: 9, forras: null };
+    for (const nev4 of nevek(c, "forwarding-options", "sampling", "instance")) {
+      const ut = ["forwarding-options", "sampling", "instance", nev4, "family", "inet", "output", "flow-server"];
+      for (const cim3 of nevek(c, ...ut)) {
+        const port6 = ertek(c, ...ut, cim3, "port");
+        const v9 = ertek(c, ...ut, cim3, "version9", "template");
+        const v = ertek(c, ...ut, cim3, "version");
+        if (port6 && (v9 !== void 0 || v !== void 0)) f.export = { cel: cim3, port: Number(port6), verzio: v9 !== void 0 ? 9 : Number(v), forras: null };
+      }
+    }
+  }
   function routerAlkalmaz(r) {
     const c = r.junos.ervenyes;
     r.hostname = ertek(c, "system", "host-name") || "router";
@@ -30585,6 +30616,7 @@
     hazirendek(r, c);
     bgpBeallit(r, c);
     felugyeletBeallit(r, c);
+    flowBeallit(r, c);
     if (!r.halozat) return;
     ntpValtozott(r);
     for (const p2 of valtozott13) portValtozott(r, p2);
@@ -30898,6 +30930,44 @@
     if (helyreall !== null) sw.stp.errdisable.idokoz = helyreall;
     for (const p2 of sw.portok) psHelyreallitasUtemez(sw, p2);
   }
+  function tukrozesBeallit(sw, c) {
+    sw.span = {};
+    let n = 0;
+    for (const nev4 of nevek2(c, "forwarding-options", "analyzer")) {
+      n += 1;
+      const ut = ["forwarding-options", "analyzer", nev4];
+      const s2 = { nev: nev4, forrasok: [], vlanok: [], forrasRemote: null, cel: null, celRemote: null };
+      for (const [ag, irany] of [["ingress", "rx"], ["egress", "tx"]]) {
+        for (const logikai of nevek2(c, ...ut, "input", ag, "interface")) {
+          const port6 = egysegNelkul(logikai);
+          const van0 = s2.forrasok.find((f) => f.port === port6);
+          if (van0) van0.irany = "both";
+          else s2.forrasok.push({ port: port6, irany });
+        }
+      }
+      for (const tag of nevek2(c, ...ut, "input", "ingress", "vlan")) {
+        const vlan = vlanSzam2(c, tag);
+        if (vlan === null) continue;
+        const helyi = sw.portok.some((p2) => !p2.logikai && !p2.routed && p2.mod === "access" && p2.accessVlan === vlan);
+        if (helyi) s2.vlanok.push({ vlan, irany: "rx" });
+        else {
+          s2.forrasRemote = vlan;
+          if (sw.vlanok[vlan]) sw.vlanok[vlan].rspan = true;
+        }
+      }
+      const cel = nevek2(c, ...ut, "output", "interface")[0];
+      if (cel) s2.cel = egysegNelkul(cel);
+      const tavoli = ertek2(c, ...ut, "output", "vlan");
+      if (tavoli !== void 0) {
+        const vlan = vlanSzam2(c, tavoli);
+        if (vlan !== null && sw.vlanok[vlan]) {
+          s2.celRemote = vlan;
+          sw.vlanok[vlan].rspan = true;
+        }
+      }
+      sw.span[n] = s2;
+    }
+  }
   function dhcpVedelem(sw, c) {
     const snoopVlanok = [];
     const daiVlanok = [];
@@ -30976,6 +31046,7 @@
     if (feszitofa(sw, c)) stpKell = true;
     macKorlat(sw, c);
     dhcpVedelem(sw, c);
+    tukrozesBeallit(sw, c);
     if (sw.portok.some((p2) => p2.logikai) || kotegValtozott) csatornaValtozott(sw);
     if (stpKell) stpValtozott(sw);
     if (sw.halozat) sw.halozat.esemeny({ tipus: "allapot" });
@@ -31571,6 +31642,7 @@
           input: E("Bejövő csomagokra", "<filter-név>", nevJo),
           output: E("Kimenő csomagokra", "<filter-név>", nevJo)
         }),
+        sampling: K("Forgalmi mintavétel ezen a porton", { input: F("A bejövő csomagokból"), output: F("A kimenő csomagokból") }),
         mtu: E("IP MTU (bájt)", "<bájt>", szam6(256, 9192))
       }, { vege: true }),
       inet6: K("IPv6", {
@@ -31758,6 +31830,21 @@
         })
       }),
       "forwarding-options": K("Továbbítási beállítások", {
+        sampling: K("Forgalmi mintavétel (NetFlow)", {
+          instance: K("Mintavételi példány", {
+            "*": V("<név>", "A példány neve", nevJo, {
+              input: K("Mintavétel", { rate: E("Minden hányadik csomagot (1 = mindet)", "<szám>", szam6(1, 65535)) }),
+              family: K("Protokollcsalád", { inet: K("IPv4", { output: K("Export", {
+                "flow-server": K("Gyűjtő", { "*": V("<cím>", "A gyűjtő címe", ip4, {
+                  port: E("UDP-port", "<port>", szam6(1, 65535)),
+                  version: E("Régi formátum", "<5|8>", (x) => x === "5" || x === "8"),
+                  version9: K("9-es verzió (sablonos)", { template: E("A sablon neve", "<sablon>", nevJo) })
+                }, { hianyos: true }) }),
+                "inline-jflow": K("A router maga küldi", { "source-address": E("Feladó cím", "<cím>", ip4) })
+              }) }) })
+            }, { hianyos: true })
+          })
+        }),
         "dhcp-relay": K("DHCP-relay", {
           "server-group": K("Szervercsoport", {
             "*": V("<group-name>", "A csoport neve", nevJo, { "*": V("<cím>", "A DHCP-szerver címe", ip4, {}, { vege: true }) }, { hianyos: true })
@@ -31772,6 +31859,9 @@
         })
       }),
       services: K("Szolgáltatások", {
+        "flow-monitoring": K("Folyam-export sablonok", {
+          version9: K("9-es verzió", { template: K("Sablon", { "*": V("<sablon>", "A sablon neve", nevJo, { "ipv4-template": F("IPv4 mezők") }, { hianyos: true }) }) })
+        }),
         rpm: K("Próbamérés (Real-time Performance Monitoring)", {
           probe: K("Mérés", {
             "*": V("<probe-név>", "A mérés neve", nevJo, {
@@ -32041,6 +32131,7 @@
         client: K("A router mint kliens", { binding: F("Kapott címek") })
       }),
       services: K("Szolgáltatások", {
+        accounting: K("Forgalmi statisztika", { flow: F("A mintavett folyamok") }),
         rpm: K("Próbamérés", { "probe-results": F("Eredmények") }),
         "ip-monitoring": K("Útvonalváltás", { status: F("Állapot") })
       })
@@ -32129,6 +32220,8 @@
         return showNtpAllapot(r);
       case "show system uptime":
         return showIdo(r);
+      case "show services accounting flow":
+        return showFolyamok(r);
       case "show log messages":
         return showNaplo(r);
       case "show services rpm probe-results":
@@ -32163,6 +32256,21 @@
   function showNaplo(r) {
     const p2 = naploz(r).puffer;
     return p2.length ? [...p2] : ["[Szimulátor] A naplóban még nincs esemény."];
+  }
+  function showFolyamok(r) {
+    const lista14 = folyamok(r);
+    const celok2 = exportCelok(r);
+    return [
+      ...celok2.map((c) => `Gyűjtő: ${c.cim}:${c.port}, ${c.verzio}-ös verzió`),
+      `Aktív folyamok: ${lista14.length}`,
+      ...lista14.length ? [
+        "Forrás           Cél              Prot  Célport  Csomag     Bájt",
+        ...lista14.slice(0, 20).map((f) => {
+          var _a;
+          return `${String(f.forras).padEnd(17)}${String(f.cel).padEnd(17)}${String(f.proto).padEnd(6)}${String((_a = f.celPort) != null ? _a : "-").padEnd(9)}${String(f.db).padEnd(11)}${f.bajt}`;
+        })
+      ] : []
+    ];
   }
 
   // src/gyartok/junos/kimenetek-switch.js
@@ -32297,6 +32405,24 @@
       return `${String(v).padEnd(8)}${String(s2.tovabb).padEnd(13)}${s2.eldobott}`;
     })];
   }
+  function showAnalyzer(sw) {
+    const lista14 = Object.values(sw.span || {});
+    if (!lista14.length) return ["[Szimulátor] Nincs beállított tükrözés (forwarding-options analyzer)."];
+    const ki2 = [];
+    for (const s2 of lista14) {
+      ki2.push(`  Analyzer name                  : ${s2.nev}`);
+      for (const f of s2.forrasok) {
+        if (f.irany !== "tx") ki2.push(`  Ingress monitored interfaces   : ${f.port}.0`);
+        if (f.irany !== "rx") ki2.push(`  Egress monitored interfaces    : ${f.port}.0`);
+      }
+      for (const v of s2.vlanok) ki2.push(`  Ingress monitored VLANs        : ${sw.vlanok[v.vlan].nev}`);
+      if (s2.forrasRemote) ki2.push(`  Ingress monitored VLANs        : ${sw.vlanok[s2.forrasRemote].nev} (távoli)`);
+      if (s2.cel) ki2.push(`  Output interface               : ${s2.cel}.0`);
+      if (s2.celRemote) ki2.push(`  Output VLAN                    : ${sw.vlanok[s2.celRemote].nev}`);
+      ki2.push("");
+    }
+    return ki2;
+  }
 
   // src/gyartok/junos/kimenetek.js
   var NEVES = /* @__PURE__ */ new Set([
@@ -32336,7 +32462,11 @@
     "trap-group",
     "file",
     "server",
-    "security-name"
+    "security-name",
+    "analyzer",
+    "instance",
+    "flow-server",
+    "template"
   ]);
   var LISTAS = /* @__PURE__ */ new Set([
     "members",
@@ -32616,7 +32746,23 @@
     const macAlak = (s2) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s2);
     const irbNev = (s2) => /^irb\.\d+$/.test(s2);
     const cim3 = K2("IPv4-cím előtaghosszal", { "*": V2("<cím/hossz>", "pl. 192.168.1.1/24", elotag42, {}, { vege: true }) }, { lista: true });
+    const interfeszLista = K2("Portok", { "*": V2("<interface-name>", "Logikai port, pl. ge-0/0/0.0", logikaiPort2, {}, { vege: true, alak: logikaiAlak }) }, { lista: true });
+    const vlanLista3 = K2("VLAN-ok", { "*": V2("<vlan>", "VLAN neve", tagJo, {}, { vege: true }) }, { lista: true });
     return K2("", {
+      "forwarding-options": K2("Továbbítási beállítások", {
+        analyzer: K2("Porttükrözés", {
+          "*": V2("<analyzer-név>", "A tükrözés neve", nevJo, {
+            input: K2("Mit másoljon", {
+              ingress: K2("A bejövő forgalmat", { interface: interfeszLista, vlan: vlanLista3 }),
+              egress: K2("A kimenő forgalmat", { interface: interfeszLista })
+            }),
+            output: K2("Hova küldje", {
+              interface: E("Megfigyelő port", "<interface-name>", logikaiPort2, logikaiAlak),
+              vlan: E("Távoli tükrözés VLAN-ja (RSPAN)", "<vlan>", tagJo)
+            }, { egyErtek: true })
+          }, { hianyos: true })
+        })
+      }),
       system: K2("Rendszerbeállítások", { "host-name": E("Az eszköz neve", "<name>", nevJo) }),
       chassis: K2("Hardverbeállítások", {
         "aggregated-devices": K2("Összevont (ae) interfészek", {
@@ -32784,6 +32930,7 @@
       }),
       "spanning-tree": K2("Feszítőfa", { bridge: F("A híd és a gyökér adatai"), interface: F("Portszerepek és állapotok") }),
       lacp: K2("LACP", { interfaces: F("A kötegek tagjai") }),
+      "forwarding-options": K2("Továbbítás", { analyzer: F("Porttükrözések") }),
       route: ROUTER_EXEC.show.gyerekek.route,
       arp: ROUTER_EXEC.show.gyerekek.arp
     }),
@@ -33025,6 +33172,7 @@
         portHibaTorol(sw, p2);
         return [];
       }
+      if (k7 === "show forwarding-options analyzer") return showAnalyzer(sw);
       if (ut[1] === "dhcp-security") return ut[2] === "binding" ? showKotesek(sw) : showArpStat(sw);
       if (ut[0] === "show" && ut[1] === "interfaces" && ut.length === 3 && ut[2] !== "terse") return showInterfesz(sw, ut[2]);
       switch (k7) {
@@ -38427,7 +38575,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.44.0" : "fejlesztői";
+  var VERZIO = true ? "0.45.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

@@ -8,7 +8,7 @@
 import { junosBelepo, junosHash } from '../../modell/junos-hitelesites.js';
 import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol, portHibaTorol } from '../../modell/junos.js';
 import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
-import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces, showInterfesz, showKotesek, showArpStat } from './kimenetek-switch.js';
+import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces, showInterfesz, showKotesek, showArpStat, showAnalyzer } from './kimenetek-switch.js';
 import { macTabla, macTorolDinamikus } from '../../mag/kapcsolas.js';
 import { macPontos, konfigSzoveg, setSorok, osszevetes, showVlans, showMacTabla, showInterfacesTerse } from './kimenetek.js';
 
@@ -31,7 +31,23 @@ function sema(sw) {
   const macAlak = (s) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(s);
   const irbNev = (s) => /^irb\.\d+$/.test(s);
   const cim = K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {}, { vege: true }) }, { lista: true });
+  const interfeszLista = K('Portok', { '*': V('<interface-name>', 'Logikai port, pl. ge-0/0/0.0', logikaiPort, {}, { vege: true, alak: logikaiAlak }) }, { lista: true });
+  const vlanLista = K('VLAN-ok', { '*': V('<vlan>', 'VLAN neve', tagJo, {}, { vege: true }) }, { lista: true });
   return K('', {
+    'forwarding-options': K('Továbbítási beállítások', {
+      analyzer: K('Porttükrözés', {
+        '*': V('<analyzer-név>', 'A tükrözés neve', nevJo, {
+          input: K('Mit másoljon', {
+            ingress: K('A bejövő forgalmat', { interface: interfeszLista, vlan: vlanLista }),
+            egress: K('A kimenő forgalmat', { interface: interfeszLista }),
+          }),
+          output: K('Hova küldje', {
+            interface: E('Megfigyelő port', '<interface-name>', logikaiPort, logikaiAlak),
+            vlan: E('Távoli tükrözés VLAN-ja (RSPAN)', '<vlan>', tagJo),
+          }, { egyErtek: true }),
+        }, { hianyos: true }),
+      }),
+    }),
     system: K('Rendszerbeállítások', { 'host-name': E('Az eszköz neve', '<name>', nevJo) }),
     chassis: K('Hardverbeállítások', {
       'aggregated-devices': K('Összevont (ae) interfészek', {
@@ -206,6 +222,7 @@ const EXEC = {
     }),
     'spanning-tree': K('Feszítőfa', { bridge: F('A híd és a gyökér adatai'), interface: F('Portszerepek és állapotok') }),
     lacp: K('LACP', { interfaces: F('A kötegek tagjai') }),
+    'forwarding-options': K('Továbbítás', { analyzer: F('Porttükrözések') }),
     route: ROUTER_EXEC.show.gyerekek.route,
     arp: ROUTER_EXEC.show.gyerekek.arp,
   }),
@@ -464,6 +481,7 @@ export class JunosMunkamenet {
       portHibaTorol(sw, p);
       return [];
     }
+    if (k === 'show forwarding-options analyzer') return showAnalyzer(sw);
     if (ut[1] === 'dhcp-security') return ut[2] === 'binding' ? showKotesek(sw) : showArpStat(sw);
     if (ut[0] === 'show' && ut[1] === 'interfaces' && ut.length === 3 && ut[2] !== 'terse') return showInterfesz(sw, ut[2]);
     switch (k) {

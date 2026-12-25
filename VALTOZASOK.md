@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.45 (2026-12-25) – Juniper: SPAN (analyzer) és NetFlow
+
+- A span-1, netflow-1 és forgalom-gyak feladat Juniperen is megoldható.
+- Új parancsok: forwarding-options analyzer (input ingress/egress, output interface/vlan), sampling instance … flow-server, family inet sampling, services flow-monitoring template, show forwarding-options analyzer, show services accounting flow.
+
 ## v0.44 (2026-12-25) – Juniper: NTP, syslog, SNMP
 
 - A felugyelet-1, felugyelet-2 és felugyelet-gyak feladat Juniper routereken is megoldható.

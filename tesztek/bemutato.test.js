@@ -324,3 +324,9 @@ test('Juniper felügyeleti (NTP, syslog, SNMP) bemutatók végigjátszhatók', (
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
 });
+
+test('Juniper SPAN és NetFlow bemutatók végigjátszhatók', () => {
+  for (const azon of ['span-1', 'netflow-1', 'forgalom-gyak']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 5, azon);
+  }
+});
