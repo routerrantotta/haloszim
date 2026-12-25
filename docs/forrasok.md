@@ -684,3 +684,7 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 ## v0.36, Junos-szerű: Juniper: BGP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
 
 - A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.
+
+## v0.37, Junos-szerű: Juniper: DHCP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.

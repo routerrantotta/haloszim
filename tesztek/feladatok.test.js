@@ -18,7 +18,7 @@ const CELTIPUSOK = ['vlan', 'vlan-nincs', 'access-port', 'trunk', 'alinterfesz',
   'fhrp', 'fhrp-szerep', 'glbp-fwd', 'track-obj', 'glbp-terheles',
   'mac-statikus', 'tukor', 'rspan-forras', 'rspan-cel', 'elfogott', 'elfogas-ures', 'flow-interfesz', 'flow-export', 'flow-monitor', 'gyujto', 'top-talkers', 'port-letiltva', 'mac-tanult', 'mac-oregedes', 'link', 'port-mod',
   'gepnev', 'port-ip', 'ssh-belepett', 'mentve', 'ujraindult', 'ios-titkos', 'ios-titkositas', 'ios-minhossz', 'ios-felhasznalo', 'ios-banner', 'ios-konzol', 'ios-domain', 'ios-ssh', 'ios-vty',
-  'dhcp-kizart', 'dhcp-pool', 'dhcp-fix', 'dhcp-helper', 'mt-pool', 'mt-dhcp-halozat', 'mt-dhcp-szerver', 'mt-lease', 'mt-relay', 'mt-kliens', 'dhcp-kliens', 'dhcp-port', 'dhcp-utvonal',
+  'dhcp-kizart', 'dhcp-pool', 'dhcp-tartomany', 'dhcp-szerver', 'dhcp-fix', 'dhcp-helper', 'mt-pool', 'mt-dhcp-halozat', 'mt-dhcp-szerver', 'mt-lease', 'mt-relay', 'mt-kliens', 'dhcp-kliens', 'dhcp-port', 'dhcp-utvonal',
   'mt-felhasznalo', 'mt-admin-tiltva', 'mt-note', 'mt-service', 'mt-eros-ssh', 'mt-fajl', 'statikus', 'statikus-nincs', 'sla',
   'portsec', 'portsec-cim', 'portsec-sertes', 'portsec-recovery', 'portsec-letiltva', 'mt-rogzites', 'mt-hidszuro', 'hamis-dhcp', 'dhcp-sikertelen', 'snooping', 'trust', 'opt82', 'snoop-korlat', 'snoop-recovery', 'snoop-sertes', 'dai-be', 'dai-acl', 'dai-validate', 'dai-eldobott', 'arp-hamis', 'arp-tiszta', 'mt-snooping', 'mt-trusted', 'mt-add-arp', 'mt-arp-mod', 'mt-statikus-arp',
   'ntp-szinkron', 'ntp-hitelesitett', 'idozona', 'idobelyeg', 'syslog-cel', 'syslog-szint', 'syslog-erkezett', 'snmp-lekerdezes', 'snmp-korlatozott', 'snmp-v3', 'snmp-adat', 'snmp-trap', 'trap-erkezett'];

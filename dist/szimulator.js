@@ -1,4 +1,4 @@
-/* Haloszim v0.36.0 – routerrantotta.hu – minden jog fenntartva. */
+/* Haloszim v0.37.0 – routerrantotta.hu – minden jog fenntartva. */
 (() => {
   // src/mag/ido.js
   var Ora = class {
@@ -8327,8 +8327,9 @@
         p2.ip = b.ip;
         p2.maszk = b.maszk;
         r.statikus = r.statikus.filter((s2) => s2.dhcp !== p2.nev);
-        if (b.atjaro) r.statikus.push({ halozat: "0.0.0.0", maszk: "0.0.0.0", kovetkezo: b.atjaro, dhcp: p2.nev, ad: 254 });
-        h.naplo(r, `%DHCP-6-ADDRESS_ASSIGN: Interface ${p2.nev} assigned DHCP address ${b.ip}, mask ${b.maszk}, hostname ${r.hostname}`);
+        const junos = r.gyarto === "juniper";
+        if (b.atjaro) r.statikus.push({ halozat: "0.0.0.0", maszk: "0.0.0.0", kovetkezo: b.atjaro, dhcp: p2.nev, ad: junos ? 12 : 254 });
+        if (!junos) h.naplo(r, `%DHCP-6-ADDRESS_ASSIGN: Interface ${p2.nev} assigned DHCP address ${b.ip}, mask ${b.maszk}, hostname ${r.hostname}`);
         h.esemeny({ tipus: "allapot" });
       }
     });
@@ -8378,7 +8379,8 @@
     const alap = halozatSzam(ipSzam(pool2.halozat), h);
     const meret = 2 ** (32 - h);
     const keziCimek = Object.values(r.dhcp.poolok).filter((p2) => p2.host).map((p2) => p2.host.ip);
-    const jo7 = (ip3) => !kizartE(r, ip3) && !sajat4(r, ip3) && !foglalt2(r, ip3, mac3) && !keziCimek.includes(ip3);
+    const bent = (ip3) => !pool2.tartomanyok || !pool2.tartomanyok.length || pool2.tartomanyok.some(([a, b]) => ipSzam(ip3) >= a && ipSzam(ip3) <= b);
+    const jo7 = (ip3) => bent(ip3) && !kizartE(r, ip3) && !sajat4(r, ip3) && !foglalt2(r, ip3, mac3) && !keziCimek.includes(ip3);
     const regi = Object.entries(r.dhcpKotesek || {}).find(([ip3, k7]) => k7.mac === mac3 && benne3(ip3, pool2.halozat, pool2.maszk));
     if (regi && jo7(regi[0])) return { ip: regi[0], ...kozos2 };
     for (let i = 1; i < meret - 1 && i < 4096; i++) {
@@ -8606,7 +8608,7 @@
     }
     const relay = szoras && p2.ip ? relayBeall(r, p2) : null;
     if (relay) tovabbkuld(h, r, p2, m, relay);
-    if (szerverE(r)) szerverFogad(h, r, p2, m);
+    if (szerverE(r) && (!(r.dhcp && r.dhcp.portok) || r.dhcp.portok.includes(p2.nev))) szerverFogad(h, r, p2, m);
     return true;
   }
 
@@ -29590,6 +29592,28 @@
   var van2 = (c, ...ut) => alatta(c, ut).length > 0;
   var portNev2 = (n) => n.replace(/\.0$/, "");
   var logikaiNev = (n) => n.includes(".") ? n : `${n}.0`;
+  var POOL3 = ["access", "address-assignment", "pool"];
+  var RELAY2 = ["forwarding-options", "dhcp-relay"];
+  var DHCPSRV = ["system", "services", "dhcp-local-server", "group"];
+  function dhcpEllenorzes(c, hibak) {
+    for (const n of nevek(c, ...POOL3)) {
+      const ut = [...POOL3, n, "family", "inet"];
+      if (!ertek(c, ...ut, "network")) hibak.push(`[edit access address-assignment pool ${n}]`, "  Missing mandatory statement: family inet network");
+      for (const rg of nevek(c, ...ut, "range")) {
+        const also = ertek(c, ...ut, "range", rg, "low");
+        const felso = ertek(c, ...ut, "range", rg, "high");
+        if (!also || !felso || ipSzam(also) > ipSzam(felso)) hibak.push(`[edit access address-assignment pool ${n} family inet range ${rg}]`, "  [Szimulátor] A tartományhoz low és high is kell (low ≤ high).");
+      }
+      for (const h of nevek(c, ...ut, "host")) {
+        if (!ertek(c, ...ut, "host", h, "hardware-address") || !ertek(c, ...ut, "host", h, "ip-address")) hibak.push(`[edit access address-assignment pool ${n} family inet host ${h}]`, "  [Szimulátor] A fix címhez hardware-address és ip-address is kell.");
+      }
+    }
+    const aktiv2 = ertek(c, ...RELAY2, "active-server-group");
+    if (aktiv2 && !van2(c, ...RELAY2, "server-group", aktiv2)) hibak.push("[edit forwarding-options dhcp-relay active-server-group]", `  server-group ${aktiv2} referenced but not defined`);
+    for (const g of nevek(c, ...RELAY2, "group")) {
+      if (!aktiv2 && !ertek(c, ...RELAY2, "group", g, "active-server-group")) hibak.push(`[edit forwarding-options dhcp-relay group ${g}]`, "  [Szimulátor] Add meg, melyik szervercsoport az aktív: active-server-group <név>.");
+    }
+  }
   function routerEllenorzes(c) {
     const hibak = [];
     for (const n of nevek(c, "interfaces")) {
@@ -29639,6 +29663,7 @@
         }
       }
     }
+    dhcpEllenorzes(c, hibak);
     return hibak;
   }
   function portBeallit(r, p2, c, ut) {
@@ -29647,7 +29672,7 @@
       const [cim3, h] = inet.split("/");
       p2.ip = cim3;
       p2.maszk = maszkSzoveg(h === void 0 ? 32 : Number(h));
-    } else {
+    } else if (!(p2.dhcpKliens && van2(c, ...ut, "family", "inet", "dhcp"))) {
       p2.ip = "";
       p2.maszk = "";
     }
@@ -29913,6 +29938,57 @@
     }
     r.junosHazirend = h;
   }
+  function dhcpBeallit(r, c) {
+    var _a;
+    const poolok2 = {};
+    for (const n of nevek(c, ...POOL3)) {
+      const ut = [...POOL3, n, "family", "inet"];
+      const halozat = ertek(c, ...ut, "network");
+      if (!halozat) continue;
+      const [cim3, h] = halozat.split("/");
+      const a = [...ut, "dhcp-attributes"];
+      const berlet = ertek(c, ...a, "maximum-lease-time");
+      const maszk = maszkSzoveg(Number(h));
+      poolok2[n] = Object.assign(ujPool(), {
+        halozat: ipSzoveg(halozatSzam(ipSzam(cim3), Number(h))),
+        maszk,
+        atjaro: ertekek(c, ...a, "router"),
+        dns: ertekek(c, ...a, "name-server"),
+        domain: ertek(c, ...a, "domain-name") || "",
+        berlet: berlet ? Number(berlet) : null,
+        tartomanyok: nevek(c, ...ut, "range").map((x) => [ipSzam(ertek(c, ...ut, "range", x, "low")), ipSzam(ertek(c, ...ut, "range", x, "high"))])
+      });
+      for (const host of nevek(c, ...ut, "host")) {
+        const mac3 = ertek(c, ...ut, "host", host, "hardware-address").replace(/[^0-9a-f]/gi, "").toLowerCase();
+        poolok2[`${n}/${host}`] = Object.assign(ujPool(), { host: { ip: ertek(c, ...ut, "host", host, "ip-address"), maszk }, hwAddr: mac3 });
+      }
+    }
+    const portok4 = nevek(c, ...DHCPSRV).flatMap((g) => nevek(c, ...DHCPSRV, g, "interface")).map(portNev2);
+    r.dhcp = Object.keys(poolok2).length ? { be: true, kizart: [], poolok: poolok2, portok: portok4 } : null;
+    for (const p2 of r.portok) p2.helperek = [];
+    for (const g of nevek(c, ...RELAY2, "group")) {
+      const aktiv2 = (_a = ertek(c, ...RELAY2, "group", g, "active-server-group")) != null ? _a : ertek(c, ...RELAY2, "active-server-group");
+      const szerverek = aktiv2 ? nevek(c, ...RELAY2, "server-group", aktiv2) : [];
+      for (const ifn of nevek(c, ...RELAY2, "group", g, "interface")) {
+        const p2 = r.portok.find((x) => x.nev === portNev2(ifn));
+        if (p2) p2.helperek = szerverek;
+      }
+    }
+  }
+  function dhcpKliensek(r, c) {
+    var _a;
+    for (const p2 of r.portok.filter((x) => x.tipus !== "Loopback")) {
+      const [n, u] = p2.al ? p2.nev.split(".") : [p2.nev, "0"];
+      const kell = van2(c, "interfaces", n, "unit", u, "family", "inet", "dhcp");
+      if (kell && !p2.dhcpKliens) ciscoKliensBe(r, p2);
+      else if (!kell && p2.dhcpKliens) {
+        const cim3 = { ip: p2.ip, maszk: p2.maszk };
+        const uj2 = ertek(c, "interfaces", n, "unit", u, "family", "inet", "address");
+        ciscoKliensKi(r, p2);
+        if (uj2) Object.assign(p2, { ip: uj2.split("/")[0], maszk: cim3.maszk && maszkSzoveg(Number((_a = uj2.split("/")[1]) != null ? _a : 32)) });
+      }
+    }
+  }
   function bgpBeallit(r, c) {
     var _a, _b, _c, _d;
     const szomszedok = [];
@@ -29946,7 +30022,11 @@
     const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
     const valtozott13 = interfeszek2(r, c);
     r.ipv6Routing = r.portok.some((p2) => p2.ipv6Be);
+    const dhcpUtak = r.statikus.filter((s2) => s2.dhcp);
     statikusUtak(r, c);
+    r.statikus.push(...dhcpUtak);
+    dhcpKliensek(r, c);
+    dhcpBeallit(r, c);
     figyeles(r, c);
     ospfFolyamat(r, c, 4);
     ospfFolyamat(r, c, 6);
@@ -30267,6 +30347,7 @@
   var v6Sz = (c) => ipv6Szoveg(c).toLowerCase();
   function preferencia(e2) {
     if (e2.kod === "C" || e2.kod === "L") return ["Direct", 0];
+    if (e2.kod === "S" && e2.ad === 12) return ["Access-internal", 12];
     if (e2.kod === "S") return ["Static", e2.ad];
     if (e2.kod === "B") return ["BGP", 170];
     const nev4 = e2.kod === "O" ? "OSPF" : e2.kod;
@@ -30302,7 +30383,7 @@
       celok2.get(k7).utak.push({ nev: e2.kod === "L" ? "Local" : nev4, pref, aktiv: true, e: { ...e2, utak } });
     }
     for (const s2 of (cs === 4 ? r.statikus : r.statikus6) || []) {
-      if (s2.monitor || !s2.kovetkezo) continue;
+      if (s2.monitor || s2.dhcp || !s2.kovetkezo) continue;
       const [c, h] = cs === 4 ? [s2.halozat, prefixHossz(s2.maszk)] : s2.prefix.split("/");
       const halozat = cs === 4 ? ipSzam(c) : ipv6Elemez(c);
       const hossz = Number(h);
@@ -30620,6 +30701,39 @@
     const n = bgpSzomszedok(r).find((x) => x.cim === cim3);
     return n ? bgpLista(bgpKapott(r, n.kulcs), (u) => u.kovetkezo) : [];
   }
+  var kettosMac = (mac3) => mac3.match(/../g).join(":");
+  function showDhcpKotes(r) {
+    const k7 = Object.entries(r.dhcpKotesek || {});
+    const s2 = ["IP address        Session Id  Hardware address   Expires     State      Interface"];
+    k7.forEach(([ip3, x], i) => {
+      const hatra = x.lejar === null || !r.halozat ? "never" : String(Math.max(0, Math.round((x.lejar - r.halozat.ora.ido) / 1e3)));
+      s2.push(`${ip3.padEnd(18)}${String(i + 1).padEnd(12)}${kettosMac(x.mac).padEnd(19)}${hatra.padEnd(12)}BOUND      ${x.port}.0`);
+    });
+    return s2;
+  }
+  function showDhcpStat2(r) {
+    const s2 = r.dhcpStat || { discover: 0, offer: 0, request: 0, ack: 0, nak: 0 };
+    return [
+      "Packets dropped:",
+      "    Total                      0",
+      "",
+      "Messages received:",
+      `    DHCPDISCOVER               ${s2.discover}`,
+      `    DHCPREQUEST                ${s2.request}`,
+      "",
+      "Messages sent:",
+      `    DHCPOFFER                  ${s2.offer}`,
+      `    DHCPACK                    ${s2.ack}`,
+      `    DHCPNAK                    ${s2.nak}`
+    ];
+  }
+  function showDhcpKliens(r) {
+    const s2 = ["IP address        Hardware address   State      Interface"];
+    for (const p2 of r.portok.filter((x) => x.dhcpKliens)) {
+      s2.push(`${(p2.ip || "0.0.0.0").padEnd(18)}${kettosMac(p2.mac).padEnd(19)}${(p2.ip ? "BOUND" : "SELECTING").padEnd(11)}${p2.nev}.0`);
+    }
+    return s2;
+  }
 
   // src/gyartok/junos/router.js
   var K = (sugo3, gyerekek = {}, egyeb = {}) => ({ sugo: sugo3, gyerekek, ...egyeb });
@@ -30680,6 +30794,7 @@
     const csalad3 = K("Protokollcsalád", {
       inet: K("IPv4", {
         address: K("IPv4-cím előtaghosszal", { "*": V("<cím/hossz>", "pl. 192.168.1.1/24", elotag42, {}, { vege: true }) }, { lista: true }),
+        dhcp: F("A címet DHCP-szervertől kéri (kliens)"),
         mtu: E("IP MTU (bájt)", "<bájt>", szam6(256, 9192))
       }, { vege: true }),
       inet6: K("IPv6", {
@@ -30750,7 +30865,60 @@
       })
     });
     return K("", {
-      system: K("Rendszerbeállítások", { "host-name": E("Az eszköz neve", "<name>", nevJo) }),
+      system: K("Rendszerbeállítások", {
+        "host-name": E("Az eszköz neve", "<name>", nevJo),
+        services: K("A router saját szolgáltatásai", {
+          "dhcp-local-server": K("Helyi DHCP-szerver", {
+            group: K("Interfészcsoport", {
+              "*": V("<group-name>", "A csoport neve", nevJo, {
+                interface: K("Ezen az interfészen válaszol", { "*": V("<interfész>", "pl. ge-0/0/0.0", logikai, {}, { vege: true, alak: logikaiAlak }) })
+              }, { hianyos: true })
+            })
+          })
+        })
+      }),
+      access: K("Hozzáférés: címkiosztás", {
+        "address-assignment": K("Címkiosztás", {
+          pool: K("Címkészlet", {
+            "*": V("<pool-name>", "A pool neve", nevJo, {
+              family: K("Protokollcsalád", {
+                inet: K("IPv4", {
+                  network: E("A pool hálózata", "<cím/hossz>", elotag42, halozat4),
+                  range: K("Kiosztható tartomány (ha nincs, az egész hálózat)", {
+                    "*": V("<tartomány-név>", "A tartomány neve", nevJo, { low: E("Első cím", "<cím>", ip4), high: E("Utolsó cím", "<cím>", ip4) }, { hianyos: true })
+                  }),
+                  "dhcp-attributes": K("Amit a kliens a cím mellé kap", {
+                    router: K("Alapértelmezett átjáró", { "*": V("<cím>", "Az átjáró címe", ip4, {}, { vege: true }) }, { lista: true }),
+                    "name-server": K("DNS-szerver", { "*": V("<cím>", "A DNS-szerver címe", ip4, {}, { vege: true }) }, { lista: true }),
+                    "domain-name": E("Tartománynév", "<név>", (x) => /^[\w.-]+$/.test(x)),
+                    "maximum-lease-time": E("Bérleti idő másodpercben (alapból 86400 = 1 nap)", "<mp>", szam6(60, 4294967295))
+                  }),
+                  host: K("Fix cím egy géphez", {
+                    "*": V("<név>", "A kötés neve", nevJo, {
+                      "hardware-address": E("A gép MAC-címe", "<xx:xx:xx:xx:xx:xx>", (x) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(x)),
+                      "ip-address": E("A gép mindig ezt a címet kapja", "<cím>", ip4)
+                    }, { hianyos: true })
+                  })
+                })
+              })
+            }, { hianyos: true })
+          })
+        })
+      }),
+      "forwarding-options": K("Továbbítási beállítások", {
+        "dhcp-relay": K("DHCP-relay", {
+          "server-group": K("Szervercsoport", {
+            "*": V("<group-name>", "A csoport neve", nevJo, { "*": V("<cím>", "A DHCP-szerver címe", ip4, {}, { vege: true }) }, { hianyos: true })
+          }),
+          "active-server-group": E("Melyik szervercsoporthoz továbbítson", "<group-name>", nevJo),
+          group: K("Kliensek felőli interfészek csoportja", {
+            "*": V("<group-name>", "A csoport neve", nevJo, {
+              interface: K("A kliensek felőli interfész", { "*": V("<interfész>", "pl. ge-0/0/0.0", logikai, {}, { vege: true, alak: logikaiAlak }) }),
+              "active-server-group": E("A csoport saját szervercsoportja", "<group-name>", nevJo)
+            }, { hianyos: true })
+          })
+        })
+      }),
       services: K("Szolgáltatások", {
         rpm: K("Próbamérés (Real-time Performance Monitoring)", {
           probe: K("Mérés", {
@@ -30876,6 +31044,10 @@
         neighbor: K("Szomszédok részletesen", { "*": V("<cím>", "Egy szomszéd címe", ip4, {}, { vege: true }) }, { vege: true })
       }),
       arp: K("ARP-tábla", {}, { vege: true }),
+      dhcp: K("DHCP", {
+        server: K("A helyi DHCP-szerver", { binding: F("Kiosztott címek"), statistics: F("Üzenetszámlálók") }),
+        client: K("A router mint kliens", { binding: F("Kapott címek") })
+      }),
       services: K("Szolgáltatások", {
         rpm: K("Próbamérés", { "probe-results": F("Eredmények") }),
         "ip-monitoring": K("Útvonalváltás", { status: F("Állapot") })
@@ -30905,6 +31077,10 @@
         return [];
       }
       return ut[2] === "summary" ? showBgpSummary(r) : showBgpNeighbor(r, ut[3]);
+    }
+    if (ut[1] === "dhcp") {
+      if (ut[2] === "client") return showDhcpKliens(r);
+      return ut[3] === "statistics" ? showDhcpStat2(r) : showDhcpKotes(r);
     }
     if (ut[0] === "show" && ut[1] === "route") {
       if (ut[2] === "advertising-protocol") return showBgpHirdetett(r, ut[4]);
@@ -31049,6 +31225,9 @@
     "interface",
     "policy-statement",
     "term",
+    "pool",
+    "range",
+    "host",
     "probe",
     "test",
     "policy",
@@ -31061,7 +31240,7 @@
     "prefix-list",
     "as-path"
   ]);
-  var LISTAS = /* @__PURE__ */ new Set(["members", "next-hop", "export", "import", "protocol"]);
+  var LISTAS = /* @__PURE__ */ new Set(["members", "next-hop", "export", "import", "protocol", "router", "name-server"]);
   var szoveg = (s2) => /\s/.test(s2) ? `"${s2}"` : s2;
   function setSorok(sorok3) {
     return rendez(sorok3).map((s2) => `set ${s2.map(szoveg).join(" ")}`);
@@ -31130,7 +31309,17 @@
     "local-address",
     "import",
     "local-preference",
-    "as-path-prepend"
+    "as-path-prepend",
+    "network",
+    "low",
+    "high",
+    "router",
+    "name-server",
+    "domain-name",
+    "maximum-lease-time",
+    "hardware-address",
+    "ip-address",
+    "active-server-group"
   ]);
   function ir2(k7, gy, behuzas, jel3, ki2) {
     const be = jel3 + " ".repeat(behuzas);
@@ -33919,6 +34108,7 @@
     return !!ip3 && halozatSzam(ipSzam(ip3), h) === halozatSzam(ipSzam(halozat), h);
   }
   var poolok = (r) => Object.values(r.dhcp && r.dhcp.poolok || {});
+  var tanacs = (r, cisco2, junos) => r.gyarto === "juniper" ? junos : cisco2;
   var DHCP_CELOK = {
     "dhcp-kizart"(f, c) {
       const r = f.eszkoz(c.eszkoz);
@@ -33931,18 +34121,18 @@
     "dhcp-pool"(f, c) {
       const r = f.eszkoz(c.eszkoz);
       const p2 = poolok(r).find((x) => x.halozat === c.halozat && (!c.maszk || x.maszk === c.maszk));
-      if (!p2) return nem3(`${c.eszkoz}: nincs a ${c.halozat} hálózathoz tartozó pool (ip dhcp pool …, majd network …).`);
+      if (!p2) return nem3(`${c.eszkoz}: nincs a ${c.halozat} hálózathoz tartozó pool (${tanacs(r, "ip dhcp pool …, majd network …", "set access address-assignment pool … family inet network …")}).`);
       const hibak = [];
-      if (c.atjaro && p2.atjaro[0] !== c.atjaro) hibak.push(`default-router most: ${p2.atjaro[0] || "nincs"} (${c.atjaro} kellene)`);
-      if (c.dns && p2.dns[0] !== c.dns) hibak.push(`dns-server most: ${p2.dns[0] || "nincs"} (${c.dns} kellene)`);
+      if (c.atjaro && p2.atjaro[0] !== c.atjaro) hibak.push(`${tanacs(r, "default-router", "router")} most: ${p2.atjaro[0] || "nincs"} (${c.atjaro} kellene)`);
+      if (c.dns && p2.dns[0] !== c.dns) hibak.push(`${tanacs(r, "dns-server", "name-server")} most: ${p2.dns[0] || "nincs"} (${c.dns} kellene)`);
       if (c.domain && p2.domain !== c.domain) hibak.push(`domain-name most: ${p2.domain || "nincs"} (${c.domain} kellene)`);
-      if (c.berlet && p2.berlet !== c.berlet) hibak.push("a bérleti idő (lease) még nem a kért érték");
+      if (c.berlet && p2.berlet !== c.berlet) hibak.push(`a bérleti idő (${tanacs(r, "lease", "maximum-lease-time")}) még nem a kért érték`);
       return hibak.length ? nem3(`${c.eszkoz}: ${hibak.join("; ")}.`) : jo3(`${c.eszkoz}: a ${c.halozat} pool rendben.`);
     },
     "dhcp-fix"(f, c) {
       const r = f.eszkoz(c.eszkoz);
       const p2 = poolok(r).find((x) => x.host && x.host.ip === c.ip);
-      if (!p2) return nem3(`${c.eszkoz}: nincs fix (host) pool a ${c.ip} címmel.`);
+      if (!p2) return nem3(`${c.eszkoz}: nincs fix (${tanacs(r, "host) pool a", "„host” bejegyzés) a")} ${c.ip} címmel.`);
       if (p2.hwAddr !== c.mac && p2.clientId !== `01${c.mac}`) return nem3(`${c.eszkoz}: a ${c.ip} fix pooljában még nem jó a gép azonosítója (client-identifier = 01 + MAC).`);
       return jo3(`${c.eszkoz}: a ${c.ip} cím a megadott géphez van kötve.`);
     },
@@ -33950,8 +34140,17 @@
       const p2 = routerPort(f.eszkoz(c.eszkoz), c.port);
       const h = p2 && p2.helperek || [];
       if (h.length === 1 && h[0] === c.ip) return jo3(`${c.eszkoz} ${c.port}: a kéréseket a ${c.ip} szerverhez továbbítja.`);
-      if (!h.length) return nem3(`${c.eszkoz} ${c.port}: nincs relay beállítva (ip helper-address).`);
-      return nem3(`${c.eszkoz} ${c.port}: a helper-address most ${h.join(", ")} – csak a ${c.ip} kell.`);
+      if (!h.length) return nem3(`${c.eszkoz} ${c.port}: nincs relay beállítva (${tanacs(f.eszkoz(c.eszkoz), "ip helper-address", "forwarding-options dhcp-relay")}).`);
+      return nem3(`${c.eszkoz} ${c.port}: a továbbítás célja most ${h.join(", ")} – csak a ${c.ip} kell.`);
+    },
+    "dhcp-tartomany"(f, c) {
+      const p2 = poolok(f.eszkoz(c.eszkoz)).find((x) => !x.host && x.halozat === c.halozat);
+      const van4 = p2 && (p2.tartomanyok || []).some(([a, b]) => a === ipSzam(c.tol) && b === ipSzam(c.ig));
+      return van4 ? jo3(`${c.eszkoz}: a ${c.tol} – ${c.ig} tartományból oszt.`) : nem3(`${c.eszkoz}: a ${c.halozat} poolban nincs „range” a ${c.tol} – ${c.ig} tartománnyal.`);
+    },
+    "dhcp-szerver"(f, c) {
+      const r = f.eszkoz(c.eszkoz);
+      return r.dhcp && (r.dhcp.portok || []).includes(c.port) ? jo3(`${c.eszkoz}: a DHCP-szerver figyel a(z) ${c.port} interfészen.`) : nem3(`${c.eszkoz}: a DHCP-szerver nem figyel a(z) ${c.port} interfészen (set system services dhcp-local-server group … interface ${c.port}.0).`);
     },
     "mt-pool"(f, c) {
       const r = f.eszkoz(c.eszkoz);
@@ -36864,7 +37063,7 @@
   }
 
   // src/fo.js
-  var VERZIO = true ? "0.36.0" : "fejlesztői";
+  var VERZIO = true ? "0.37.0" : "fejlesztői";
   var HIBAJELENTO = "https://routerrantotta.hu/otlet.html";
   var ANIM_KESLELTETES = 260;
   var SEBESSEGEK2 = [

@@ -2,6 +2,13 @@
 
 A legújabb van felül.
 
+## v0.37 (2026-12-25) – Juniper: DHCP
+
+- **Juniper változat a három DHCP-feladatban**, bemutatóval: `dhcp-1`, `dhcp-2`, `dhcp-gyak`.
+- Új Junos-parancsok: `access address-assignment pool` (network, range, dhcp-attributes, host),
+  `system services dhcp-local-server`, `forwarding-options dhcp-relay`, `family inet dhcp` (kliens),
+  `show dhcp server binding | statistics`, `show dhcp client binding`.
+
 ## v0.36 (2026-12-25) – Juniper: BGP
 
 - **Juniper változat a négy BGP-feladatban**, bemutatóval: `bgp-1`, `ibgp-1`, `bgp-gyak`, `bgp-szures`.

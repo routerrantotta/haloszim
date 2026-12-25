@@ -226,3 +226,88 @@
   for (var k in alap) f[k] = alap[k];
   (g.HaloszimFeladatok = g.HaloszimFeladatok || []).push(f);
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'dhcp-2'; })[0];
+  var M = '255.255.255.0', DNS = '198.51.100.53', NET = '192.168.{NET}.0', GW = '192.168.{NET}.1', FIX = '192.168.{NET}.5';
+  var MAC = '005056a1b2c5', MACK = '00:50:56:a1:b2:c5', SZERVER = '192.168.100.2';
+  var POOL = 'set access address-assignment pool LAN family inet ';
+  var RELAY = 'set forwarding-options dhcp-relay ';
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var p = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + p, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + p, miert: miert, be: be, kesz: kesz } };
+  }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c.szoveg = szoveg; return c; }
+  function KL(pc, atjaroNelkul) {
+    var c = { tipus: 'dhcp-kliens', eszkoz: pc, halozat: NET, maszk: M, dns: DNS };
+    if (!atjaroNelkul) c.atjaro = GW;
+    return c;
+  }
+  var KLFIX = { tipus: 'dhcp-kliens', eszkoz: 'NYOMTATO', ip: FIX, atjaro: GW };
+  function RENEW(pc, cel, miert, kesz) { return L(pc, cel, ['ipconfig /renew'], miert, kesz, 'A PC parancssorában: ipconfig /renew'); }
+  var ELLENORZES = { hol: 'ellenorzes', szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés megnézi a beállításokat és a gépek kapott címét.', kesz: { tipus: 'ellenorzes' } };
+  function nev(p) { return p.replace('GigabitEthernet', 'ge-'); }
+  function topo(sajat) {
+    return { meret: f.topologia.meret, feliratok: f.topologia.feliratok,
+      eszkozok: f.topologia.eszkozok.map(function (e) { return sajat.indexOf(e.nev) >= 0 ? Object.assign({}, e, { gyarto: 'juniper' }) : Object.assign({ gyarto: e.tipus === 'pc' ? undefined : 'cisco' }, e); }),
+      kabelek: f.topologia.kabelek.map(function (k) {
+        return [k[0], sajat.indexOf(k[0]) >= 0 ? nev(k[1]) : k[1], k[2], sajat.indexOf(k[2]) >= 0 ? nev(k[3]) : k[3]];
+      }) };
+  }
+  function valtozat(lepesek, tobbi) {
+    tobbi.lepesek = lepesek.map(function (l) { return l.teendo; });
+    tobbi.bemutato = lepesek.map(function (l) { return l.demo; }).concat([ELLENORZES]);
+    return tobbi;
+  }
+  function ip(p, c) { return 'set interfaces ' + p + ' unit 0 family inet address ' + c; }
+  var COMMIT = { cim: 'Jelölt konfiguráció', szoveg: ['A `set` és `delete` sorok csak a jelölt konfigurációt írják, `commit` érvényesíti. Konfigurációs módból a `run show …` futtat lekérdezést.'] };
+
+  var UT = { tipus: 'dhcp-utvonal', eszkoz: 'R2', ip: GW };
+  var HELP = { tipus: 'dhcp-helper', eszkoz: 'R1', port: 'ge-0/0/0', ip: SZERVER };
+  var SZ = { tipus: 'dhcp-szerver', eszkoz: 'R2', port: 'ge-0/0/0' };
+  var R1 = [ip('ge-0/0/0', '192.168.{NET}.1/24'), ip('ge-0/0/1', '10.0.0.1/30'), 'set routing-options static route 192.168.100.2/32 next-hop 10.0.0.2'];
+  var R2 = [ip('ge-0/0/0', '10.0.0.2/30'), ip('lo0', '192.168.100.2/32')];
+  var VISSZAUT = 'set routing-options static route 192.168.{NET}.0/24 next-hop 10.0.0.1';
+  var PINGSZ = { tipus: 'ping', honnan: 'PC1', ip: SZERVER, vart: true, meleg: 2, db: 2 };
+  var RELAYM = { cim: 'DHCP Junosban', szoveg: [[
+    'Szerver: `access address-assignment pool …` és `system services dhcp-local-server group … interface <ahol a kérés megérkezik>`.',
+    'Relay: `forwarding-options dhcp-relay server-group <név> <szerver címe>`, `active-server-group <név>`, `group <név> interface <kliensek felőli ifl>`.',
+    'Ellenőrzés a szerveren: `show dhcp server binding`, `show dhcp server statistics`.']] };
+
+  var P1 = { tipus: 'dhcp-pool', eszkoz: 'R2', halozat: NET, maszk: M, atjaro: GW, dns: DNS };
+  var TART = { tipus: 'dhcp-tartomany', eszkoz: 'R2', halozat: NET, tol: '192.168.{NET}.100', ig: '192.168.{NET}.199' };
+  var lepesek = [
+    L('R2', 'A szerveren (R2) hozz létre poolt a kliensek hálózatához, .100 – .199 tartománnyal', ['configure', POOL + 'network 192.168.{NET}.0/24', POOL + 'range IRODA low 192.168.{NET}.100', POOL + 'range IRODA high 192.168.{NET}.199', 'commit'],
+      'A szerver olyan hálózatnak is adhat címet, amelyben nincs interfésze.', TART, 'access address-assignment pool LAN family inet network …, range …'),
+    L('R2', 'Add meg az átjárót (192.168.{NET}.1) és a DNS-szervert (198.51.100.53)', [POOL + 'dhcp-attributes router 192.168.{NET}.1', POOL + 'dhcp-attributes name-server ' + DNS, 'commit'],
+      'Az átjáró a KLIENS hálózatának routere (R1), nem a szerveré.', P1, 'dhcp-attributes router … és name-server …'),
+    L('R2', 'Kapcsold be a DHCP-szervert az R1 felőli interfészen (ge-0/0/0.0)', ['set system services dhcp-local-server group RELAY interface ge-0/0/0.0', 'commit'],
+      'Azt az interfészt kell megadni, amelyiken a továbbított kérés megérkezik.', SZ, 'set system services dhcp-local-server group <név> interface …'),
+    RENEW('PC1', 'Próbáld ki relay nélkül: PC1 kérjen címet', 'Nem sikerül (169.254.x.x): a Discover szórás, amit a router nem visz át másik hálózatba.', P('PC1', 'ipconfig /renew')),
+    L('R1', 'Állíts be DHCP-relayt R1-en a 192.168.100.2 szerverhez', ['configure', RELAY + 'server-group SZERVER 192.168.100.2', RELAY + 'active-server-group SZERVER', RELAY + 'group LAN interface ge-0/0/0.0', 'commit'],
+      'Három dolog kell: a szervercsoport, hogy melyik az aktív, és melyik interfészen figyelje a kliensek kéréseit.', HELP, 'forwarding-options dhcp-relay: server-group, active-server-group, group … interface'),
+    RENEW('PC2', 'Próbáld újra: PC2 kérjen címet, és figyeld a rajzot', 'A kérés eljut R2-ig, de a válasz nem jön vissza: R2 nem ismeri az utat a 192.168.{NET}.0/24 hálózat felé.', P('PC2', 'ipconfig /renew')),
+    L('R2', 'Vedd fel a visszautat: a 192.168.{NET}.0/24 hálózat R1 (10.0.0.1) felé érhető el', [VISSZAUT, 'commit'],
+      'A relay a válaszhoz a kliens hálózatában lévő címét adta meg, ezért a szervernek útvonal kell oda.', UT, 'set routing-options static route <hálózat>/24 next-hop <R1 címe>'),
+    RENEW('PC1', 'Most már működik: PC1 kérjen címet', 'R1 továbbítja a kérést R2-nek, a választ pedig visszaadja a gépnek.', KL('PC1')),
+    RENEW('PC2', 'PC2 is kérjen címet', 'PC2 a következő szabad címet kapja.', KL('PC2')),
+    L('R2', 'Nézd meg a szerveren a kiosztott címeket', ['run show dhcp server binding'], 'A címek a távoli hálózatból valók.', P('R2', 'show dhcp server binding'), 'run show dhcp server binding'),
+    L('R1', 'Ellenőrizd a relay beállítását', ['run show configuration forwarding-options'], 'Látszik a szervercsoport és a figyelt interfész.', P('R1', 'show configuration forwarding-options'), 'run show configuration forwarding-options'),
+    L('PC1', 'Pingeld meg PC1-ről a szervert (192.168.100.2)', ['ping 192.168.100.2'], 'A kapott átjáróval a gép eléri a másik hálózatot is.', P('PC1', 'ping 192.168.100.2'), 'ping <cím>'),
+  ];
+  f.gyartok.juniper = valtozat(lepesek, {
+    leiras: [
+      'A DHCP-szerver nem a kliensek hálózatában van: R2 (Juniper, 192.168.100.2) a szerver, a gépek pedig R1 (Juniper) mögött vannak (192.168.{NET}.0/24).',
+      'Állítsd be a szervert R2-n, a relayt R1-en, és gondoskodj róla, hogy a válasz vissza is találjon. Az IP-címek és R1 útvonala a szerver felé már készen vannak.',
+    ],
+    topologia: topo(['R1', 'R2']),
+    kiindulo: Object.assign({}, f.kiindulo, { R1: { parancsok: R1 }, R2: { parancsok: R2 } }),
+    celok: [G(TART, 'R2: a pool a .100 – .199 tartományból oszt'), G(P1, 'R2: pool a kliensek hálózatához, átjáróval és DNS-sel'), G(SZ, 'R2: a DHCP-szerver figyel az R1 felőli porton'),
+      G(HELP, 'R1: DHCP-relay a 192.168.100.2 szerverhez'), G(UT, 'R2: van visszaút a kliensek hálózatába'),
+      G(KL('PC1'), 'PC1 a távoli szervertől kapott címet'), G(KL('PC2'), 'PC2 a távoli szervertől kapott címet'), G(PINGSZ, 'PC1 eléri a szervert')],
+    magyarazat: [f.magyarazat[0], RELAYM, f.magyarazat[2], COMMIT],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

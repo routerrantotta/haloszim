@@ -9,6 +9,7 @@ import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from '../../mag/ipv6.js';
 import {
   showRoute, showTerse, showOspfSzomszed, showOspfInterfesz, showOspfAdatbazis, showArp, showRpm, showIpMonitoring,
   pingFolyamat, traceFolyamat, showBgpSummary, showBgpNeighbor, showBgpHirdetett, showBgpKapott,
+  showDhcpKotes, showDhcpStat, showDhcpKliens,
 } from './kimenetek-router.js';
 import { bgpTorol } from '../../mag/bgp.js';
 import { junosRegex } from '../../mag/junos-hazirend.js';
@@ -74,6 +75,7 @@ export function routerSema(r) {
   const csalad = K('Protokollcsalád', {
     inet: K('IPv4', {
       address: K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {}, { vege: true }) }, { lista: true }),
+      dhcp: F('A címet DHCP-szervertől kéri (kliens)'),
       mtu: E('IP MTU (bájt)', '<bájt>', szam(256, 9192)),
     }, { vege: true }),
     inet6: K('IPv6', {
@@ -150,7 +152,60 @@ export function routerSema(r) {
   });
 
   return K('', {
-    system: K('Rendszerbeállítások', { 'host-name': E('Az eszköz neve', '<name>', nevJo) }),
+    system: K('Rendszerbeállítások', {
+      'host-name': E('Az eszköz neve', '<name>', nevJo),
+      services: K('A router saját szolgáltatásai', {
+        'dhcp-local-server': K('Helyi DHCP-szerver', {
+          group: K('Interfészcsoport', {
+            '*': V('<group-name>', 'A csoport neve', nevJo, {
+              interface: K('Ezen az interfészen válaszol', { '*': V('<interfész>', 'pl. ge-0/0/0.0', logikai, {}, { vege: true, alak: logikaiAlak }) }),
+            }, { hianyos: true }),
+          }),
+        }),
+      }),
+    }),
+    access: K('Hozzáférés: címkiosztás', {
+      'address-assignment': K('Címkiosztás', {
+        pool: K('Címkészlet', {
+          '*': V('<pool-name>', 'A pool neve', nevJo, {
+            family: K('Protokollcsalád', {
+              inet: K('IPv4', {
+                network: E('A pool hálózata', '<cím/hossz>', elotag4, halozat4),
+                range: K('Kiosztható tartomány (ha nincs, az egész hálózat)', {
+                  '*': V('<tartomány-név>', 'A tartomány neve', nevJo, { low: E('Első cím', '<cím>', ip4), high: E('Utolsó cím', '<cím>', ip4) }, { hianyos: true }),
+                }),
+                'dhcp-attributes': K('Amit a kliens a cím mellé kap', {
+                  router: K('Alapértelmezett átjáró', { '*': V('<cím>', 'Az átjáró címe', ip4, {}, { vege: true }) }, { lista: true }),
+                  'name-server': K('DNS-szerver', { '*': V('<cím>', 'A DNS-szerver címe', ip4, {}, { vege: true }) }, { lista: true }),
+                  'domain-name': E('Tartománynév', '<név>', (x) => /^[\w.-]+$/.test(x)),
+                  'maximum-lease-time': E('Bérleti idő másodpercben (alapból 86400 = 1 nap)', '<mp>', szam(60, 4294967295)),
+                }),
+                host: K('Fix cím egy géphez', {
+                  '*': V('<név>', 'A kötés neve', nevJo, {
+                    'hardware-address': E('A gép MAC-címe', '<xx:xx:xx:xx:xx:xx>', (x) => /^([0-9a-f]{2}:){5}[0-9a-f]{2}$/i.test(x)),
+                    'ip-address': E('A gép mindig ezt a címet kapja', '<cím>', ip4),
+                  }, { hianyos: true }),
+                }),
+              }),
+            }),
+          }, { hianyos: true }),
+        }),
+      }),
+    }),
+    'forwarding-options': K('Továbbítási beállítások', {
+      'dhcp-relay': K('DHCP-relay', {
+        'server-group': K('Szervercsoport', {
+          '*': V('<group-name>', 'A csoport neve', nevJo, { '*': V('<cím>', 'A DHCP-szerver címe', ip4, {}, { vege: true }) }, { hianyos: true }),
+        }),
+        'active-server-group': E('Melyik szervercsoporthoz továbbítson', '<group-name>', nevJo),
+        group: K('Kliensek felőli interfészek csoportja', {
+          '*': V('<group-name>', 'A csoport neve', nevJo, {
+            interface: K('A kliensek felőli interfész', { '*': V('<interfész>', 'pl. ge-0/0/0.0', logikai, {}, { vege: true, alak: logikaiAlak }) }),
+            'active-server-group': E('A csoport saját szervercsoportja', '<group-name>', nevJo),
+          }, { hianyos: true }),
+        }),
+      }),
+    }),
     services: K('Szolgáltatások', {
       rpm: K('Próbamérés (Real-time Performance Monitoring)', {
         probe: K('Mérés', {
@@ -286,6 +341,10 @@ export const ROUTER_EXEC = {
       neighbor: K('Szomszédok részletesen', { '*': V('<cím>', 'Egy szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }),
     }),
     arp: K('ARP-tábla', {}, { vege: true }),
+    dhcp: K('DHCP', {
+      server: K('A helyi DHCP-szerver', { binding: F('Kiosztott címek'), statistics: F('Üzenetszámlálók') }),
+      client: K('A router mint kliens', { binding: F('Kapott címek') }),
+    }),
     services: K('Szolgáltatások', {
       rpm: K('Próbamérés', { 'probe-results': F('Eredmények') }),
       'ip-monitoring': K('Útvonalváltás', { status: F('Állapot') }),
@@ -317,6 +376,10 @@ export function routerParancs(r, ut) {
       return [];
     }
     return ut[2] === 'summary' ? showBgpSummary(r) : showBgpNeighbor(r, ut[3]);
+  }
+  if (ut[1] === 'dhcp') {
+    if (ut[2] === 'client') return showDhcpKliens(r);
+    return ut[3] === 'statistics' ? showDhcpStat(r) : showDhcpKotes(r);
   }
   if (ut[0] === 'show' && ut[1] === 'route') {
     if (ut[2] === 'advertising-protocol') return showBgpHirdetett(r, ut[4]);

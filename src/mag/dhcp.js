@@ -226,8 +226,9 @@ export function ciscoKliensBe(r, p) {
       p.ip = b.ip;
       p.maszk = b.maszk;
       r.statikus = r.statikus.filter((s) => s.dhcp !== p.nev);
-      if (b.atjaro) r.statikus.push({ halozat: '0.0.0.0', maszk: '0.0.0.0', kovetkezo: b.atjaro, dhcp: p.nev, ad: 254 });
-      h.naplo(r, `%DHCP-6-ADDRESS_ASSIGN: Interface ${p.nev} assigned DHCP address ${b.ip}, mask ${b.maszk}, hostname ${r.hostname}`);
+      const junos = r.gyarto === 'juniper';
+      if (b.atjaro) r.statikus.push({ halozat: '0.0.0.0', maszk: '0.0.0.0', kovetkezo: b.atjaro, dhcp: p.nev, ad: junos ? 12 : 254 });
+      if (!junos) h.naplo(r, `%DHCP-6-ADDRESS_ASSIGN: Interface ${p.nev} assigned DHCP address ${b.ip}, mask ${b.maszk}, hostname ${r.hostname}`);
       h.esemeny({ tipus: 'allapot' });
     },
   });
@@ -288,7 +289,9 @@ function ciscoAjanlat(r, ref, mac) {
   const alap = halozatSzam(ipSzam(pool.halozat), h);
   const meret = 2 ** (32 - h);
   const keziCimek = Object.values(r.dhcp.poolok).filter((p) => p.host).map((p) => p.host.ip);
-  const jo = (ip) => !kizartE(r, ip) && !sajat4(r, ip) && !foglalt(r, ip, mac) && !keziCimek.includes(ip);
+  // Junos: ha a poolnak van „range” része, csak abból oszt.
+  const bent = (ip) => !pool.tartomanyok || !pool.tartomanyok.length || pool.tartomanyok.some(([a, b]) => ipSzam(ip) >= a && ipSzam(ip) <= b);
+  const jo = (ip) => bent(ip) && !kizartE(r, ip) && !sajat4(r, ip) && !foglalt(r, ip, mac) && !keziCimek.includes(ip);
   const regi = Object.entries(r.dhcpKotesek || {}).find(([ip, k]) => k.mac === mac && benne(ip, pool.halozat, pool.maszk));
   if (regi && jo(regi[0])) return { ip: regi[0], ...kozos };
   for (let i = 1; i < meret - 1 && i < 4096; i++) {
@@ -524,6 +527,7 @@ export function dhcpRouterFogad(h, r, p, cs) {
   }
   const relay = szoras && p.ip ? relayBeall(r, p) : null;
   if (relay) tovabbkuld(h, r, p, m, relay);
-  if (szerverE(r)) szerverFogad(h, r, p, m);
+  // Junos: a helyi DHCP-szerver csak a „dhcp-local-server group” interfészein figyel.
+  if (szerverE(r) && (!(r.dhcp && r.dhcp.portok) || r.dhcp.portok.includes(p.nev))) szerverFogad(h, r, p, m);
   return true;
 }

@@ -10,6 +10,9 @@
  *             mt-lease      { eszkoz, ip, mac }
  *             mt-relay      { eszkoz, interfesz, szerver }
  *             mt-kliens     { eszkoz, interfesz }
+ *   Juniper:  dhcp-pool, dhcp-fix, dhcp-helper (közös a Ciscóval), és
+ *             dhcp-tartomany { eszkoz, halozat, tol, ig }
+ *             dhcp-szerver   { eszkoz, port } – a helyi szerver figyel ezen a porton
  *   Közös:    dhcp-kliens   { eszkoz (PC), ip? | halozat+maszk, atjaro?, dns? } – a PC DHCP-ből kapta a címét
  *             dhcp-port     { eszkoz (router), port, halozat, maszk } – a router portja DHCP-ből kapott címet
  *             dhcp-utvonal  { eszkoz (router), ip } – van útvonala ehhez a címhez
@@ -28,6 +31,8 @@ function halozatban(ip, halozat, maszk) {
 }
 
 const poolok = (r) => Object.values((r.dhcp && r.dhcp.poolok) || {});
+/** A tanács a gyártó parancsaival. */
+const tanacs = (r, cisco, junos) => (r.gyarto === 'juniper' ? junos : cisco);
 
 export const DHCP_CELOK = {
   'dhcp-kizart'(f, c) {
@@ -42,19 +47,19 @@ export const DHCP_CELOK = {
   'dhcp-pool'(f, c) {
     const r = f.eszkoz(c.eszkoz);
     const p = poolok(r).find((x) => x.halozat === c.halozat && (!c.maszk || x.maszk === c.maszk));
-    if (!p) return nem(`${c.eszkoz}: nincs a ${c.halozat} hálózathoz tartozó pool (ip dhcp pool …, majd network …).`);
+    if (!p) return nem(`${c.eszkoz}: nincs a ${c.halozat} hálózathoz tartozó pool (${tanacs(r, 'ip dhcp pool …, majd network …', 'set access address-assignment pool … family inet network …')}).`);
     const hibak = [];
-    if (c.atjaro && p.atjaro[0] !== c.atjaro) hibak.push(`default-router most: ${p.atjaro[0] || 'nincs'} (${c.atjaro} kellene)`);
-    if (c.dns && p.dns[0] !== c.dns) hibak.push(`dns-server most: ${p.dns[0] || 'nincs'} (${c.dns} kellene)`);
+    if (c.atjaro && p.atjaro[0] !== c.atjaro) hibak.push(`${tanacs(r, 'default-router', 'router')} most: ${p.atjaro[0] || 'nincs'} (${c.atjaro} kellene)`);
+    if (c.dns && p.dns[0] !== c.dns) hibak.push(`${tanacs(r, 'dns-server', 'name-server')} most: ${p.dns[0] || 'nincs'} (${c.dns} kellene)`);
     if (c.domain && p.domain !== c.domain) hibak.push(`domain-name most: ${p.domain || 'nincs'} (${c.domain} kellene)`);
-    if (c.berlet && p.berlet !== c.berlet) hibak.push('a bérleti idő (lease) még nem a kért érték');
+    if (c.berlet && p.berlet !== c.berlet) hibak.push(`a bérleti idő (${tanacs(r, 'lease', 'maximum-lease-time')}) még nem a kért érték`);
     return hibak.length ? nem(`${c.eszkoz}: ${hibak.join('; ')}.`) : jo(`${c.eszkoz}: a ${c.halozat} pool rendben.`);
   },
 
   'dhcp-fix'(f, c) {
     const r = f.eszkoz(c.eszkoz);
     const p = poolok(r).find((x) => x.host && x.host.ip === c.ip);
-    if (!p) return nem(`${c.eszkoz}: nincs fix (host) pool a ${c.ip} címmel.`);
+    if (!p) return nem(`${c.eszkoz}: nincs fix (${tanacs(r, 'host) pool a', '„host” bejegyzés) a')} ${c.ip} címmel.`);
     if (p.hwAddr !== c.mac && p.clientId !== `01${c.mac}`) return nem(`${c.eszkoz}: a ${c.ip} fix pooljában még nem jó a gép azonosítója (client-identifier = 01 + MAC).`);
     return jo(`${c.eszkoz}: a ${c.ip} cím a megadott géphez van kötve.`);
   },
@@ -63,8 +68,22 @@ export const DHCP_CELOK = {
     const p = routerPort(f.eszkoz(c.eszkoz), c.port);
     const h = (p && p.helperek) || [];
     if (h.length === 1 && h[0] === c.ip) return jo(`${c.eszkoz} ${c.port}: a kéréseket a ${c.ip} szerverhez továbbítja.`);
-    if (!h.length) return nem(`${c.eszkoz} ${c.port}: nincs relay beállítva (ip helper-address).`);
-    return nem(`${c.eszkoz} ${c.port}: a helper-address most ${h.join(', ')} – csak a ${c.ip} kell.`);
+    if (!h.length) return nem(`${c.eszkoz} ${c.port}: nincs relay beállítva (${tanacs(f.eszkoz(c.eszkoz), 'ip helper-address', 'forwarding-options dhcp-relay')}).`);
+    return nem(`${c.eszkoz} ${c.port}: a továbbítás célja most ${h.join(', ')} – csak a ${c.ip} kell.`);
+  },
+
+  'dhcp-tartomany'(f, c) {
+    const p = poolok(f.eszkoz(c.eszkoz)).find((x) => !x.host && x.halozat === c.halozat);
+    const van = p && (p.tartomanyok || []).some(([a, b]) => a === ipSzam(c.tol) && b === ipSzam(c.ig));
+    return van ? jo(`${c.eszkoz}: a ${c.tol} – ${c.ig} tartományból oszt.`)
+      : nem(`${c.eszkoz}: a ${c.halozat} poolban nincs „range” a ${c.tol} – ${c.ig} tartománnyal.`);
+  },
+
+  'dhcp-szerver'(f, c) {
+    const r = f.eszkoz(c.eszkoz);
+    return r.dhcp && (r.dhcp.portok || []).includes(c.port)
+      ? jo(`${c.eszkoz}: a DHCP-szerver figyel a(z) ${c.port} interfészen.`)
+      : nem(`${c.eszkoz}: a DHCP-szerver nem figyel a(z) ${c.port} interfészen (set system services dhcp-local-server group … interface ${c.port}.0).`);
   },
 
   'mt-pool'(f, c) {

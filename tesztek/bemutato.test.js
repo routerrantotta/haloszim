@@ -276,3 +276,10 @@ for (const azon of ['bgp-1', 'ibgp-1', 'bgp-gyak', 'bgp-szures']) {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 6);
   });
 }
+
+// v0.37: DHCP Juniperen
+for (const azon of ['dhcp-1', 'dhcp-2', 'dhcp-gyak']) {
+  test(`bemutató: ${azon} Juniperen végigjátszható, alap és véletlen adatokkal`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 10);
+  });
+}

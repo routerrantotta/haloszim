@@ -17,6 +17,7 @@ const v6Sz = (c) => ipv6Szoveg(c).toLowerCase();
 
 function preferencia(e) {
   if (e.kod === 'C' || e.kod === 'L') return ['Direct', 0];
+  if (e.kod === 'S' && e.ad === 12) return ['Access-internal', 12]; // DHCP-ből tanult alapútvonal
   if (e.kod === 'S') return ['Static', e.ad];
   if (e.kod === 'B') return ['BGP', 170];
   const nev = e.kod === 'O' ? 'OSPF' : e.kod;
@@ -60,7 +61,7 @@ function bejegyzesek(r, cs) {
   }
   // A nem aktív (tartalék) statikus útvonalak is látszanak a céljuk alatt.
   for (const s of (cs === 4 ? r.statikus : r.statikus6) || []) {
-    if (s.monitor || !s.kovetkezo) continue;
+    if (s.monitor || s.dhcp || !s.kovetkezo) continue;
     const [c, h] = cs === 4 ? [s.halozat, prefixHossz(s.maszk)] : s.prefix.split('/');
     const halozat = cs === 4 ? ipSzam(c) : ipv6Elemez(c);
     const hossz = Number(h);
@@ -400,4 +401,35 @@ export function showBgpHirdetett(r, cim) {
 export function showBgpKapott(r, cim) {
   const n = bgpSzomszedok(r).find((x) => x.cim === cim);
   return n ? bgpLista(bgpKapott(r, n.kulcs), (u) => u.kovetkezo) : [];
+}
+
+// ---------- DHCP ----------
+
+const kettosMac = (mac) => mac.match(/../g).join(':');
+
+export function showDhcpKotes(r) {
+  const k = Object.entries(r.dhcpKotesek || {});
+  const s = ['IP address        Session Id  Hardware address   Expires     State      Interface'];
+  k.forEach(([ip, x], i) => {
+    const hatra = x.lejar === null || !r.halozat ? 'never' : String(Math.max(0, Math.round((x.lejar - r.halozat.ora.ido) / 1000)));
+    s.push(`${ip.padEnd(18)}${String(i + 1).padEnd(12)}${kettosMac(x.mac).padEnd(19)}${hatra.padEnd(12)}BOUND      ${x.port}.0`);
+  });
+  return s;
+}
+
+export function showDhcpStat(r) {
+  const s = r.dhcpStat || { discover: 0, offer: 0, request: 0, ack: 0, nak: 0 };
+  return [
+    'Packets dropped:', '    Total                      0', '',
+    'Messages received:', `    DHCPDISCOVER               ${s.discover}`, `    DHCPREQUEST                ${s.request}`, '',
+    'Messages sent:', `    DHCPOFFER                  ${s.offer}`, `    DHCPACK                    ${s.ack}`, `    DHCPNAK                    ${s.nak}`,
+  ];
+}
+
+export function showDhcpKliens(r) {
+  const s = ['IP address        Hardware address   State      Interface'];
+  for (const p of r.portok.filter((x) => x.dhcpKliens)) {
+    s.push(`${(p.ip || '0.0.0.0').padEnd(18)}${kettosMac(p.mac).padEnd(19)}${(p.ip ? 'BOUND' : 'SELECTING').padEnd(11)}${p.nev}.0`);
+  }
+  return s;
 }

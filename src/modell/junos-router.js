@@ -11,6 +11,7 @@ import { portValtozott } from '../mag/halozat.js';
 import { ospfValtozott, ospfTorol } from '../mag/ospf.js';
 import { utFigyeloIndit } from '../mag/utfigyelo.js';
 import { bgpValtozott } from '../mag/bgp.js';
+import { ciscoKliensBe, ciscoKliensKi, ujPool } from '../mag/dhcp.js';
 import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE } from '../mag/ipv6.js';
 
@@ -52,6 +53,31 @@ const van = (c, ...ut) => alatta(c, ut).length > 0;
 export const portNev = (n) => n.replace(/\.0$/, '');
 /** A motor portneve → Junos logikai interfésznév. */
 export const logikaiNev = (n) => (n.includes('.') ? n : `${n}.0`);
+
+const POOL = ['access', 'address-assignment', 'pool'];
+const RELAY = ['forwarding-options', 'dhcp-relay'];
+const DHCPSRV = ['system', 'services', 'dhcp-local-server', 'group'];
+
+/** A DHCP-beállítás ellenőrzése commitkor. */
+function dhcpEllenorzes(c, hibak) {
+  for (const n of nevek(c, ...POOL)) {
+    const ut = [...POOL, n, 'family', 'inet'];
+    if (!ertek(c, ...ut, 'network')) hibak.push(`[edit access address-assignment pool ${n}]`, '  Missing mandatory statement: family inet network');
+    for (const rg of nevek(c, ...ut, 'range')) {
+      const also = ertek(c, ...ut, 'range', rg, 'low');
+      const felso = ertek(c, ...ut, 'range', rg, 'high');
+      if (!also || !felso || ipSzam(also) > ipSzam(felso)) hibak.push(`[edit access address-assignment pool ${n} family inet range ${rg}]`, '  [Szimulátor] A tartományhoz low és high is kell (low ≤ high).');
+    }
+    for (const h of nevek(c, ...ut, 'host')) {
+      if (!ertek(c, ...ut, 'host', h, 'hardware-address') || !ertek(c, ...ut, 'host', h, 'ip-address')) hibak.push(`[edit access address-assignment pool ${n} family inet host ${h}]`, '  [Szimulátor] A fix címhez hardware-address és ip-address is kell.');
+    }
+  }
+  const aktiv = ertek(c, ...RELAY, 'active-server-group');
+  if (aktiv && !van(c, ...RELAY, 'server-group', aktiv)) hibak.push('[edit forwarding-options dhcp-relay active-server-group]', `  server-group ${aktiv} referenced but not defined`);
+  for (const g of nevek(c, ...RELAY, 'group')) {
+    if (!aktiv && !ertek(c, ...RELAY, 'group', g, 'active-server-group')) hibak.push(`[edit forwarding-options dhcp-relay group ${g}]`, '  [Szimulátor] Add meg, melyik szervercsoport az aktív: active-server-group <név>.');
+  }
+}
 
 /** A commit ellenőrzése. */
 export function routerEllenorzes(c) {
@@ -103,6 +129,7 @@ export function routerEllenorzes(c) {
       }
     }
   }
+  dhcpEllenorzes(c, hibak);
   return hibak;
 }
 
@@ -112,7 +139,8 @@ function portBeallit(r, p, c, ut) {
     const [cim, h] = inet.split('/');
     p.ip = cim;
     p.maszk = maszkSzoveg(h === undefined ? 32 : Number(h));
-  } else {
+  } else if (!(p.dhcpKliens && van(c, ...ut, 'family', 'inet', 'dhcp'))) {
+    // A DHCP-vel kapott címet a commit nem törli.
     p.ip = '';
     p.maszk = '';
   }
@@ -379,6 +407,56 @@ function hazirendek(r, c) {
   r.junosHazirend = h;
 }
 
+/** access address-assignment, dhcp-local-server, dhcp-relay → a motor DHCP-beállítása. */
+function dhcpBeallit(r, c) {
+  const poolok = {};
+  for (const n of nevek(c, ...POOL)) {
+    const ut = [...POOL, n, 'family', 'inet'];
+    const halozat = ertek(c, ...ut, 'network');
+    if (!halozat) continue;
+    const [cim, h] = halozat.split('/');
+    const a = [...ut, 'dhcp-attributes'];
+    const berlet = ertek(c, ...a, 'maximum-lease-time');
+    const maszk = maszkSzoveg(Number(h));
+    poolok[n] = Object.assign(ujPool(), {
+      halozat: ipSzoveg(halozatSzam(ipSzam(cim), Number(h))), maszk,
+      atjaro: ertekek(c, ...a, 'router'), dns: ertekek(c, ...a, 'name-server'), domain: ertek(c, ...a, 'domain-name') || '',
+      berlet: berlet ? Number(berlet) : null,
+      tartomanyok: nevek(c, ...ut, 'range').map((x) => [ipSzam(ertek(c, ...ut, 'range', x, 'low')), ipSzam(ertek(c, ...ut, 'range', x, 'high'))]),
+    });
+    for (const host of nevek(c, ...ut, 'host')) {
+      const mac = ertek(c, ...ut, 'host', host, 'hardware-address').replace(/[^0-9a-f]/gi, '').toLowerCase();
+      poolok[`${n}/${host}`] = Object.assign(ujPool(), { host: { ip: ertek(c, ...ut, 'host', host, 'ip-address'), maszk }, hwAddr: mac });
+    }
+  }
+  const portok = nevek(c, ...DHCPSRV).flatMap((g) => nevek(c, ...DHCPSRV, g, 'interface')).map(portNev);
+  r.dhcp = Object.keys(poolok).length ? { be: true, kizart: [], poolok, portok } : null;
+  for (const p of r.portok) p.helperek = [];
+  for (const g of nevek(c, ...RELAY, 'group')) {
+    const aktiv = ertek(c, ...RELAY, 'group', g, 'active-server-group') ?? ertek(c, ...RELAY, 'active-server-group');
+    const szerverek = aktiv ? nevek(c, ...RELAY, 'server-group', aktiv) : [];
+    for (const ifn of nevek(c, ...RELAY, 'group', g, 'interface')) {
+      const p = r.portok.find((x) => x.nev === portNev(ifn));
+      if (p) p.helperek = szerverek;
+    }
+  }
+}
+
+/** DHCP-kliens portok (family inet dhcp) indítása és leállítása. */
+function dhcpKliensek(r, c) {
+  for (const p of r.portok.filter((x) => x.tipus !== 'Loopback')) {
+    const [n, u] = p.al ? p.nev.split('.') : [p.nev, '0'];
+    const kell = van(c, 'interfaces', n, 'unit', u, 'family', 'inet', 'dhcp');
+    if (kell && !p.dhcpKliens) ciscoKliensBe(r, p);
+    else if (!kell && p.dhcpKliens) {
+      const cim = { ip: p.ip, maszk: p.maszk };
+      const uj = ertek(c, 'interfaces', n, 'unit', u, 'family', 'inet', 'address');
+      ciscoKliensKi(r, p);
+      if (uj) Object.assign(p, { ip: uj.split('/')[0], maszk: cim.maszk && maszkSzoveg(Number(uj.split('/')[1] ?? 32)) });
+    }
+  }
+}
+
 /** protocols bgp + routing-options autonomous-system → a motor BGP-beállítása. */
 function bgpBeallit(r, c) {
   const szomszedok = [];
@@ -413,7 +491,11 @@ export function routerAlkalmaz(r) {
   const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
   const valtozott = interfeszek(r, c);
   r.ipv6Routing = r.portok.some((p) => p.ipv6Be);
+  const dhcpUtak = r.statikus.filter((s) => s.dhcp);
   statikusUtak(r, c);
+  r.statikus.push(...dhcpUtak);
+  dhcpKliensek(r, c);
+  dhcpBeallit(r, c);
   figyeles(r, c);
   ospfFolyamat(r, c, 4);
   ospfFolyamat(r, c, 6);
