@@ -47,7 +47,7 @@
   ];
 
   /** v1, v2: a két router gyártója ('cisco' | 'mikrotik'). */
-  function portok(v) { return v === 'mikrotik' ? ['ether1', 'ether2'] : ['GigabitEthernet0/0/0', 'GigabitEthernet0/0/1']; }
+  function portok(v) { return v === 'juniper' ? ['ge-0/0/0', 'ge-0/0/1'] : v === 'mikrotik' ? ['ether1', 'ether2'] : ['GigabitEthernet0/0/0', 'GigabitEthernet0/0/1']; }
   function topologia(v1, v2) {
     var p1 = portok(v1), p2 = portok(v2);
     return {
@@ -68,6 +68,12 @@
 
   /** A routerek alapbeállítása (címek, útvonalak), a gyártó saját parancsaival. */
   function alapbeallitas(n, v) {
+    if (v === 'juniper') {
+      var a = function (port, cim) { return 'set interfaces ge-0/0/' + port + ' unit 0 family inet address ' + cim; };
+      return n === 1
+        ? [a(0, '192.168.20.1/24'), a(1, '10.0.0.1/30'), 'set routing-options static route 192.168.30.0/24 next-hop 10.0.0.2']
+        : [a(0, '192.168.30.1/24'), a(1, '10.0.0.2/30'), 'set routing-options static route 0.0.0.0/0 next-hop 10.0.0.1'];
+    }
     if (v === 'mikrotik') {
       return n === 1
         ? ['/ip address add address=192.168.20.1/24 interface=ether1', '/ip address add address=10.0.0.1/30 interface=ether2', '/ip route add dst-address=192.168.30.0/24 gateway=10.0.0.2']
@@ -93,6 +99,25 @@
     };
   }
 
+  /** Junos: konfigurációs módba lépés, a sorok, majd véglegesítés. */
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  var JUNOS_MAGY = {
+    'felugyelet-1': [
+      'Junoson minden beállítás a configure módban megy, és a commit után lép életbe.',
+      'Idő: set system time-zone …, set system ntp … (kulcs, megbízható kulcs, szerver). Állapot: show ntp associations, show system uptime.',
+      'Napló: set system syslog host <cím> any notice – a „notice” szint és a nála súlyosabbak mennek el. A helyi napló: show log messages.',
+    ],
+    'felugyelet-2': [
+      'Junoson az SNMP a felső szintű snmp ágban van: community, location, contact, trap-group.',
+      'A clients lista mondja meg, honnan kérdezhető le a community.',
+      'SNMPv3: a felhasználó a v3 usm, a jogosultság a v3 vacm ágban áll össze (felhasználó → csoport → nézet).',
+    ],
+    'felugyelet-gyak': [
+      'Hibakeresés Junoson: show ntp associations, show log messages, show configuration system ntp / system syslog / snmp.',
+      'Javítani set és delete sorokkal, majd commit paranccsal lehet.',
+    ],
+  };
+
   /** A három gyártós változat összeállítása egy feladathoz. */
   function osszeallit(alapAdat, epit) {
     var f = {};
@@ -100,6 +125,8 @@
     var c = epit('cisco', 'cisco');
     for (var k2 in c) f[k2] = c[k2];
     f.gyartok = { mikrotik: epit('mikrotik', 'mikrotik'), vegyes: epit('cisco', 'mikrotik') };
+    f.gyartok.juniper = epit('juniper', 'juniper');
+    f.gyartok.juniper.magyarazat = f.magyarazat.slice(0, -1).concat([{ cim: 'Junoson', szoveg: JUNOS_MAGY[f.azon] }]);
     g.HaloszimFeladatok = g.HaloszimFeladatok || [];
     g.HaloszimFeladatok.push(f);
   }
@@ -110,6 +137,18 @@
   function ido(n, v, szerver) {
     var R = 'R' + n;
     var forras = n === 1 ? 'a megfigyelő szerverhez (SRV)' : 'R1-hez';
+    if (v === 'juniper') {
+      return [
+        L(R, R + ': állítsd be a magyar időzónát', konf(['set system time-zone Europe/Budapest']),
+          'Az időzóna mondja meg, mennyit kell az UTC-hez adni.', { tipus: 'idozona', eszkoz: R, perc: 60 }, 'A system ágban: time-zone, az érték Europe/Budapest.'),
+        L(R, R + ': igazítsd az óráját ' + forras + ', hitelesítve',
+          konf(['set system ntp authentication-key 1 type md5', 'set system ntp authentication-key 1 value Ora2027', 'set system ntp trusted-key 1', 'set system ntp server ' + szerver + ' key 1']),
+          'A kulcs miatt a router csak olyan választ fogad el, amelyet a jelszót ismerő szerver küldött.', { tipus: 'ntp-hitelesitett', eszkoz: R, cim: szerver },
+          'A system ntp ágban: authentication-key 1 (egy sor: type md5, egy sor: value Ora2027), trusted-key 1, végül server a cím után key 1.'),
+        L(R, R + ': ellenőrizd, hogy szinkronban van-e', ['show ntp associations', 'show system uptime'],
+          'A csillag a szerver előtt azt jelenti, hogy a router ehhez igazodik.', P(R, 'show system uptime'), 'Operációs módban: show ntp … és show system uptime.'),
+      ];
+    }
     if (v === 'mikrotik') {
       var be = ['/system ntp key add key-id=1 key=Ora2027', '/system ntp client servers add address=' + szerver + ' auth-key=1', '/system ntp client set enabled=yes'];
       if (n === 1) be.push('/system ntp server set enabled=yes');
@@ -136,6 +175,11 @@
 
   function naplo(n, v) {
     var R = 'R' + n;
+    if (v === 'juniper') {
+      return [L(R, R + ': küldd a naplót a szerverre, notice szintig', konf(['set system syslog host ' + SRV + ' any notice']),
+        'A notice és a nála súlyosabb üzenetek mennek el. A közös, pontos idő miatt a két router naplója összevethető.', { tipus: 'syslog-cel', eszkoz: R, cim: SRV },
+        'A system syslog host ágban: a szerver címe, a forrás (any) és a szint (notice).')];
+    }
     if (v === 'mikrotik') {
       return [L(R, R + ': küldd a naplóüzeneteket a szerverre', ['/system logging action add name=tavoli target=remote remote=' + SRV, '/system logging add topics=info action=tavoli', '/system logging add topics=warning action=tavoli'],
         'Előbb egy „akció” mondja meg, hova menjen a napló, utána a szabályok, hogy melyik témájú üzenet.', P(R, '/system logging add'),
@@ -147,10 +191,16 @@
       'Három parancs: az időbélyeg beállítása (localtime), a naplószerver címe és a küldési szint.')];
   }
 
-  function fellebben(n, v) {
+  function fellebben(n, v, mire) {
     var R = 'R' + n;
     var port = n === 1 ? 1 : 0;
     var hova = n === 1 ? 'az R2 felé néző portot' : 'a PC1 felé néző portot';
+    if (v === 'juniper') {
+      var p = 'interfaces ge-0/0/' + port + ' disable';
+      return L(R, R + ': kelts eseményt – kapcsold le, majd vissza ' + hova, ['configure', 'set ' + p, 'commit', 'delete ' + p, 'commit and-quit'],
+        'A portváltozás naplóüzenetet (és ha be van állítva, SNMP-trapet) szül.',
+        mire || { tipus: 'syslog-erkezett', szerver: 'SRV', kuldo: R, minta: 'LINK_UP: ifName ge-0/0/' + port }, 'Tiltsd le (disable) és commit, majd töröld a tiltást és megint commit.');
+    }
     var be = v === 'mikrotik'
       ? ['/interface disable ' + portok(v)[port], '/interface enable ' + portok(v)[port]]
       : ['interface g0/0/' + port, 'shutdown', 'no shutdown', 'exit'];
@@ -189,7 +239,7 @@
       var R = 'R' + x[0], v = x[1];
       celok.push(G({ tipus: 'idozona', eszkoz: R, perc: 60 }, R + ': magyar időzóna (UTC+1)'));
       celok.push(G({ tipus: 'ntp-hitelesitett', eszkoz: R, cim: x[2] }, R + ': hitelesített NTP-szinkron (' + x[2] + ')'));
-      if (v !== 'mikrotik') celok.push(G({ tipus: 'idobelyeg', eszkoz: R }, R + ': a napló helyi időt mutat'));
+      if (v === 'cisco') celok.push(G({ tipus: 'idobelyeg', eszkoz: R }, R + ': a napló helyi időt mutat'));
       celok.push(G({ tipus: 'syslog-cel', eszkoz: R, cim: SRV }, R + ': a naplót a szerverre küldi'));
       celok.push(G({ tipus: 'syslog-szint', eszkoz: R, cim: SRV, minimum: 5 }, R + ': a portváltozások üzenetei is elmennek'));
       celok.push(G({ tipus: 'syslog-erkezett', szerver: 'SRV', kuldo: R, minta: 'link' }, 'SRV megkapta ' + R + ' portüzenetét'));
@@ -211,6 +261,12 @@
 
   function snmpAlap(n, v) {
     var R = 'R' + n;
+    if (v === 'juniper') {
+      return [L(R, R + ': SNMP community csak a szervernek, és a hely, felelős megadása',
+        konf(['set snmp community RRolvaso authorization read-only', 'set snmp community RRolvaso clients ' + SRV + '/32', 'set snmp location Szerverszoba', 'set snmp contact admin@example.com']),
+        'A clients lista nélkül bárki lekérdezhetné az eszközt, aki kitalálja a community-t.', { tipus: 'snmp-adat', eszkoz: R, hely: 'Szerverszoba', kapcsolat: 'admin@example.com' },
+        'A snmp ágban: community RRolvaso (authorization read-only, clients a szerver /32 címe), location és contact.')];
+    }
     if (v === 'mikrotik') {
       return [L(R, R + ': kapcsold be az SNMP-t, csak a szerver olvashasson, és add meg a helyet, felelőst',
         ['/snmp community add name=RRolvaso addresses=' + SRV + '/32 read-access=yes write-access=no', '/snmp community set public read-access=no', '/snmp set enabled=yes contact=admin@example.com location=Szerverszoba'],
@@ -242,12 +298,26 @@
     ],
   }, function (v1, v2) {
     var mt = v1 === 'mikrotik';
-    var trap = mt
+    var ju = v1 === 'juniper';
+    var trap = ju
+      ? L('R1', 'R1: küldjön trapet a szervernek', konf(['set snmp trap-group RRolvaso version v2', 'set snmp trap-group RRolvaso targets ' + SRV]),
+        'Így a szerver azonnal megtudja, ha egy port leáll, nem kell kivárni a következő lekérdezést.', { tipus: 'snmp-trap', eszkoz: 'R1', cim: SRV },
+        'A snmp trap-group ágban: a csoport neve RRolvaso, version v2, targets a szerver címe.')
+      : mt
       ? L('R1', 'R1: küldjön trapet a szervernek a portváltozásokról', ['/snmp set trap-target=' + SRV + ' trap-community=RRolvaso trap-version=2 trap-generators=interfaces'],
         'Így a szerver azonnal megtudja, ha egy port leáll, nem kell kivárni a következő lekérdezést.', { tipus: 'snmp-trap', eszkoz: 'R1', cim: SRV }, 'A /snmp menüben: trap-target, trap-community, trap-version, trap-generators.')
       : L('R1', 'R1: küldjön trapet a szervernek', ['snmp-server enable traps', 'snmp-server host ' + SRV + ' version 2c RRolvaso'],
         'Így a szerver azonnal megtudja, ha egy port leáll, nem kell kivárni a következő lekérdezést.', P('R1', 'snmp-server host'), 'Két parancs: a trapek engedélyezése és a célszerver.');
-    var v3 = mt
+    var v3 = ju
+      ? L('R1', 'R1: hozz létre v3 felhasználót (rrmon) hitelesítéssel és titkosítással', konf([
+        'set snmp v3 usm local-engine user rrmon authentication-sha authentication-password LabAuth123',
+        'set snmp v3 usm local-engine user rrmon privacy-aes128 privacy-password LabPriv123',
+        'set snmp v3 vacm security-to-group security-model usm security-name rrmon group MONITOROK',
+        'set snmp v3 vacm access group MONITOROK default-context-prefix security-model usm security-level privacy read-view MINDEN',
+        'set snmp view MINDEN oid .1 include']),
+        'A v3-ban a jelszó nem látszik a hálózaton, az adatok titkosítva mennek.', { tipus: 'snmp-v3', eszkoz: 'R1', honnan: 'SRV', felhasznalo: 'rrmon', auth: 'LabAuth123', priv: 'LabPriv123' },
+        'Öt sor: a felhasználó két jelszava (v3 usm), felhasználó → csoport és csoport → nézet (v3 vacm), végül maga a nézet (snmp view).')
+      : mt
       ? L('R1', 'R1: hozz létre v3 felhasználót (rrmon) hitelesítéssel és titkosítással',
         ['/snmp community add name=rrmon addresses=' + SRV + '/32 security=private authentication-protocol=SHA1 authentication-password=LabAuth123 encryption-protocol=AES encryption-password=LabPriv123'],
         'A v3-ban a jelszó nem látszik a hálózaton, az adatok titkosítva mennek.', P('R1', '/snmp community add'), 'MikroTiken a v3 felhasználó is a /snmp community menüben van, security=private.')
@@ -256,7 +326,7 @@
     var l = [].concat(snmpAlap(1, v1), snmpAlap(2, v2), [
       L('SRV', 'SRV: kérdezd le R1 adatait', ['snmpwalk -v 2c -c RRolvaso 192.168.20.1 system'], 'A system ág: leírás, futási idő, felelős, név, hely.', P('SRV', 'snmpwalk'), 'snmpwalk, -v 2c, -c community, az eszköz címe, végül system.'),
       L('SRV', 'SRV: nézd meg R2 portjainak állapotát', ['snmpwalk -v 2c -c RRolvaso 10.0.0.2 ifOperStatus'], 'Portonként egy sor: up vagy down.', P('SRV', 'snmpwalk -v 2c -c RRolvaso 10.0.0.2'), 'Ugyanaz a parancs R2 címével, a név ifOperStatus.'),
-      trap, fellebben(1, v1),
+      trap, fellebben(1, v1, { tipus: 'trap-erkezett', szerver: 'SRV', kuldo: 'R1' }),
       L('SRV', 'SRV: nézd meg a beérkezett trapeket', ['trapek'], 'A linkDown és a linkUp trap is megjött.', P('SRV', 'trapek'), 'A szerver parancssorában, vagy a naplóablakban.'),
       v3,
       L('SRV', 'SRV: kérdezd le R1 nevét SNMPv3-mal', [V3], 'Felhasználónév és két jelszó kell, community nincs.', P('SRV', 'snmpget -v 3'),
@@ -290,6 +360,13 @@
   function hibas(n, v) {
     var szerver = n === 1 ? SRV : '10.0.0.1';
     var kulcs = n === 1 ? 'Ora2027' : 'Ora2072';
+    if (v === 'juniper') {
+      var j = ['set system time-zone Europe/Budapest', 'set system ntp authentication-key 1 type md5', 'set system ntp authentication-key 1 value ' + kulcs, 'set system ntp trusted-key 1',
+        'set system ntp server ' + szerver + ' key 1', 'set snmp community RRolvaso authorization read-only'];
+      if (n === 1) j.push('set system syslog host ' + SRV + ' any error', 'set snmp community RRolvaso clients 192.168.20.100/32');
+      else j.push('set system syslog host 192.168.20.100 any notice', 'set snmp community RRolvaso clients ' + SRV + '/32', 'set snmp community public authorization read-only');
+      return j;
+    }
     if (v === 'mikrotik') {
       var be = ['/system clock set time-zone-name=Europe/Budapest', '/system ntp key add key-id=1 key=' + kulcs,
         '/system ntp client servers add address=' + szerver + ' auth-key=1', '/system ntp client set enabled=yes'];
@@ -308,9 +385,33 @@
     return c;
   }
 
+  function javitJunos() {
+    var lekerd = function (R, c, vart) { return { tipus: 'snmp-lekerdezes', eszkoz: R, honnan: 'SRV', kozosseg: c, vart: vart }; };
+    return [
+      L('R2', 'R2: nézd meg, miért nincs pontos ideje', ['show ntp associations', 'show configuration system ntp'],
+        'Nincs csillag a szerver előtt. A konfigurációban a kulcs szövege nem egyezik a leírtakkal.', P('R2', 'show configuration system ntp'), 'NTP állapot, majd a konfigurációból a system ntp ág.'),
+      L('R2', 'R2: javítsd az NTP-kulcsot', konf(['set system ntp authentication-key 1 value Ora2027']),
+        'R1 csak a helyes jelszóra ad aláírt választ.', { tipus: 'ntp-hitelesitett', eszkoz: 'R2', cim: '10.0.0.1' }, 'Az 1-es kulcs value mezőjét írd felül.'),
+      L('R1', 'R1: a portváltozások miért nem jutnak el a szerverre? Javítsd', ['show configuration system syslog'].concat(konf(['set system syslog host ' + SRV + ' any notice'])),
+        'Az error szint kiszűri a kevésbé súlyos portüzeneteket.', { tipus: 'syslog-szint', eszkoz: 'R1', cim: SRV, minimum: 5 }, 'Nézd meg a system syslog ágat: milyen szintig küld?'),
+      fellebben(1, 'juniper'),
+      L('R2', 'R2: javítsd a naplószerver címét', konf(['delete system syslog host 192.168.20.100', 'set system syslog host ' + SRV + ' any notice']),
+        'A .100 címen nincs senki.', { tipus: 'syslog-cel', eszkoz: 'R2', cim: SRV }, 'A rossz host sort töröld (delete), és add meg a jót.'),
+      fellebben(2, 'juniper'),
+      L('SRV', 'SRV: ellenőrizd, hogy mindkét router üzenetei megjöttek', ['naplo'], 'R1 és R2 portüzeneteit is látnod kell.', P('SRV', 'naplo'), 'A naplóablak vagy a naplo parancs.'),
+      L('SRV', 'SRV: próbáld lekérdezni R1-et', ['snmpget -v 2c -c RRolvaso 192.168.20.1 sysName'], 'Timeout: a router nem válaszol – vagy a community, vagy a címkorlátozás rossz.', P('SRV', 'snmpget'), 'snmpget a sysName névre.'),
+      L('R1', 'R1: javítsd, honnan kérdezhető le', ['show configuration snmp'].concat(konf(['delete snmp community RRolvaso clients 192.168.20.100/32', 'set snmp community RRolvaso clients ' + SRV + '/32'])),
+        'A .100 cím volt engedélyezve a szerver .10 címe helyett.', lekerd('R1', 'RRolvaso'), 'A community clients listáját nézd.'),
+      L('SRV', 'SRV: most próbáld újra', ['snmpwalk -v 2c -c RRolvaso 192.168.20.1 system'], 'Most már válaszol.', P('SRV', 'snmpwalk'), 'snmpwalk a system ágra.'),
+      L('SRV', 'SRV: próbáld ki R2-n a public community-t', ['snmpget -v 2c -c public 10.0.0.2 sysName'], 'Ha erre válaszol, az biztonsági hiba: a public-ot mindenki ismeri.', P('SRV', 'snmpget -v 2c -c public'), 'Ugyanaz az snmpget, public community-vel, R2 címére.'),
+      L('R2', 'R2: töröld a public community-t', konf(['delete snmp community public']), 'Az ottfelejtett public community-vel bárki olvashatta a routert.', lekerd('R2', 'public', false), 'Egy delete sor a snmp community ágban.'),
+    ];
+  }
+
   function javit(v1, v2) {
     var l = [];
     var mt1 = v1 === 'mikrotik', mt2 = v2 === 'mikrotik';
+    if (v1 === 'juniper') return javitJunos();
     // NTP
     l.push(mt2
       ? L('R2', 'R2: nézd meg, miért nincs pontos ideje', ['/system ntp client print', '/system ntp key print'], 'A status: waiting – a válaszok nem jók. A kulcs szövegét vesd össze a feladatleírással.', P('R2', '/system ntp key print'), 'Az NTP-kliens állapota és a kulcsok listája.')

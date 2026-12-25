@@ -6,7 +6,7 @@ import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
 const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'security-zone', 'rule-set', 'rule', 'from-zone', 'to-zone', 'pool', 'range', 'host', 'probe', 'test', 'policy',
-  'vrrp-group', 'vrrp-inet6-group', 'static-ip', 'interface-mac-limit', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
+  'vrrp-group', 'vrrp-inet6-group', 'static-ip', 'interface-mac-limit', 'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path', 'user', 'community', 'trap-group', 'file', 'server', 'security-name']);
 
 /** Több értéknél: „members [ A B ];”. */
 const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',
@@ -49,7 +49,7 @@ function fa(sorok) {
     let cs = gyoker;
     for (let i = 0; i < s.length; i++) {
       let k = s[i];
-      if ((NEVES.has(k) || (k === 'address' && /^inet6?$|family inet6?$/.test(s[i - 1] || ''))) && i + 1 < s.length) k = `${k} ${s[++i]}`;
+      if ((NEVES.has(k) || (k === 'authentication-key' && s[i - 1] === 'ntp') || (k === 'address' && /^inet6?$|family inet6?$/.test(s[i - 1] || ''))) && i + 1 < s.length) k = `${k} ${s[++i]}`;
       if (!cs.has(k)) cs.set(k, new Map());
       cs = cs.get(k);
     }
@@ -63,7 +63,7 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'encrypted-password', 'message', 'class', 'mac', 'aging-timer', 'root-login', 'protocol-version', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
   'virtual-address', 'virtual-inet6-address', 'virtual-link-local-address', 'authentication-type', 'authentication-key', 'advertise-interval',
-  'packet-action', 'recovery-timeout', 'static-mac', 'speed', 'link-mode', 'global-mac-table-aging-time',
+  'time-zone', 'type', 'value', 'any', 'daemon', 'location', 'contact', 'authorization', 'version', 'read-view', 'authentication-password', 'privacy-password', 'packet-action', 'recovery-timeout', 'static-mac', 'speed', 'link-mode', 'global-mac-table-aging-time',
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
   'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group',

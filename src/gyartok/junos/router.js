@@ -2,6 +2,7 @@
  * A Junos-szerű router parancsai: a konfigurációs sémafa, az operációs mód parancsfája és végrehajtása.
  * A súgószövegek saját megfogalmazások.
  */
+import { SYSLOG_SZINT, ntp, naploz, datum, eszkozIdo, zonaPerc, idoPontos } from '../../mag/felugyelet.js';
 import { routerPing } from '../../mag/router.js';
 import { ospfTorol } from '../../mag/ospf.js';
 import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
@@ -68,6 +69,8 @@ export const statikusSema = (jo, alak, cim, logikai, logikaiAlak) => K('Statikus
   });
 
 /** A router konfigurációs sémafája. */
+const IDOZONAK = { 'Europe/Budapest': 'CET', 'Europe/London': 'GMT', UTC: 'UTC' };
+
 export function routerSema(r) {
   const fizikai = (s) => s === 'lo0' || r.portok.some((p) => !p.al && p.tipus !== 'Loopback' && p.nev === s);
   const logikai = (s) => {
@@ -181,8 +184,21 @@ export function routerSema(r) {
   });
 
   return K('', {
+    snmp: snmpAg(),
     system: K('Rendszerbeállítások', {
       'host-name': E('Az eszköz neve', '<name>', nevJo),
+      'time-zone': E('Időzóna', '<zóna>', (x) => Object.prototype.hasOwnProperty.call(IDOZONAK, x)),
+      ntp: K('Pontos idő (NTP)', {
+        server: K('Időszerver', { '*': V('<cím>', 'Az időszerver címe', ip4, { key: E('Melyik kulccsal hitelesítsen', '<szám>', szam(1, 65534)) }, { vege: true }) }),
+        'authentication-key': K('Hitelesítő kulcs', {
+          '*': V('<szám>', 'A kulcs száma', szam(1, 65534), { type: K('A kulcs fajtája', { md5: F('MD5') }, { egyErtek: true }), value: E('A közös jelszó', '<jelszó>', (x) => x.length > 0) }, { hianyos: true }),
+        }),
+        'trusted-key': K('Megbízható kulcsok', { '*': V('<szám>', 'Kulcs száma', szam(1, 65534), {}, { vege: true }) }, { lista: true }),
+      }),
+      syslog: K('Naplózás', {
+        host: K('Naplószerver (syslog)', { '*': V('<cím>', 'A szerver címe', ip4, syslogAg(), { hianyos: true }) }),
+        file: K('Helyi naplófájl', { '*': V('<név>', 'A fájl neve', nevJo, syslogAg(), { hianyos: true }) }),
+      }),
       'root-authentication': jelszoAg('A root (rendszergazda) jelszava'),
       login: K('Belépés és felhasználók', {
         message: E('Belépés előtt megjelenő figyelmeztetés', '"<szöveg>"', (x) => x.length > 0),
@@ -376,6 +392,64 @@ function jelszoAg(sugo) {
   });
 }
 
+function syslogAg() {
+  const szintek = () => Object.fromEntries(Object.keys(SYSLOG_SZINT).map((n) => [n, F(n)]));
+  return Object.fromEntries(['any', 'daemon', 'kernel', 'authorization', 'interactive-commands'].map((n) => [n, K(`Forrás: ${n}`, szintek(), { egyErtek: true })]));
+}
+
+function snmpAg() {
+  const szoveg = (x) => x.length > 0;
+  const lista = (sugo, nev, jo) => K(sugo, { '*': V(nev, sugo, jo, {}, { vege: true }) }, { lista: true });
+  return K('SNMP (lekérdezés és trapek)', {
+    location: E('Hol van az eszköz', '"<szöveg>"', szoveg),
+    contact: E('Ki a felelőse', '"<szöveg>"', szoveg),
+    community: K('Community (v1/v2c „jelszó”)', {
+      '*': V('<név>', 'A community neve', nevJo, {
+        authorization: K('Jogosultság', { 'read-only': F('Csak olvasás'), 'read-write': F('Írás is') }, { egyErtek: true }),
+        clients: lista('Honnan kérdezhető le', '<cím/hossz>', elotag4),
+      }, { vege: true }),
+    }),
+    'trap-group': K('Trap-célpontok csoportja', {
+      '*': V('<név>', 'A csoport neve (ez lesz a trap community-je)', nevJo, {
+        version: K('Trap-verzió', { v1: F('v1'), v2: F('v2c'), all: F('mindkettő') }, { egyErtek: true }),
+        targets: lista('Ide küldje a trapet', '<cím>', ip4),
+        categories: K('Milyen események', { link: F('Portváltozás'), chassis: F('Hardver'), authentication: F('Hitelesítési hiba') }, { lista: true }),
+      }, { hianyos: true }),
+    }),
+    view: K('Nézet: mely adatok látszanak', { '*': V('<név>', 'A nézet neve', nevJo, { oid: K('Ág', { '*': V('<oid>', 'pl. .1', (x) => /^\.?\d+(\.\d+)*$/.test(x), { include: F('Benne van'), exclude: F('Kimarad') }, { hianyos: true }) }) }, { hianyos: true }) }),
+    v3: K('SNMPv3', {
+      usm: K('Felhasználók', {
+        'local-engine': K('Ezen az eszközön', {
+          user: K('Felhasználó', {
+            '*': V('<név>', 'A felhasználó neve', nevJo, {
+              'authentication-sha': K('Hitelesítés SHA-val', { 'authentication-password': E('Jelszó (legalább 8 jel)', '<jelszó>', (x) => x.length >= 8) }),
+              'privacy-aes128': K('Titkosítás AES-128-cal', { 'privacy-password': E('Jelszó (legalább 8 jel)', '<jelszó>', (x) => x.length >= 8) }),
+            }, { hianyos: true }),
+          }),
+        }),
+      }),
+      vacm: vacmAg(),
+    }),
+  });
+}
+
+function vacmAg() {
+  const nevek = (sugo, gyerekek) => K(sugo, { '*': V('<név>', sugo, nevJo, gyerekek, { hianyos: true }) });
+  const szintek = Object.fromEntries(['none', 'authentication', 'privacy']
+    .map((n) => [n, K(`Biztonsági szint: ${n}`, { 'read-view': E('Melyik nézetet olvashatja', '<nézet>', nevJo) })]));
+  const modell = (tartalom) => K('Biztonsági modell', { usm: K('Felhasználó alapú (v3)', tartalom) });
+  return K('Jogosultságok', {
+    'security-to-group': K('Felhasználó → csoport', {
+      'security-model': modell({ 'security-name': nevek('Felhasználó', { group: E('A csoportja', '<csoport>', nevJo) }) }),
+    }),
+    access: K('Csoportjogok', {
+      group: nevek('Csoport', {
+        'default-context-prefix': K('Alapkörnyezet', { 'security-model': modell({ 'security-level': K('Biztonsági szint', szintek) }) }),
+      }),
+    }),
+  });
+}
+
 function bejovo() {
   const kapcsolok = (lista) => Object.fromEntries(lista.map((n) => [n, F(n)]));
   return K('Mi érheti el magát a routert ebből a zónából', {
@@ -508,6 +582,9 @@ export const ROUTER_EXEC = {
       summary: F('A szomszédok rövid állapota'),
       neighbor: K('Szomszédok részletesen', { '*': V('<cím>', 'Egy szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }),
     }),
+    ntp: K('Pontos idő', { associations: F('Időszerverek állapota'), status: F('Az óra állapota') }),
+    system: K('Az eszköz egésze', { uptime: F('Pontos idő és futási idő') }),
+    log: K('Naplófájlok', { messages: F('A rendszernapló') }),
     arp: K('ARP-tábla', {}, { vege: true }),
     vrrp: K('VRRP-csoportok', { summary: F('Rövid összefoglaló') }, { vege: true }),
     firewall: K('Csomagszűrők számlálói', {}, { vege: true }),
@@ -609,6 +686,14 @@ export function routerParancs(r, ut) {
       return showVrrp(r);
     case 'show arp':
       return showArp(r);
+    case 'show ntp associations':
+      return showNtpTarsak(r);
+    case 'show ntp status':
+      return showNtpAllapot(r);
+    case 'show system uptime':
+      return showIdo(r);
+    case 'show log messages':
+      return showNaplo(r);
     case 'show services rpm probe-results':
       return showRpm(r);
     case 'show services ip-monitoring status':
@@ -616,4 +701,37 @@ export function routerParancs(r, ut) {
     default:
       return [];
   }
+}
+
+// ---------------------------------------------------------------------------
+// Felügyelet: idő és napló
+// ---------------------------------------------------------------------------
+
+function showNtpTarsak(r) {
+  const n = ntp(r);
+  if (!n.szerverek.length) return ['[Szimulátor] Nincs beállított NTP-szerver (system ntp server).'];
+  return ['     remote           refid           st t  when poll reach   delay   offset',
+    '==============================================================================',
+    ...n.szerverek.map((s) => {
+      const ok = n.szinkron && n.szinkron.cim === s.cim;
+      return `${ok ? '*' : ' '}${s.cim.padEnd(20)}${(ok ? '.GPS.' : '.INIT.').padEnd(16)}${String(ok ? n.szinkron.stratum : 16).padStart(2)} u     4   64 ${ok ? '  377   1.204   -0.310' : '    0   0.000    0.000'}`;
+    })];
+}
+
+function showNtpAllapot(r) {
+  const n = ntp(r);
+  return n.szinkron
+    ? [`status=0644 leap_none, sync_ntp, stratum=${n.szinkron.stratum + 1}, refid=${n.szinkron.cim}`]
+    : ['status=c011 leap_alarm, sync_unspec, stratum=16, refid=INIT'];
+}
+
+function showIdo(r) {
+  const d = datum(eszkozIdo(r.halozat, r) + zonaPerc(r) * 60000);
+  const zona = r.idozona ? IDOZONAK[r.idozona.nev] : 'UTC';
+  return [`Current time: ${d.szam} ${d.ido} ${zona}`, `Time Source:  ${idoPontos(r) ? 'NTP CLOCK' : 'LOCAL CLOCK'}`];
+}
+
+function showNaplo(r) {
+  const p = naploz(r).puffer;
+  return p.length ? [...p] : ['[Szimulátor] A naplóban még nincs esemény.'];
 }

@@ -27,6 +27,9 @@ const NAP = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
 
 export const SULYOSSAGOK = ['emergencies', 'alerts', 'critical', 'errors', 'warnings', 'notifications', 'informational', 'debugging'];
 
+/** Junos súlyossági nevek → számszint. */
+export const SYSLOG_SZINT = { emergency: 0, alert: 1, critical: 2, error: 3, warning: 4, notice: 5, info: 6, any: 7 };
+
 const k2 = (n) => String(n).padStart(2, '0');
 
 export function ntp(e) {
@@ -159,6 +162,21 @@ function ciscoNaploz(h, r, uzenet) {
   return sor;
 }
 
+/** Junos: a sor a helyi naplófájlba kerül, és a syslog-szerverekre is elmegy (szerverenként beállított szintig). */
+function junosNaploz(h, r, szint, uzenet) {
+  const d = datum(eszkozIdo(h, r) + zonaPerc(r) * 60000);
+  const sor = `${d.honap} ${String(d.nap).padStart(2, ' ')} ${d.ido}  ${r.hostname} ${uzenet}`;
+  const n = naploz(r);
+  n.puffer.push(sor);
+  if (n.puffer.length > 100) n.puffer.shift();
+  if (r.tipus !== 'router') return;
+  for (const cim of n.hosztok) {
+    if (szint > (n.szintek ? n.szintek[cim] : n.trap)) continue;
+    const u = { szint, szoveg: sor, gep: r.hostname };
+    kuldBiztosan(h, r, cim, { port: 514, forrasPort: 52000, syslog: u }, u);
+  }
+}
+
 /**
  * Egy rendszeresemény (a mag naplózza, pl. link le/fel). Cisco: a konzolra írandó sort adja vissza;
  * MikroTik: a /log-ba ír, és null-t ad (a konzolra nem ír). Itt mennek ki a trapek is.
@@ -169,6 +187,14 @@ export function esemenyNaplo(h, e, uzenet) {
     if (link) {
       const fel = link[2] === 'up';
       mtNaploz(h, e, 'interface,info', `${link[1]} link ${fel ? 'up' : 'down'}`);
+      trapKuld(h, e, fel ? 'linkUp' : 'linkDown', link[1]);
+    }
+    return null;
+  }
+  if (e.gyarto === 'juniper') {
+    if (link) {
+      const fel = link[2] === 'up';
+      junosNaploz(h, e, fel ? 5 : 4, `mib2d[1654]: SNMP_TRAP_LINK_${fel ? 'UP' : 'DOWN'}: ifName ${link[1]}, ifAdminStatus ${fel ? 'up(1)' : 'down(2)'}, ifOperStatus ${fel ? 'up(1)' : 'down(2)'}`);
       trapKuld(h, e, fel ? 'linkUp' : 'linkDown', link[1]);
     }
     return null;
@@ -218,7 +244,7 @@ function adatok(h, r) {
   const mp = Math.floor(h.ora.ido / 1000);
   const portok = r.portok.filter((p) => !p.al && !p.logikai);
   const sorok = [
-    ['sysDescr', 0, 'STRING', r.gyarto === 'mikrotik' ? 'RouterOS RB5009UG+S+' : 'Cisco IOS Software, ISR 4331 [Szimulator]'],
+    ['sysDescr', 0, 'STRING', r.gyarto === 'mikrotik' ? 'RouterOS RB5009UG+S+' : r.gyarto === 'juniper' ? 'Junos [Szimulator] SRX300' : 'Cisco IOS Software, ISR 4331 [Szimulator]'],
     ['sysUpTime', 0, 'Timeticks', `(${mp * 100}) ${Math.floor(mp / 3600)}:${k2(Math.floor(mp / 60) % 60)}:${k2(mp % 60)}.00`],
     ['sysContact', 0, 'STRING', s.kapcsolat || ''],
     ['sysName', 0, 'STRING', r.hostname],
@@ -265,6 +291,7 @@ function jogosult(r, k, forrasIp) {
   if (k.verzio !== '3') {
     const c = s.kozossegek.find((x) => x.nev === k.kozosseg);
     if (!c) return null;
+    if (c.cimek && !cimIllik(c.cimek, forrasIp)) return null;
     if (c.acl && !aclDont(r, c.acl, { protokoll: 'udp', forrasIp, celIp: forrasIp, forrasPort: k.port, celPort: 161 }).engedi) return null;
     return { ok: true };
   }

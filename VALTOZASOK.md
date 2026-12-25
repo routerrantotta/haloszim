@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.44 (2026-12-25) – Juniper: NTP, syslog, SNMP
+
+- A felugyelet-1, felugyelet-2 és felugyelet-gyak feladat Juniper routereken is megoldható.
+- Új parancsok: system time-zone / ntp / syslog, snmp community / trap-group / location / contact / view / v3, show ntp associations, show ntp status, show system uptime, show log messages.
+
 ## v0.43 (2026-12-25) – Juniper: port security, DHCP snooping, DAI
 
 - A portsec-1, portsec-2, portsec-gyak, snoop-1, dai-1 és snoop-gyak feladat Juniper switchen is megoldható.

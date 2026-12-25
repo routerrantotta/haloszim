@@ -318,3 +318,9 @@ test('Juniper port security, DHCP snooping és DAI bemutatók végigjátszhatók
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
   }
 });
+
+test('Juniper felügyeleti (NTP, syslog, SNMP) bemutatók végigjátszhatók', () => {
+  for (const azon of ['felugyelet-1', 'felugyelet-2', 'felugyelet-gyak']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

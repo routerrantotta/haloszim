@@ -14,6 +14,7 @@ import { bgpValtozott } from '../mag/bgp.js';
 import { ciscoKliensBe, ciscoKliensKi, ujPool } from '../mag/dhcp.js';
 import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE, eui64LinkLocal } from '../mag/ipv6.js';
+import { ntp, naploz, snmp, ntpValtozott, SYSLOG_SZINT } from '../mag/felugyelet.js';
 import { csoportKeres, csoportLetrehoz, csoportTorol, vmac, fhrpValtozott } from '../mag/fhrp.js';
 
 /** A Junos alapértelmezett preferenciái. */
@@ -696,6 +697,64 @@ function vrrpBeallit(r, c) {
   if (r.halozat) fhrpValtozott(r.halozat, r);
 }
 
+const IDOZONA_PERC = { 'Europe/Budapest': 60, 'Europe/London': 0, UTC: 0 };
+
+/** system time-zone / ntp / syslog és snmp → a felügyeleti mag (mag/felugyelet.js) beállításai. */
+function felugyeletBeallit(r, c) {
+  const zona = ertek(c, 'system', 'time-zone');
+  r.idozona = zona ? { nev: zona, perc: IDOZONA_PERC[zona] || 0 } : null;
+
+  const n = ntp(r);
+  const alap = ['system', 'ntp'];
+  n.szerverek = nevek(c, ...alap, 'server').map((cim) => ({ cim, kulcs: ertek(c, ...alap, 'server', cim, 'key') || null }));
+  n.kulcsok = {};
+  for (const id of nevek(c, ...alap, 'authentication-key')) {
+    const j = ertek(c, ...alap, 'authentication-key', id, 'value');
+    if (j) n.kulcsok[id] = j;
+  }
+  n.megbizhato = ertekek(c, ...alap, 'trusted-key');
+  n.hitelesit = n.szerverek.some((s) => s.kulcs);
+
+  const nl = naploz(r);
+  nl.hosztok = nevek(c, 'system', 'syslog', 'host');
+  nl.szintek = {};
+  for (const cim of nl.hosztok) {
+    const u = ['system', 'syslog', 'host', cim];
+    const szintek = ['any', 'daemon'].map((f) => SYSLOG_SZINT[ertek(c, ...u, f)]).filter((x) => x !== undefined);
+    nl.szintek[cim] = szintek.length ? Math.max(...szintek) : -1;
+  }
+  nl.trap = nl.hosztok.length ? Math.max(...nl.hosztok.map((x) => nl.szintek[x])) : 6;
+  nl.localtime = true;
+
+  const s = snmp(r);
+  s.helyszin = ertek(c, 'snmp', 'location') || '';
+  s.kapcsolat = ertek(c, 'snmp', 'contact') || '';
+  s.kozossegek = nevek(c, 'snmp', 'community').map((nev) => ({ nev, cimek: ertekek(c, 'snmp', 'community', nev, 'clients').join(',') || null }));
+  s.trapHosztok = [];
+  for (const g of nevek(c, 'snmp', 'trap-group')) {
+    const verzio = ertek(c, 'snmp', 'trap-group', g, 'version') === 'v1' ? '1' : '2c';
+    for (const cim of ertekek(c, 'snmp', 'trap-group', g, 'targets')) s.trapHosztok.push({ cim, verzio, nev: g });
+  }
+  s.trapek = s.trapHosztok.length > 0;
+  const vacm = ['snmp', 'v3', 'vacm'];
+  s.csoportok = [];
+  for (const g of nevek(c, ...vacm, 'access', 'group')) {
+    const u = [...vacm, 'access', 'group', g, 'default-context-prefix', 'security-model', 'usm', 'security-level'];
+    // Olvasni csak az tud, akinek nézete (read-view) is van.
+    const szint = [['none', 'noauth'], ['authentication', 'auth'], ['privacy', 'priv']].find(([j]) => ertek(c, ...u, j, 'read-view'));
+    if (szint) s.csoportok.push({ nev: g, szint: szint[1] });
+  }
+  s.felhasznalok = nevek(c, 'snmp', 'v3', 'usm', 'local-engine', 'user').map((nev) => {
+    const u = ['snmp', 'v3', 'usm', 'local-engine', 'user', nev];
+    const a = ertek(c, ...u, 'authentication-sha', 'authentication-password');
+    const p = ertek(c, ...u, 'privacy-aes128', 'privacy-password');
+    return {
+      nev, csoport: ertek(c, ...vacm, 'security-to-group', 'security-model', 'usm', 'security-name', nev, 'group'),
+      auth: a ? { alg: 'sha', jelszo: a } : null, priv: p ? { alg: 'aes', jelszo: p } : null,
+    };
+  });
+}
+
 /** Az érvényes konfiguráció alkalmazása a routerre. */
 export function routerAlkalmaz(r) {
   const c = r.junos.ervenyes;
@@ -717,7 +776,9 @@ export function routerAlkalmaz(r) {
   ospfFolyamat(r, c, 6);
   hazirendek(r, c);
   bgpBeallit(r, c);
+  felugyeletBeallit(r, c);
   if (!r.halozat) return;
+  ntpValtozott(r);
   for (const p of valtozott) portValtozott(r, p);
   ospfValtozott(r);
   bgpValtozott(r);
