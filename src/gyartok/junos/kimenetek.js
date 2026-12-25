@@ -5,12 +5,12 @@
 import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
-const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'pool', 'range', 'host', 'probe', 'test', 'policy',
+const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'security-zone', 'rule-set', 'rule', 'from-zone', 'to-zone', 'pool', 'range', 'host', 'probe', 'test', 'policy',
   'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
 
 /** Több értéknél: „members [ A B ];”. */
 const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',
-  'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type']);
+  'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type', 'system-services', 'application']);
 
 const szoveg = (s) => (/\s/.test(s) ? `"${s}"` : s);
 
@@ -22,10 +22,11 @@ const FELSO = ['system', 'chassis', 'services', 'interfaces', 'routing-options',
 
 function rendez(sorok) {
   const rang = (s) => (FELSO.indexOf(s[0]) + 1) || 99;
-  // A termek sorrendje számít (az első egyezés dönt), ezért ezek a létrehozás sorrendjében maradnak.
+  // A termek, NAT- és zónaszabályok sorrendje számít (az első egyezés dönt), ezért ezek a létrehozás sorrendjében maradnak.
+  const SORRENDES = ['term', 'rule', 'policy'];
   const termHely = new Map();
   sorok.forEach((s, i) => {
-    const t = s.indexOf('term');
+    const t = s.findIndex((x) => SORRENDES.includes(x));
     if (t < 0) return;
     const k = s.slice(0, t + 2).join(' ');
     if (!termHely.has(k)) termHely.set(k, i);
@@ -33,7 +34,7 @@ function rendez(sorok) {
   const hasonlit = (a, b) => {
     for (let i = 0; i < Math.min(a.length, b.length); i++) {
       if (a[i] === b[i]) continue;
-      if (i && a[i - 1] === 'term') return termHely.get(a.slice(0, i + 1).join(' ')) - termHely.get(b.slice(0, i + 1).join(' '));
+      if (i && SORRENDES.includes(a[i - 1])) return termHely.get(a.slice(0, i + 1).join(' ')) - termHely.get(b.slice(0, i + 1).join(' '));
       return a[i].localeCompare(b[i], 'en', { numeric: true });
     }
     return a.length - b.length;
@@ -63,7 +64,8 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
   'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group',
-  'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type', 'input', 'output', 'count']);
+  'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type', 'input', 'output', 'count',
+  'system-services', 'application', 'zone', 'prefix', 'port']);
 
 /** Egy csomópont kiírása (tagoló jelekkel). */
 function ir(k, gy, behuzas, jel, ki) {

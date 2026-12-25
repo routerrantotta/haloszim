@@ -237,3 +237,92 @@
     valtozat(MT, { topologia: topologia('ether1', 'ether2'), kiindulo: kiindulo(mtR1()), celok: celok([]) })
   );
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'nat-1'; })[0];
+  var mt = f.gyartok.mikrotik;
+  var WEB = '192.168.10.10', NET = '192.0.2.80', PUB = '203.0.113.1', POOL = '198.51.100.3-198.51.100.4';
+  var PORT = { ether1: 'ge-0/0/1', ether2: 'ge-0/0/0' };
+  var topo = { meret: mt.topologia.meret, feliratok: mt.topologia.feliratok,
+    eszkozok: mt.topologia.eszkozok.map(function (e) { return Object.assign({}, e, e.nev === 'R1' ? { gyarto: 'juniper' } : e.tipus === 'pc' ? {} : { gyarto: 'cisco' }); }),
+    kabelek: mt.topologia.kabelek.map(function (k) { return [k[0], k[0] === 'R1' ? PORT[k[1]] : k[1], k[2], k[2] === 'R1' ? PORT[k[3]] : k[3]].concat(k.slice(4)); }) };
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function N(forras, cel, tobbi) { return Object.assign({ tipus: 'nat', eszkoz: 'R1', forras: forras, cel: cel }, tobbi); }
+  function T(honnan, ip, port, vart, szoveg) { return { tipus: 'tcp', honnan: honnan, ip: ip, port: port, vart: vart, szoveg: szoveg }; }
+  function G(c, szoveg) { c.szoveg = szoveg; return c; }
+  function Z(port, zona) { return { tipus: 'zona', eszkoz: 'R1', port: port, zona: zona }; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var p = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + p, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + p, miert: miert, be: be, kesz: kesz } };
+  }
+  function cim(p, c) { return 'set interfaces ' + p + ' unit 0 family inet address ' + c; }
+  var ALAP = [cim('ge-0/0/0', '192.168.10.1/24'), cim('ge-0/0/1', '203.0.113.1/30'), 'set routing-options static route 0.0.0.0/0 next-hop 203.0.113.2'];
+  var ZONAK = ['set security zones security-zone trust interfaces ge-0/0/0.0', 'set security zones security-zone trust host-inbound-traffic system-services ping',
+    'set security zones security-zone untrust interfaces ge-0/0/1.0'];
+  function szabaly(a, b, nev, cel, app, mit) {
+    var u = 'set security policies from-zone ' + a + ' to-zone ' + b + ' policy ' + nev + ' ';
+    return [u + 'match source-address any', u + 'match destination-address ' + cel, u + 'match application ' + app, u + 'then ' + (mit || 'permit')];
+  }
+  var KIFELE = szabaly('trust', 'untrust', 'KIFELE', 'any', 'any');
+  var WEBCIM = 'set security address-book global address WEB 192.168.10.10/32';
+  var SRC = 'set security nat source rule-set KIFELE ';
+  var PATSZ = [SRC + 'from zone trust', SRC + 'to zone untrust', SRC + 'rule BELSO match source-address 192.168.10.0/24', SRC + 'rule BELSO then source-nat interface'];
+  var ST = 'set security nat static rule-set STATIKUS ';
+  function statikus(belso) { return [ST + 'from zone untrust', ST + 'rule WEB match destination-address 198.51.100.2/32', ST + 'rule WEB then static-nat prefix ' + belso]; }
+  var DST = 'set security nat destination rule-set BEFELE ';
+  function tovabbit(pool, rule, port, belsoPort) {
+    return ['set security nat destination pool ' + pool + ' address 192.168.10.10/32 port ' + belsoPort, DST + 'from zone untrust',
+      DST + 'rule ' + rule + ' match destination-address 203.0.113.1/32', DST + 'rule ' + rule + ' match destination-port ' + port, DST + 'rule ' + rule + ' then destination-nat pool ' + pool];
+  }
+  var ELLENORZES = { hol: 'ellenorzes', szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.', miert: 'A próbák valódi forgalommal vizsgálják a címfordítást.', kesz: { tipus: 'ellenorzes' } };
+  var ZONACELOK = [G(Z('ge-0/0/0', 'trust'), 'ge-0/0/0 a trust zónában'), G(Z('ge-0/0/1', 'untrust'), 'ge-0/0/1 az untrust zónában')];
+  var JUNOSNAT = [
+    { cim: 'Zónák: az SRX alapja', szoveg: ['Az SRX a NAT-ot és a szűrést zónákhoz köti: `security zones security-zone <név> interfaces <ifl>`. A zónák között alapból MINDEN tilos, a `security policies from-zone … to-zone …` szabályai engedik a forgalmat; a válaszok maguktól visszajöhetnek.',
+      'A magának a routernek szóló forgalmat a zóna `host-inbound-traffic` beállítása engedi (ping, ssh, telnet, dhcp).'] },
+    { cim: 'NAT Junosban', szoveg: [[
+      '`security nat static` – 1:1, mindkét irányban.',
+      '`security nat source` – a kimenő forgalom forráscíme: `interface` (PAT) vagy `pool`; a pool `port no-translation` beállítással dinamikus NAT.',
+      '`security nat destination` – port-továbbítás: belső pool (cím és port) + szabály a nyilvános címre.',
+      'Sorrend: statikus / cél NAT → útválasztás → zónaszabály (már a BELSŐ címet látja) → forrás NAT.',
+      'Ellenőrzés: `show security nat source summary`, `… destination summary`, `… static rule all`, `show security flow session`, `show security policies`.']] },
+  ];
+  function kesz(lepesek, celok, kezdo, leiras) {
+    f.gyartok.juniper = { lepesek: lepesek.map(function (x) { return x.teendo; }), bemutato: lepesek.map(function (x) { return x.demo; }).concat([ELLENORZES]),
+      topologia: topo, kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: kezdo } }), celok: celok,
+      leiras: leiras || f.leiras, magyarazat: [f.magyarazat[0]].concat(JUNOSNAT) };
+  }
+
+  var SZ = [Z('ge-0/0/0', 'trust'), Z('ge-0/0/1', 'untrust')];
+  var BE = szabaly('untrust', 'trust', 'BE-WEB', 'WEB', '[ junos-http junos-ssh ]');
+  var SSHC = N(NET, PUB, { port: 2222, dst: WEB, dport: 22 });
+  var DIN = 'set security nat source pool NYILVANOS ';
+  kesz([
+    L('PC1', 'Próbáld ki NAT nélkül, eléri-e PC1 az internetes szervert', ['ping 192.0.2.80'], 'Nincs válasz: a szolgáltató nem ismeri a privát 192.168.10.0/24 hálózatot.', P('PC1', 'ping 192.0.2.80'), 'ping'),
+    L('R1', 'Hozd létre a trust és az untrust zónát, és engedd a belülről kifelé menő forgalmat', ['configure'].concat(ZONAK, KIFELE, ['commit']),
+      'Az SRX-en a NAT zónákhoz kötődik. Amint van zóna, minden tilos, amit szabály nem enged.', SZ.concat([{ tipus: 'zbf-par', eszkoz: 'R1', forras: 'trust', cel: 'untrust' }]), 'security zones …, majd security policies from-zone trust to-zone untrust …'),
+    L('R1', 'Statikus NAT: a WEB szerver (192.168.10.10) kapja a 198.51.100.2 nyilvános címet, és engedd be kívülről a webet és az SSH-t', statikus('192.168.10.10/32').concat([WEBCIM], BE, ['commit']),
+      'A statikus NAT mindkét irányban fordít. A zónaszabály a fordítás UTÁNI (belső) címet látja, ezért a WEB cím kell bele.',
+      [N(WEB, NET, { src: '198.51.100.2', mod: 'statikus' }), { tipus: 'szures', eszkoz: 'R1', forras: NET, cel: '198.51.100.2', proto: 'tcp', port: 80, vart: true }], 'security nat static …, address-book, from-zone untrust to-zone trust'),
+    L('NET', 'Az internetről kapcsolódj a szerver nyilvános címére', ['telnet 198.51.100.2 80'], 'R1 a célcímet 192.168.10.10-re írja át.', P('NET', 'telnet 198.51.100.2 80'), 'telnet <cím> <port>'),
+    L('R1', 'Nézd meg az élő kapcsolatokat', ['run show security flow session'], 'Az In és az Out sorban látszik a kapcsolat két iránya.', P('R1', 'show security flow session'), 'run show security flow session'),
+    L('R1', 'Dinamikus NAT: a belső hálózat a NYILVANOS poolból (198.51.100.3–.4) kapjon címet, portfordítás nélkül',
+      [DIN + 'address 198.51.100.3/32 to 198.51.100.4/32', DIN + 'port no-translation', PATSZ[0], PATSZ[1], PATSZ[2], SRC + 'rule BELSO then source-nat pool NYILVANOS', 'commit'],
+      'A `port no-translation` miatt minden gép egy teljes címet kap: két cím = legfeljebb két gép.', N('192.168.10.{I}', NET, { src: POOL, mod: 'dinamikus' }), 'source pool + rule-set from zone trust to zone untrust'),
+    L('PC2', 'PC2-ről pingeld az internetes szervert', ['ping 192.0.2.80'], 'Most van válasz: PC2 a pool egyik címével látszik.', P('PC2', 'ping 192.0.2.80'), 'ping'),
+    L('R1', 'Nézd meg a forrás NAT szabályait', ['run show security nat source summary'], 'Látszik, melyik zónák között, mire fordít.', P('R1', 'show security nat source summary'), 'run show security nat source summary'),
+    L('R1', 'Válts PAT-ra: a belső hálózat a router külső interfészének címét használja', [SRC + 'rule BELSO then source-nat interface', 'commit'],
+      'Az `interface` a PAT: sok gép egy címen, portszám szerint megkülönböztetve. A `set` a régi pool helyére írja.', N('192.168.10.{I}', NET, { src: PUB, mod: 'pat' }), 'then source-nat interface'),
+    L('PC1', 'PC1-ről nyiss webkapcsolatot az internetes szerverre', ['telnet 192.0.2.80 80'], 'A kapcsolat a 203.0.113.1 címmel megy ki.', P('PC1', 'telnet 192.0.2.80 80'), 'telnet <cím> 80'),
+    L('R1', 'Port-továbbítás: a 203.0.113.1 cím 2222-es portja a WEB szerver 22-es portjára vigyen', tovabbit('SSH', 'SSH', 2222, 22).concat(['commit']),
+      'A destination NAT csak egy portot nyit meg. A zónaszabály a belső portot (22, junos-ssh) látja.', SSHC, 'security nat destination: pool + rule-set'),
+    L('NET', 'Az internetről próbáld ki a továbbított portot', ['telnet 203.0.113.1 2222'], 'R1 a célt 192.168.10.10:22-re írja át.', P('NET', 'telnet 203.0.113.1 2222'), 'telnet'),
+    L('R1', 'Nézd meg a cél NAT és a statikus NAT szabályait', ['run show security nat destination summary'], 'A pool a belső címet és portot mutatja.', P('R1', 'show security nat destination summary'), 'run show security nat destination summary'),
+  ], ZONACELOK.concat([
+    G(N(WEB, NET, { src: '198.51.100.2', mod: 'statikus' }), 'A WEB szerver kifelé a 198.51.100.2 címmel látszik (statikus NAT)'),
+    G(N('192.168.10.{I}', NET, { src: PUB, mod: 'pat' }), 'A többi gép a router külső címével megy ki (PAT)'),
+    G(SSHC, 'A 2222-es port a szerver 22-es portjára megy'),
+    T('NET', '198.51.100.2', 80, true, 'Az internetről a szerver elérhető a nyilvános címén'), T('NET', PUB, 2222, true, 'Az internetről a továbbított port működik'),
+    T('PC1', NET, 80, true, 'PC1 eléri az internetes webszervert'), T('PC2', NET, 80, true, 'PC2 eléri az internetes webszervert')]), ALAP);
+}(typeof window !== 'undefined' ? window : globalThis));

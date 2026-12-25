@@ -2,6 +2,12 @@
 
 A legújabb van felül.
 
+## v0.39 (2026-12-25) – Juniper: biztonsági zónák és NAT
+
+- Junos security zones, security policies, address-book és security nat (static, source, destination)
+- Juniper változat: nat-1, nat-2, nat-gyak, zbf-gyak
+- show security zones / policies / nat / flow session
+
 ## v0.38 (2026-12-25) – Juniper: tűzfalszűrő
 
 - **Juniper változat az `acl-gyak` feladatban**, bemutatóval.

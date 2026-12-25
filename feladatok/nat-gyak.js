@@ -191,3 +191,84 @@
       celok: kozosCelok.concat([T('PC1', PUB, 80, true, 'Hairpin: belülről a nyilvános címen is elérhető a web')]) })
   );
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'nat-gyak'; })[0];
+  var mt = f.gyartok.mikrotik;
+  var WEB = '192.168.10.10', NET = '192.0.2.80', PUB = '203.0.113.1', POOL = '198.51.100.3-198.51.100.4';
+  var PORT = { ether1: 'ge-0/0/1', ether2: 'ge-0/0/0' };
+  var topo = { meret: mt.topologia.meret, feliratok: mt.topologia.feliratok,
+    eszkozok: mt.topologia.eszkozok.map(function (e) { return Object.assign({}, e, e.nev === 'R1' ? { gyarto: 'juniper' } : e.tipus === 'pc' ? {} : { gyarto: 'cisco' }); }),
+    kabelek: mt.topologia.kabelek.map(function (k) { return [k[0], k[0] === 'R1' ? PORT[k[1]] : k[1], k[2], k[2] === 'R1' ? PORT[k[3]] : k[3]].concat(k.slice(4)); }) };
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function N(forras, cel, tobbi) { return Object.assign({ tipus: 'nat', eszkoz: 'R1', forras: forras, cel: cel }, tobbi); }
+  function T(honnan, ip, port, vart, szoveg) { return { tipus: 'tcp', honnan: honnan, ip: ip, port: port, vart: vart, szoveg: szoveg }; }
+  function G(c, szoveg) { c.szoveg = szoveg; return c; }
+  function Z(port, zona) { return { tipus: 'zona', eszkoz: 'R1', port: port, zona: zona }; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var p = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + p, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + p, miert: miert, be: be, kesz: kesz } };
+  }
+  function cim(p, c) { return 'set interfaces ' + p + ' unit 0 family inet address ' + c; }
+  var ALAP = [cim('ge-0/0/0', '192.168.10.1/24'), cim('ge-0/0/1', '203.0.113.1/30'), 'set routing-options static route 0.0.0.0/0 next-hop 203.0.113.2'];
+  var ZONAK = ['set security zones security-zone trust interfaces ge-0/0/0.0', 'set security zones security-zone trust host-inbound-traffic system-services ping',
+    'set security zones security-zone untrust interfaces ge-0/0/1.0'];
+  function szabaly(a, b, nev, cel, app, mit) {
+    var u = 'set security policies from-zone ' + a + ' to-zone ' + b + ' policy ' + nev + ' ';
+    return [u + 'match source-address any', u + 'match destination-address ' + cel, u + 'match application ' + app, u + 'then ' + (mit || 'permit')];
+  }
+  var KIFELE = szabaly('trust', 'untrust', 'KIFELE', 'any', 'any');
+  var WEBCIM = 'set security address-book global address WEB 192.168.10.10/32';
+  var SRC = 'set security nat source rule-set KIFELE ';
+  var PATSZ = [SRC + 'from zone trust', SRC + 'to zone untrust', SRC + 'rule BELSO match source-address 192.168.10.0/24', SRC + 'rule BELSO then source-nat interface'];
+  var ST = 'set security nat static rule-set STATIKUS ';
+  function statikus(belso) { return [ST + 'from zone untrust', ST + 'rule WEB match destination-address 198.51.100.2/32', ST + 'rule WEB then static-nat prefix ' + belso]; }
+  var DST = 'set security nat destination rule-set BEFELE ';
+  function tovabbit(pool, rule, port, belsoPort) {
+    return ['set security nat destination pool ' + pool + ' address 192.168.10.10/32 port ' + belsoPort, DST + 'from zone untrust',
+      DST + 'rule ' + rule + ' match destination-address 203.0.113.1/32', DST + 'rule ' + rule + ' match destination-port ' + port, DST + 'rule ' + rule + ' then destination-nat pool ' + pool];
+  }
+  var ELLENORZES = { hol: 'ellenorzes', szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.', miert: 'A próbák valódi forgalommal vizsgálják a címfordítást.', kesz: { tipus: 'ellenorzes' } };
+  var ZONACELOK = [G(Z('ge-0/0/0', 'trust'), 'ge-0/0/0 a trust zónában'), G(Z('ge-0/0/1', 'untrust'), 'ge-0/0/1 az untrust zónában')];
+  var JUNOSNAT = [
+    { cim: 'Zónák: az SRX alapja', szoveg: ['Az SRX a NAT-ot és a szűrést zónákhoz köti: `security zones security-zone <név> interfaces <ifl>`. A zónák között alapból MINDEN tilos, a `security policies from-zone … to-zone …` szabályai engedik a forgalmat; a válaszok maguktól visszajöhetnek.',
+      'A magának a routernek szóló forgalmat a zóna `host-inbound-traffic` beállítása engedi (ping, ssh, telnet, dhcp).'] },
+    { cim: 'NAT Junosban', szoveg: [[
+      '`security nat static` – 1:1, mindkét irányban.',
+      '`security nat source` – a kimenő forgalom forráscíme: `interface` (PAT) vagy `pool`; a pool `port no-translation` beállítással dinamikus NAT.',
+      '`security nat destination` – port-továbbítás: belső pool (cím és port) + szabály a nyilvános címre.',
+      'Sorrend: statikus / cél NAT → útválasztás → zónaszabály (már a BELSŐ címet látja) → forrás NAT.',
+      'Ellenőrzés: `show security nat source summary`, `… destination summary`, `… static rule all`, `show security flow session`, `show security policies`.']] },
+  ];
+  function kesz(lepesek, celok, kezdo, leiras) {
+    f.gyartok.juniper = { lepesek: lepesek.map(function (x) { return x.teendo; }), bemutato: lepesek.map(function (x) { return x.demo; }).concat([ELLENORZES]),
+      topologia: topo, kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: kezdo } }), celok: celok,
+      leiras: leiras || f.leiras, magyarazat: [f.magyarazat[0]].concat(JUNOSNAT) };
+  }
+
+  var BE = szabaly('untrust', 'trust', 'BE-WEB', 'WEB', 'junos-http');
+  var WEBNAT = N(NET, PUB, { port: 80, dst: WEB, dport: 80 });
+  var H1 = 'set security nat destination rule-set HAIRPIN ';
+  var H2 = 'set security nat source rule-set HAIRPIN ';
+  var HAIRPIN = [H1 + 'from zone trust', H1 + 'rule WEB match destination-address 203.0.113.1/32', H1 + 'rule WEB match destination-port 80', H1 + 'rule WEB then destination-nat pool WEB',
+    H2 + 'from zone trust', H2 + 'to zone trust', H2 + 'rule WEB match source-address 192.168.10.0/24', H2 + 'rule WEB match destination-address 192.168.10.10/32', H2 + 'rule WEB then source-nat interface']
+    .concat(szabaly('trust', 'trust', 'BELUL', 'WEB', 'junos-http'));
+  kesz([
+    L('R1', 'Zónák és kimenő szabály: ge-0/0/0 = trust, ge-0/0/1 = untrust, belülről kifelé minden mehet', ['configure'].concat(ZONAK, KIFELE, ['commit']),
+      'Kívülről befelé alapból semmi nem jöhet: az SRX tűzfala ezzel már véd is.', [Z('ge-0/0/0', 'trust'), Z('ge-0/0/1', 'untrust'), { tipus: 'zbf-par', eszkoz: 'R1', forras: 'trust', cel: 'untrust' }], 'security zones, security policies'),
+    L('R1', 'PAT: a belső hálózat a külső interfész címével jusson ki', PATSZ.concat(['commit']), 'Egyetlen nyilvános címmel az egész hálózat kijut.', N('192.168.10.{I}', NET, { src: PUB, mod: 'pat' }), 'security nat source … then source-nat interface'),
+    L('R1', 'Tedd közzé a webszervert a 203.0.113.1 cím 80-as portján, és engedd be kívülről a webet', tovabbit('WEB', 'WEB', 80, 80).concat([WEBCIM], BE, ['commit']),
+      'A zónaszabály a cél NAT UTÁNI címet látja, ezért a szerver belső címe (WEB) kerül bele – a Cisco bejövő ACL-jével ellentétben.',
+      [WEBNAT, { tipus: 'szures', eszkoz: 'R1', forras: NET, cel: PUB, proto: 'tcp', port: 80, vart: true }, { tipus: 'szures', eszkoz: 'R1', forras: NET, cel: PUB, proto: 'tcp', port: 23, vart: false }], 'destination NAT + from-zone untrust to-zone trust'),
+    L('NET', 'Ellenőrizd kívülről a webet', ['telnet 203.0.113.1 80'], 'A NAT a szerverre irányítja, a zónaszabály átengedi.', P('NET', 'telnet 203.0.113.1 80'), 'telnet'),
+    L('NET', 'Próbáld meg kívülről a router telnetjét', ['telnet 203.0.113.1 23'], 'Nem megy: az untrust zóna host-inbound-traffic beállítása semmit nem enged a routerhez.', P('NET', 'telnet 203.0.113.1 23'), 'A 23-as port a telnet.'),
+    L('R1', 'Nézd meg a zónaszabályokat', ['run show security policies'], 'Ami nincs itt engedve, az tilos.', P('R1', 'show security policies'), 'run show security policies'),
+    L('PC1', 'Hairpin-próba: belülről a NYILVÁNOS címen nyisd meg a webszervert', ['telnet 203.0.113.1 80'], 'Nem megy: a cél NAT csak az untrust zónából érkezőkre vonatkozik.', P('PC1', 'telnet 203.0.113.1 80'), 'Belülről a külső címre.'),
+    L('R1', 'Hairpin NAT: a trust zónából is fordítsd a nyilvános címet a szerverre, a forrást pedig a router belső címére, és engedd a trust → trust forgalmat', HAIRPIN.concat(['commit']),
+      'A forrást is fordítani kell, különben a szerver közvetlenül PC1-nek válaszolna, és a válasz kikerülné a routert.', N('192.168.10.{V}', PUB, { port: 80, src: '192.168.10.1', dst: WEB }), 'destination + source rule-set from zone trust, és trust → trust szabály'),
+    L('PC2', 'Próbáld ki PC2-ről ugyanezt', ['telnet 203.0.113.1 80'], 'Most működik.', P('PC2', 'telnet 203.0.113.1 80'), 'telnet'),
+    L('R1', 'Nézd meg a kapcsolatot', ['run show security flow session'], 'Itt a kapcsolat mindkét címe átíródott.', P('R1', 'show security flow session'), 'run show security flow session'),
+  ], ZONACELOK.concat(mt.celok.filter(function (c) { return c.tipus === 'tcp' || c.tipus === 'ping'; })), ALAP);
+}(typeof window !== 'undefined' ? window : globalThis));

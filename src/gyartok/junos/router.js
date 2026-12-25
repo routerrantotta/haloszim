@@ -10,7 +10,9 @@ import {
   showRoute, showTerse, showOspfSzomszed, showOspfInterfesz, showOspfAdatbazis, showArp, showRpm, showIpMonitoring,
   pingFolyamat, traceFolyamat, showBgpSummary, showBgpNeighbor, showBgpHirdetett, showBgpKapott,
   showDhcpKotes, showDhcpStat, showDhcpKliens, showFirewall,
+  showZonak, showSzabalyok, showSession, showNat,
 } from './kimenetek-router.js';
+import { JUNOS_ALKALMAZASOK } from '../../mag/junos-biztonsag.js';
 import { portTartomany, JUNOS_ICMP } from '../../mag/junos-szuro.js';
 import { bgpTorol } from '../../mag/bgp.js';
 import { junosRegex } from '../../mag/junos-hazirend.js';
@@ -199,6 +201,46 @@ export function routerSema(r) {
         }),
       }),
     }),
+    security: K('Biztonsági beállítások (SRX)', {
+      zones: K('Zónák', {
+        'security-zone': K('Egy zóna', {
+          '*': V('<zóna-név>', 'pl. trust, untrust, dmz', nevJo, {
+            interfaces: K('A zóna interfészei', { '*': V('<interfész>', 'pl. ge-0/0/0.0', logikai, { 'host-inbound-traffic': bejovo() }, { vege: true, alak: logikaiAlak }) }),
+            'host-inbound-traffic': bejovo(),
+          }, { hianyos: true }),
+        }),
+      }),
+      'address-book': K('Címjegyzék', {
+        global: K('Közös címjegyzék', { address: K('Névvel ellátott cím', { '*': V('<név>', 'A cím neve', nevJo, { '*': V('<cím/hossz>', 'pl. 192.168.1.10/32', elotag4, {}, { vege: true }) }, { hianyos: true }) }) }),
+      }),
+      policies: K('Zónák közötti szabályok', {
+        'from-zone': K('Forrászóna', {
+          '*': V('<zóna>', 'A forrászóna', nevJo, {
+            'to-zone': K('Célzóna', {
+              '*': V('<zóna>', 'A célzóna', nevJo, { policy: K('Szabály', { '*': V('<név>', 'A szabály neve', nevJo, szabalyAg(), { hianyos: true }) }) }, { hianyos: true }),
+            }),
+          }, { hianyos: true }),
+        }),
+      }),
+      nat: K('Címfordítás', {
+        static: K('Statikus NAT (1:1)', { 'rule-set': natCsoport('static') }),
+        source: K('Forráscím fordítása', {
+          pool: K('Címkészlet', {
+            '*': V('<pool-név>', 'A pool neve', nevJo, {
+              address: K('Cím (vagy tartomány)', { '*': V('<cím/32>', 'pl. 198.51.100.3/32', elotag4, { to: E('Tartomány vége', '<cím/32>', elotag4) }, { vege: true }) }),
+              port: K('Portok kezelése', { 'no-translation': F('Nem fordít portot: egy gép = egy cím (dinamikus NAT)') }, { egyErtek: true }),
+            }, { hianyos: true }),
+          }),
+          'rule-set': natCsoport('source'),
+        }),
+        destination: K('Célcím fordítása (port-továbbítás)', {
+          pool: K('Belső célpont', {
+            '*': V('<pool-név>', 'A pool neve', nevJo, { address: K('Belső cím', { '*': V('<cím/32>', 'pl. 192.168.1.10/32', elotag4, { port: E('Belső port', '<port>', szam(1, 65535)) }, { vege: true }) }) }, { hianyos: true }),
+          }),
+          'rule-set': natCsoport('destination'),
+        }),
+      }),
+    }),
     firewall: K('Csomagszűrők', {
       family: K('Protokollcsalád', {
         inet: K('IPv4', {
@@ -284,6 +326,47 @@ export function routerSema(r) {
         }, { hianyos: true }),
       }),
     }),
+  });
+}
+
+function bejovo() {
+  const kapcsolok = (lista) => Object.fromEntries(lista.map((n) => [n, F(n)]));
+  return K('Mi érheti el magát a routert ebből a zónából', {
+    'system-services': K('Szolgáltatások', kapcsolok(['ping', 'ssh', 'telnet', 'dhcp', 'all']), { lista: true }),
+    protocols: K('Útválasztó protokollok', kapcsolok(['ospf', 'bgp', 'all']), { lista: true }),
+  });
+}
+
+function szabalyAg() {
+  const lista = (sugo) => K(sugo, { '*': V('<név>', 'any vagy egy címjegyzék-név', nevJo, {}, { vege: true }) }, { lista: true });
+  return {
+    match: K('Mire vonatkozik', {
+      'source-address': lista('Feladó (any vagy címjegyzék-név)'),
+      'destination-address': lista('Címzett (any vagy címjegyzék-név)'),
+      application: K('Alkalmazás', Object.fromEntries(Object.keys(JUNOS_ALKALMAZASOK).map((n) => [n, F(n)])), { lista: true }),
+    }),
+    then: K('Teendő', { permit: F('Engedi'), deny: F('Tiltja') }, { egyErtek: true }),
+  };
+}
+
+function natCsoport(fajta) {
+  const zona = (sugo) => K(sugo, { zone: E('Zóna', '<zóna>', nevJo) }, { egyErtek: true });
+  const match = fajta === 'source' ? {
+    'source-address': E('Forráshálózat', '<cím/hossz>', elotag4),
+    'destination-address': E('Célhálózat', '<cím/hossz>', elotag4),
+  } : {
+    'destination-address': E('A nyilvános cím', '<cím/32>', elotag4),
+    ...(fajta === 'destination' ? { 'destination-port': E('A nyilvános port', '<port>', szam(1, 65535)) } : {}),
+  };
+  const then = fajta === 'static' ? { 'static-nat': K('Fordítás', { prefix: E('A belső cím', '<cím/32>', elotag4) }) }
+    : fajta === 'destination' ? { 'destination-nat': K('Fordítás', { pool: E('Melyik belső célpontra', '<pool-név>', nevJo) }) }
+      : { 'source-nat': K('Fordítás', { interface: F('A kimenő interfész címére (PAT)'), pool: E('Egy címkészletre', '<pool-név>', nevJo), off: F('Nem fordít') }, { egyErtek: true }) };
+  return K('Szabálycsoport', {
+    '*': V('<rule-set>', 'A csoport neve', nevJo, {
+      from: zona('Honnan érkezik'),
+      ...(fajta === 'source' ? { to: zona('Hova megy') } : {}),
+      rule: K('Szabály', { '*': V('<név>', 'A szabály neve', nevJo, { match: K('Feltétel', match), then: K('Teendő', then) }, { hianyos: true }) }),
+    }, { hianyos: true }),
   });
 }
 
@@ -378,6 +461,16 @@ export const ROUTER_EXEC = {
     }),
     arp: K('ARP-tábla', {}, { vege: true }),
     firewall: K('Csomagszűrők számlálói', {}, { vege: true }),
+    security: K('Biztonság', {
+      zones: K('Zónák', {}, { vege: true }),
+      policies: K('Szabályok', {}, { vege: true }),
+      nat: K('Címfordítás', {
+        source: K('Forrás NAT', { summary: F('Szabályok') }),
+        destination: K('Cél NAT', { summary: F('Szabályok') }),
+        static: K('Statikus NAT', { rule: K('Szabályok', { all: F('Mind') }) }),
+      }),
+      flow: K('Kapcsolatok', { session: F('Élő kapcsolatok') }),
+    }),
     dhcp: K('DHCP', {
       server: K('A helyi DHCP-szerver', { binding: F('Kiosztott címek'), statistics: F('Üzenetszámlálók') }),
       client: K('A router mint kliens', { binding: F('Kapott címek') }),
@@ -413,6 +506,12 @@ export function routerParancs(r, ut) {
       return [];
     }
     return ut[2] === 'summary' ? showBgpSummary(r) : showBgpNeighbor(r, ut[3]);
+  }
+  if (ut[1] === 'security') {
+    if (ut[2] === 'zones') return showZonak(r);
+    if (ut[2] === 'policies') return showSzabalyok(r);
+    if (ut[2] === 'flow') return showSession(r);
+    return showNat(r, ut[3]);
   }
   if (ut[1] === 'dhcp') {
     if (ut[2] === 'client') return showDhcpKliens(r);

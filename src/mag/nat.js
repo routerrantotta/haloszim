@@ -20,6 +20,7 @@ import { ipSzam, ipSzoveg } from './ip.js';
 import { aclDont, mtSzabalyIllik, portjai, protokollja, csomagMeret } from './tuzfal.js';
 import { keres4, NULL0 } from './utvonal.js';
 import { l3Portok } from './l3.js';
+import { portZonaja } from './junos-biztonsag.js';
 
 const IDOK = {
   cisco: { icmp: 60000, udp: 300000, udpKetiranyu: 300000, tcp: 86400000, zaras: 60000 },
@@ -45,6 +46,7 @@ const gyartoja = (r) => (r.gyarto === 'mikrotik' ? 'mikrotik' : 'cisco');
 /** Van-e a routeren bármilyen NAT-beállítás (vagy élő bejegyzés). */
 export function natAktiv(r) {
   if (gyartoja(r) === 'mikrotik') return !!(r.mtNat && r.mtNat.length) || natAllapota(r).bejegyzesek.length > 0;
+  if (r.gyarto === 'juniper') return !!r.junosNat || natAllapota(r).bejegyzesek.length > 0;
   return !!r.nat || natAllapota(r).bejegyzesek.length > 0;
 }
 
@@ -246,6 +248,65 @@ export function natArpCim(r, p, ip) {
 }
 
 // ---------------------------------------------------------------------------
+// Junos (SRX): static, destination és source NAT, zónák szerinti szabálycsoportokkal
+// r.junosNat = { statikus: [{zona, cim, belso}], cel: [{zona, cim, port, ujCim, ujPort}],
+//               forras: [{honnan, hova, forrasok, celok, mod: 'interface'|'pool'|'off', cimek, portNelkul}] }
+// ---------------------------------------------------------------------------
+
+const elotagban = (lista, ip) => !lista.length || lista.some((e) => {
+  const [c, h] = e.split('/');
+  const m = Number(h ?? 32) === 0 ? 0 : (0xffffffff << (32 - Number(h ?? 32))) >>> 0;
+  return ((ipSzam(ip) & m) >>> 0) === ((ipSzam(c) & m) >>> 0);
+});
+
+function junosElott(r, be, cs) {
+  if (!r.junosNat) return null;
+  const zona = portZonaja(r, be.nev);
+  const n = negyes(cs);
+  const s = r.junosNat.statikus.find((x) => x.zona === zona && x.cim === n.dst);
+  if (s) return { cel: { dst: s.belso, dport: n.dport }, mod: 'statikus' };
+  const d = r.junosNat.cel.find((x) => x.zona === zona && x.cim === n.dst && (!x.port || (portjai(cs) && x.port === n.dport)));
+  if (d) return { cel: { dst: d.ujCim, dport: d.ujPort || n.dport }, mod: d.port ? 'port-tovabbitas' : 'statikus' };
+  return null;
+}
+
+function junosUtan(r, be, ki, cs, ido, szaraz) {
+  if (!r.junosNat) return null;
+  const n = negyes(cs);
+  const proto = protokollja(cs);
+  const honnan = portZonaja(r, be.nev);
+  const hova = portZonaja(r, ki.nev);
+  // A statikus NAT visszafelé is érvényes: a belső gép a nyilvános címével indul.
+  const s = r.junosNat.statikus.find((x) => x.zona === hova && x.belso === n.src);
+  if (s) return { forras: { src: s.cim, sport: n.sport }, mod: 'statikus' };
+  const sz = r.junosNat.forras.find((x) => x.honnan === honnan && x.hova === hova && elotagban(x.forrasok, n.src) && elotagban(x.celok, n.dst));
+  if (!sz || sz.mod === 'off') return null;
+  const portos = () => (portjai(cs) || echoE(cs) ? szabadPort(r, proto, src, n.sport, ido) : n.sport);
+  let src;
+  if (sz.mod === 'interface') {
+    if (!ki.ip) return { eldob: `a(z) ${ki.nev} interfésznek nincs címe` };
+    src = ki.ip;
+    return { forras: { src, sport: portos() }, mod: 'pat' };
+  }
+  if (!sz.cimek.length) return { eldob: 'a NAT-pool üres' };
+  if (!sz.portNelkul) {
+    [src] = sz.cimek;
+    return { forras: { src, sport: portos() }, mod: 'pat' };
+  }
+  const a = natAllapota(r);
+  let v = a.hostok.get(n.src);
+  if (!v || v.lejar <= ido || !sz.cimek.includes(v.kulso)) {
+    const foglaltak = new Set([...a.hostok.values()].filter((x) => x.lejar > ido).map((x) => x.kulso));
+    const kulso = sz.cimek.find((c) => !foglaltak.has(c));
+    if (!kulso) return { eldob: 'a pool minden címe foglalt (port no-translation mellett egy cím = egy gép)' };
+    v = { kulso };
+  }
+  v.lejar = ido + HOZZARENDELES;
+  if (!szaraz) a.hostok.set(n.src, v);
+  return { forras: { src: v.kulso, sport: n.sport }, mod: 'dinamikus' };
+}
+
+// ---------------------------------------------------------------------------
 // MikroTik
 // ---------------------------------------------------------------------------
 
@@ -367,7 +428,7 @@ export function natElott(h, r, be, cs, { szaraz = false } = {}) {
     if (lesz.dst !== n.dst || lesz.dport !== n.dport) uj.natJelzo = ['dstnat'];
     return { cs: uj, terv };
   }
-  const d = gyartoja(r) === 'mikrotik' ? mtElott(h, r, be, cs, szaraz) : ciscoElott(r, be, cs, ido, szaraz);
+  const d = gyartoja(r) === 'mikrotik' ? mtElott(h, r, be, cs, szaraz) : r.gyarto === 'juniper' ? junosElott(r, be, cs) : ciscoElott(r, be, cs, ido, szaraz);
   if (!d) return { cs, terv };
   const n = negyes(cs);
   terv.cel = d.cel;
@@ -402,7 +463,7 @@ export function natUtan(h, r, be, ki, cs, terv, { szaraz = false } = {}) {
     }
     return { cs: uj, mod: e.mod };
   }
-  const d = mikrotik ? mtUtan(h, r, be, ki, tiszta, ido, szaraz) : ciscoUtan(r, be, ki, tiszta, ido, szaraz);
+  const d = mikrotik ? mtUtan(h, r, be, ki, tiszta, ido, szaraz) : r.gyarto === 'juniper' ? junosUtan(r, be, ki, tiszta, ido, szaraz) : ciscoUtan(r, be, ki, tiszta, ido, szaraz);
   if (d && d.eldob) {
     if (!szaraz) a.hiany++;
     return { cs: null, ok: d.eldob };

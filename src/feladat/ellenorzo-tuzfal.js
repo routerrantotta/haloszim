@@ -24,6 +24,7 @@
 import { szuroProba } from '../mag/router.js';
 import { tcpKapcsolodik, dnsKerdez } from '../mag/vegpont.js';
 import { listaTag } from '../mag/tuzfal.js';
+import { portZonaja } from '../mag/junos-biztonsag.js';
 import { routerPort } from '../modell/router.js';
 import { ipSzam } from '../mag/ip.js';
 
@@ -75,6 +76,11 @@ export const TUZFAL_ALLAPOT_CELOK = {
 
   zona(f, c) {
     const r = f.eszkoz(c.eszkoz);
+    if (r.gyarto === 'juniper') {
+      return portZonaja(r, c.port) === c.zona
+        ? { ok: true, megjegyzes: `${c.port} a(z) ${c.zona} zónában van.` }
+        : { ok: false, megjegyzes: `${c.port} nincs a(z) ${c.zona} zónában (set security zones security-zone ${c.zona} interfaces ${c.port}.0).` };
+    }
     if (r.gyarto === 'mikrotik') {
       const lista = (r.ifListak || []).find((l) => l.nev === c.zona);
       if (!lista) return { ok: false, megjegyzes: `Nincs ${c.zona} nevű interfészlista (/interface list add name=${c.zona}).` };
@@ -89,6 +95,11 @@ export const TUZFAL_ALLAPOT_CELOK = {
 
   'zona-letezik'(f, c) {
     const r = f.eszkoz(c.eszkoz);
+    if (r.gyarto === 'juniper') {
+      return r.junosBiztonsag && r.junosBiztonsag.zonak[c.zona]
+        ? { ok: true, megjegyzes: `A(z) ${c.zona} zóna megvan.` }
+        : { ok: false, megjegyzes: `Nincs ${c.zona} nevű zóna (set security zones security-zone ${c.zona} …).` };
+    }
     const van = r.gyarto === 'mikrotik' ? (r.ifListak || []).some((l) => l.nev === c.zona) : !!(r.zbf && r.zbf.zonak[c.zona]);
     if (van) return { ok: true, megjegyzes: `A(z) ${c.zona} ${r.gyarto === 'mikrotik' ? 'interfészlista' : 'zóna'} megvan.` };
     return { ok: false, megjegyzes: r.gyarto === 'mikrotik' ? `Nincs ${c.zona} nevű interfészlista.` : `Nincs ${c.zona} nevű zóna (zone security ${c.zona}).` };
@@ -112,6 +123,11 @@ export const TUZFAL_ALLAPOT_CELOK = {
 
   'zbf-par'(f, c) {
     const r = f.eszkoz(c.eszkoz);
+    if (r.gyarto === 'juniper') {
+      const sz = ((r.junosBiztonsag && r.junosBiztonsag.szabalyok) || []).filter((x) => x.honnan === c.forras && x.hova === c.cel && x.muvelet === 'permit');
+      return sz.length ? { ok: true, megjegyzes: `${c.forras} → ${c.cel}: ${sz.map((x) => x.nev).join(', ')}.` }
+        : { ok: false, megjegyzes: `Nincs engedő szabály a(z) ${c.forras} → ${c.cel} irányra (set security policies from-zone ${c.forras} to-zone ${c.cel} …).` };
+    }
     const z = r.zbf;
     const par = z && Object.entries(z.parok).find(([, p]) => p.forras === c.forras && p.cel === c.cel);
     if (!par) return { ok: false, megjegyzes: `Nincs zónapár a(z) ${c.forras} → ${c.cel} irányra.` };

@@ -685,3 +685,82 @@
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'zbf-gyak'; })[0];
+  var mt = f.gyartok.mikrotik;
+  var WEB = '192.168.30.10', DNS = '192.168.30.11', NET = '198.51.100.80', IRODA = '192.168.10.{I}';
+  var PORT = { ether1: 'ge-0/0/3', ether2: 'ge-0/0/0', ether3: 'ge-0/0/1', ether4: 'ge-0/0/2' };
+  var topo = { meret: mt.topologia.meret, feliratok: mt.topologia.feliratok,
+    eszkozok: mt.topologia.eszkozok.map(function (e) { return e.nev === 'R1' ? Object.assign({}, e, { gyarto: 'juniper' }) : e.tipus === 'pc' ? e : Object.assign({}, e, { gyarto: 'cisco' }); }),
+    kabelek: mt.topologia.kabelek.map(function (k) { return [k[0], k[0] === 'R1' ? PORT[k[1]] : k[1], k[2], k[2] === 'R1' ? PORT[k[3]] : k[3]].concat(k.slice(4)); }) };
+  var ZN = [['BELSO', 'ge-0/0/0'], ['VENDEG', 'ge-0/0/1'], ['DMZ', 'ge-0/0/2'], ['KULSO', 'ge-0/0/3']];
+  var ALAP = ['set interfaces ge-0/0/0 unit 0 family inet address 192.168.10.1/24', 'set interfaces ge-0/0/1 unit 0 family inet address 192.168.20.1/24',
+    'set interfaces ge-0/0/2 unit 0 family inet address 192.168.30.1/24', 'set interfaces ge-0/0/3 unit 0 family inet address 203.0.113.1/30',
+    'set routing-options static route 0.0.0.0/0 next-hop 203.0.113.2'];
+  var ZONAK = [];
+  ZN.forEach(function (z) {
+    ZONAK.push('set security zones security-zone ' + z[0] + ' interfaces ' + z[1] + '.0');
+    if (z[0] !== 'KULSO') ZONAK.push('set security zones security-zone ' + z[0] + ' host-inbound-traffic system-services ping');
+  });
+  var CIMEK = ['set security address-book global address WEB ' + WEB + '/32', 'set security address-book global address DNS ' + DNS + '/32'];
+  function szabaly(a, b, nev, cel, app) {
+    var u = 'set security policies from-zone ' + a + ' to-zone ' + b + ' policy ' + nev + ' ';
+    return [u + 'match source-address any', u + 'match destination-address ' + cel, u + 'match application ' + app, u + 'then permit'];
+  }
+  var KIFELE = szabaly('BELSO', 'KULSO', 'KIFELE', 'any', 'any').concat(szabaly('VENDEG', 'KULSO', 'KIFELE', 'any', 'any'));
+  var SZERVERHEZ = szabaly('BELSO', 'DMZ', 'SZERVEREK', 'any', '[ junos-http junos-https junos-dns-udp junos-ping ]')
+    .concat(szabaly('DMZ', 'KULSO', 'FRISSITES', 'any', '[ junos-http junos-https junos-dns-udp ]'),
+      szabaly('VENDEG', 'DMZ', 'CSAK-DNS', 'DNS', 'junos-dns-udp'), szabaly('KULSO', 'DMZ', 'WEB', 'WEB', '[ junos-http junos-https ]'));
+  var PAROK = [['BELSO', 'KULSO'], ['VENDEG', 'KULSO'], ['BELSO', 'DMZ'], ['DMZ', 'KULSO'], ['VENDEG', 'DMZ'], ['KULSO', 'DMZ']];
+  function par(p) { return { tipus: 'zbf-par', eszkoz: 'R1', forras: p[0], cel: p[1] }; }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var t = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + t, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + t, miert: miert, be: be, kesz: kesz } };
+  }
+  function SZ(forras, cel, proto, port, vart) {
+    var c = { tipus: 'szures', eszkoz: 'R1', forras: forras, cel: cel, proto: proto, vart: vart };
+    if (port) c.port = port;
+    return c;
+  }
+  var lepesek = [
+    L('NET', 'Kiinduló próba: az internetről pingeld az irodai gépet', ['ping -n 2 ' + IRODA], 'Válaszol: tűzfal (zónák) nélkül az SRX egyszerű routerként mindent továbbít.', P('NET', 'ping -n 2 ' + IRODA), 'ping'),
+    L('R1', 'Hozd létre a négy zónát az interfészekkel: BELSO (ge-0/0/0), VENDEG (ge-0/0/1), DMZ (ge-0/0/2), KULSO (ge-0/0/3); a belső zónákból a router pingelhető legyen', ['configure'].concat(ZONAK, ['commit']),
+      'Amint van zóna, két interfész között semmi nem mehet, amíg szabály nem engedi (még a zónán belül sem).', ZN.map(function (z) { return { tipus: 'zona', eszkoz: 'R1', port: z[1], zona: z[0] }; }),
+      'security zones security-zone <név> interfaces <ifl>'),
+    L('R1', 'Engedd a BELSO és a VENDEG zónából az internetet (bármi)', KIFELE.concat(['commit']),
+      'Egy from-zone … to-zone egy IRÁNY. A válaszokhoz nem kell szabály: az SRX követi a kapcsolatokat.', [par(PAROK[0]), par(PAROK[1]), SZ(NET, IRODA, 'icmp', null, false), SZ(IRODA, NET, 'tcp', 80, true)],
+      'security policies from-zone BELSO to-zone KULSO policy KIFELE match … then permit'),
+    L('R1', 'A DMZ szabályai (előbb a WEB és DNS címek a címjegyzékbe): BELSO → DMZ web, DNS, ping; DMZ → KULSO web, DNS; VENDEG → DMZ csak DNS; KULSO → DMZ csak a webszerver', CIMEK.concat(SZERVERHEZ, ['commit']),
+      'Az application mondja meg a szolgáltatást (junos-http, junos-dns-udp …), a destination-address a szervert.', PAROK.slice(2).map(par), 'application [ junos-http junos-https ]'),
+    L('IRODA-PC', 'Az irodai gépről nyiss kapcsolatot az internetes webszerverhez', ['telnet ' + NET + ' 80'], 'A KIFELE szabály engedi, a válasz magától visszajut.', P('IRODA-PC', 'telnet ' + NET + ' 80'), 'telnet <cím> 80'),
+    L('R1', 'Nézd meg az élő kapcsolatokat', ['run show security flow session'], 'Az In és Out sor a kapcsolat két iránya.', P('R1', 'show security flow session'), 'run show security flow session'),
+    L('NET', 'Az internetről újra pingeld az irodai gépet', ['ping ' + IRODA], 'Nem megy: KULSO → BELSO irányra nincs szabály, az SRX csendben eldobja.', P('NET', 'ping ' + IRODA), 'ping'),
+    L('VENDEG-PC', 'A vendéggépről kérj névfeloldást a DMZ DNS-szerverétől', ['nslookup www.pelda.hu ' + DNS], 'A CSAK-DNS szabály engedi.', P('VENDEG-PC', 'nslookup www.pelda.hu'), 'nslookup <név> <szerver>'),
+    L('VENDEG-PC', 'És a belső webszerver a vendégeknek?', ['telnet ' + WEB + ' 80'], 'Nem megy: VENDEG → DMZ csak a DNS engedett.', P('VENDEG-PC', 'telnet ' + WEB + ' 80'), 'telnet'),
+    L('NET', 'Az internetről nyisd meg a céges webet', ['telnet ' + WEB + ' 80'], 'Megy: a KULSO → DMZ WEB szabály pontosan ezt engedi.', P('NET', 'telnet ' + WEB + ' 80'), 'telnet'),
+    L('R1', 'Végül nézd át a zónákat és a szabályokat', ['run show security zones', 'run show security policies'], 'Ami nincs engedve, az tilos.', P('R1', 'show security policies'), 'run show security policies'),
+  ];
+  f.gyartok.juniper = {
+    leiras: f.gyartok.mikrotik.leiras,
+    lepesek: lepesek.map(function (x) { return x.teendo; }),
+    bemutato: lepesek.map(function (x) { return x.demo; }).concat([{ hol: 'ellenorzes', szoveg: 'Kész! Kattints az Ellenőrzés gombra.', miert: 'Az ellenőrző valódi forgalommal próbálja végig a szabályzatot.', kesz: { tipus: 'ellenorzes' } }]),
+    topologia: topo,
+    kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: ALAP } }),
+    celok: ZN.map(function (z) { return { tipus: 'zona', eszkoz: 'R1', port: z[1], zona: z[0], szoveg: z[1] + ' a ' + z[0] + ' zónában' }; })
+      .concat([['BELSO', 'KULSO'], ['KULSO', 'DMZ']].map(function (p) { var c = par(p); c.szoveg = 'Engedő szabály ' + p[0] + ' → ' + p[1]; return c; }),
+        mt.celok.filter(function (c) { return ['ping', 'tcp', 'dns', 'szures'].indexOf(c.tipus) >= 0; })),
+    magyarazat: [f.magyarazat[0],
+      { cim: 'Zónák és szabályok az SRX-en', szoveg: [[
+        'security zones security-zone <név> interfaces <ifl> – a zóna; host-inbound-traffic – mi érheti el magát a routert.',
+        'security address-book global address <név> <előtag> – névvel ellátott cím.',
+        'security policies from-zone A to-zone B policy P – match source-address, destination-address, application; then permit vagy deny.',
+        'Alapból minden tilos, a zónán belül is; a szabályok sorrendje számít; a válaszok maguktól visszajutnak.',
+        'Ellenőrzés: show security zones, show security policies, show security flow session.']] },
+      { cim: 'Miben más, mint a Cisco ZBF?', szoveg: ['Ciscón class-map és policy-map írja le a forgalmat, és zone-pair köti irányhoz; az SRX-en egyetlen szabályban van a cím, az alkalmazás és a teendő. A zónán belüli forgalmat az SRX alapból nem engedi (a Cisco igen), és a beállítás csak commit után él.'] },
+    ],
+  };
+}(typeof window !== 'undefined' ? window : globalThis));

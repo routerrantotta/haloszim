@@ -54,6 +54,119 @@ export const portNev = (n) => n.replace(/\.0$/, '');
 /** A motor portneve → Junos logikai interfésznév. */
 export const logikaiNev = (n) => (n.includes('.') ? n : `${n}.0`);
 
+const ZONAK = ['security', 'zones', 'security-zone'];
+const SZAB = ['security', 'policies', 'from-zone'];
+const CIMEK = ['security', 'address-book', 'global', 'address'];
+const NAT = ['security', 'nat'];
+
+function biztonsagEllenorzes(c, hibak) {
+  const zona = (z, hely) => { if (!van(c, ...ZONAK, z)) hibak.push(hely, `  Security zone ${z} must be defined`); };
+  for (const honnan of nevek(c, ...SZAB)) {
+    for (const hova of nevek(c, ...SZAB, honnan, 'to-zone')) {
+      const alap = [...SZAB, honnan, 'to-zone', hova, 'policy'];
+      for (const p of nevek(c, ...alap)) {
+        const hely = `[edit security policies from-zone ${honnan} to-zone ${hova} policy ${p}]`;
+        zona(honnan, hely);
+        zona(hova, hely);
+        for (const m of ['source-address', 'destination-address', 'application']) {
+          if (!van(c, ...alap, p, 'match', m)) hibak.push(hely, `  Missing mandatory statement: match ${m}`);
+        }
+        for (const m of ['source-address', 'destination-address']) {
+          for (const a of ertekek(c, ...alap, p, 'match', m)) if (a !== 'any' && !van(c, ...CIMEK, a)) hibak.push(hely, `  address ${a} must be defined in the address book`);
+        }
+        if (!van(c, ...alap, p, 'then')) hibak.push(hely, '  Missing mandatory statement: then');
+      }
+    }
+  }
+  for (const fajta of ['static', 'source', 'destination']) {
+    for (const rs of nevek(c, ...NAT, fajta, 'rule-set')) {
+      const ut = [...NAT, fajta, 'rule-set', rs];
+      const hely = `[edit security nat ${fajta} rule-set ${rs}]`;
+      const oldalak = fajta === 'source' ? ['from', 'to'] : ['from'];
+      for (const o of oldalak) {
+        const z = ertek(c, ...ut, o, 'zone');
+        if (!z) hibak.push(hely, `  Missing mandatory statement: ${o} zone`);
+        else zona(z, hely);
+      }
+      for (const rule of nevek(c, ...ut, 'rule')) {
+        const then = [...ut, 'rule', rule, 'then'];
+        if (!van(c, ...then) || !van(c, ...ut, 'rule', rule, 'match')) hibak.push(`${hely.slice(0, -1)} rule ${rule}]`, '  Missing mandatory statement: match és then is kell');
+        const pool = ertek(c, ...then, `${fajta}-nat`, 'pool');
+        if (pool && !van(c, ...NAT, fajta, 'pool', pool, 'address')) hibak.push(`${hely.slice(0, -1)} rule ${rule}]`, `  Pool ${pool} referenced but not defined`);
+      }
+    }
+  }
+}
+
+/** security zones / policies / nat → a motor beállításai. */
+function biztonsagBeallit(r, c) {
+  const zonak = {};
+  for (const z of nevek(c, ...ZONAK)) {
+    const ut = [...ZONAK, z];
+    const portok = nevek(c, ...ut, 'interfaces');
+    const gyujt = (mit) => [...new Set([...ertekek(c, ...ut, 'host-inbound-traffic', mit), ...portok.flatMap((p) => ertekek(c, ...ut, 'interfaces', p, 'host-inbound-traffic', mit))])];
+    zonak[z] = { portok: portok.map(portNev), szolgaltatasok: gyujt('system-services'), protokollok: gyujt('protocols') };
+  }
+  const regi = (r.junosBiztonsag && r.junosBiztonsag.szabalyok) || [];
+  const cim = (a) => (a === 'any' ? 'any' : ertek(c, ...CIMEK, a));
+  const szabalyok = [];
+  for (const honnan of nevek(c, ...SZAB)) {
+    for (const hova of nevek(c, ...SZAB, honnan, 'to-zone')) {
+      const alap = [...SZAB, honnan, 'to-zone', hova, 'policy'];
+      for (const nev of nevek(c, ...alap)) {
+        const m = [...alap, nev, 'match'];
+        const elozo = regi.find((x) => x.honnan === honnan && x.hova === hova && x.nev === nev);
+        szabalyok.push({
+          honnan, hova, nev, forras: ertekek(c, ...m, 'source-address').map(cim), cel: ertekek(c, ...m, 'destination-address').map(cim),
+          alkalmazas: ertekek(c, ...m, 'application'), muvelet: van(c, ...alap, nev, 'then', 'permit') ? 'permit' : 'deny',
+          talalat: elozo ? elozo.talalat : 0,
+        });
+      }
+    }
+  }
+  r.junosBiztonsag = { zonak, szabalyok };
+
+  const nat = { statikus: [], cel: [], forras: [] };
+  const szabalyai = (fajta) => nevek(c, ...NAT, fajta, 'rule-set').flatMap((rs) => {
+    const ut = [...NAT, fajta, 'rule-set', rs];
+    return nevek(c, ...ut, 'rule').map((rule) => ({ rs, rule, honnan: ertek(c, ...ut, 'from', 'zone'), hova: ertek(c, ...ut, 'to', 'zone'), m: [...ut, 'rule', rule, 'match'], t: [...ut, 'rule', rule, 'then'] }));
+  });
+  const csupasz = (s) => s && s.split('/')[0];
+  for (const x of szabalyai('static')) {
+    const cimKint = csupasz(ertek(c, ...x.m, 'destination-address'));
+    const belso = csupasz(ertek(c, ...x.t, 'static-nat', 'prefix'));
+    if (cimKint && belso) nat.statikus.push({ zona: x.honnan, cim: cimKint, belso, rs: x.rs, nev: x.rule });
+  }
+  for (const x of szabalyai('destination')) {
+    const pool = ertek(c, ...x.t, 'destination-nat', 'pool');
+    const cimKint = csupasz(ertek(c, ...x.m, 'destination-address'));
+    if (!pool || !cimKint) continue;
+    const p = [...NAT, 'destination', 'pool', pool, 'address'];
+    const [ujCim] = nevek(c, ...p);
+    const ujPort = ertek(c, ...p, ujCim, 'port');
+    const port = ertek(c, ...x.m, 'destination-port');
+    nat.cel.push({ zona: x.honnan, cim: cimKint, port: port ? Number(port) : null, ujCim: csupasz(ujCim), ujPort: ujPort ? Number(ujPort) : null, rs: x.rs, nev: x.rule, pool });
+  }
+  for (const x of szabalyai('source')) {
+    const pool = ertek(c, ...x.t, 'source-nat', 'pool');
+    let cimek = [];
+    if (pool) {
+      const p = [...NAT, 'source', 'pool', pool, 'address'];
+      for (const also of nevek(c, ...p)) {
+        const a = ipSzam(csupasz(also));
+        const b = ipSzam(csupasz(ertek(c, ...p, also, 'to') || also));
+        for (let n = a; n <= b && cimek.length < 256; n++) cimek.push(ipSzoveg(n));
+      }
+    }
+    nat.forras.push({
+      honnan: x.honnan, hova: x.hova, forrasok: ertekek(c, ...x.m, 'source-address'), celok: ertekek(c, ...x.m, 'destination-address'),
+      mod: van(c, ...x.t, 'source-nat', 'interface') ? 'interface' : pool ? 'pool' : 'off', cimek,
+      portNelkul: !!pool && van(c, ...NAT, 'source', 'pool', pool, 'port', 'no-translation'), rs: x.rs, nev: x.rule, pool,
+    });
+  }
+  r.junosNat = nat.statikus.length || nat.cel.length || nat.forras.length ? nat : null;
+}
+
 const SZUROK = ['firewall', 'family', 'inet', 'filter'];
 const POOL = ['access', 'address-assignment', 'pool'];
 const RELAY = ['forwarding-options', 'dhcp-relay'];
@@ -131,6 +244,7 @@ export function routerEllenorzes(c) {
     }
   }
   dhcpEllenorzes(c, hibak);
+  biztonsagEllenorzes(c, hibak);
   for (const n of nevek(c, 'interfaces')) {
     for (const u of nevek(c, 'interfaces', n, 'unit')) {
       for (const irany of ['input', 'output']) {
@@ -537,6 +651,7 @@ export function routerAlkalmaz(r) {
   dhcpKliensek(r, c);
   dhcpBeallit(r, c);
   szurokBeallit(r, c);
+  biztonsagBeallit(r, c);
   figyeles(r, c);
   ospfFolyamat(r, c, 4);
   ospfFolyamat(r, c, 6);

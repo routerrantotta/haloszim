@@ -36,6 +36,7 @@ import { bgpFogad } from './bgp.js';
 import { l3Portok, tovabbitE } from './l3.js';
 import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam, csomagMeret } from './tuzfal.js';
 import { junosDont } from './junos-szuro.js';
+import { zonaDont, zonaHelyi, zonaRogzit } from './junos-biztonsag.js';
 import { natElott, natUtan, natArpCim } from './nat.js';
 import { erkezoAlinterfesz } from './alinterfesz.js';
 import { dhcpRouterFogad } from './dhcp.js';
@@ -627,8 +628,15 @@ function zbfAlkalmaz(h, r, beP, kiP, cs, hol) {
 /** A routernek szóló csomag szűrése: Cisco ZBF (zóna → self), MikroTik input lánc. */
 function szuroHelyi(h, r, p, cs) {
   if (r.gyarto === 'mikrotik') return mtAlkalmaz(h, r, 'input', p, null, cs);
-  const lo = r.gyarto === 'juniper' && lo0Szuro(r);
-  if (lo) return junosAlkalmaz(h, r, lo, lo.aclBe, 'in', cs, p, cs);
+  if (r.gyarto === 'juniper') {
+    const z = zonaHelyi(h, r, p.nev, cs);
+    if (!z.engedi) {
+      h.eldob(r, p, { tipus: 'ipv4', adat: cs }, `${r.hostname}: ${z.ok} – a csomag (${csomagLeiras(cs)}) eldobva.`);
+      return false;
+    }
+    const lo = lo0Szuro(r);
+    return lo ? junosAlkalmaz(h, r, lo, lo.aclBe, 'in', cs, p, cs) : true;
+  }
   return zbfAlkalmaz(h, r, p, null, cs, 'a routernek szól');
 }
 
@@ -639,6 +647,14 @@ function szuroHelyi(h, r, p, cs) {
 function szuroAt(h, r, be, ki, cs, forditas) {
   if (r.gyarto === 'mikrotik') return mtAlkalmaz(h, r, 'forward', be, ki, cs) ? forditas(cs) : null;
   if (!zbfAlkalmaz(h, r, be, ki, cs, `${be.nev} → ${ki.nev}`)) return null;
+  if (r.gyarto === 'juniper') {
+    const z = zonaDont(h, r, be.nev, ki.nev, cs);
+    if (!z.engedi) {
+      h.eldob(r, be, { tipus: 'ipv4', adat: cs }, `${r.hostname}: ${z.ok} – a csomag (${csomagLeiras(cs)}) csendben eldobva.`);
+      return null;
+    }
+    zonaRogzit(h, r, cs);
+  }
   const uj = forditas(cs);
   if (!uj) return null;
   if (ki.aclKi && !aclAlkalmaz(h, r, ki, ki.aclKi, 'out', uj, be, cs)) return null;
@@ -648,6 +664,7 @@ function szuroAt(h, r, be, ki, cs, forditas) {
 /** A router saját csomagja: Cisco ZBF (self → zóna), MikroTik output lánc. A kimenő ACL a saját csomagot nem szűri. */
 function szuroKi(h, r, ki, cs) {
   if (r.gyarto === 'mikrotik') return mtAlkalmaz(h, r, 'output', null, ki, cs);
+  if (r.gyarto === 'juniper') zonaRogzit(h, r, cs);
   return zbfAlkalmaz(h, r, null, ki, cs, 'a router küldi');
 }
 
@@ -701,8 +718,12 @@ export function szuroProba(h, r, { forrasIp, celIp, protokoll, port: celPort }) 
       const d = junosDont(r, nev, c, { szamol: false });
       if (!d.engedi) return { engedi: false, ok: `a(z) ${p.nev} ${irany} „${nev}” szűrője tiltja${d.term ? ` (${d.term.nev} term)` : ' (rejtett discard)'}` };
     }
+    if (helyi || ki) {
+      const z = helyi ? zonaHelyi(h, r, be.nev, szurt, { szaraz: true }) : zonaDont(h, r, be.nev, ki.nev, szurt, { szaraz: true });
+      if (!z.engedi) return { engedi: false, ok: z.ok };
+    }
     if (helyi && protokoll === 'tcp' && !routerFigyel(r, celPort, forrasIp)) return { engedi: false, ok: `a router nem figyel a ${celPort}-es porton` };
-    return { engedi: true, ok: 'a szűrők átengedik' };
+    return { engedi: true, ok: 'a szűrők és a zónaszabályok átengedik' };
   }
   if (be.aclBe) {
     const d = aclDont(r, be.aclBe, cs, { szamol: false });

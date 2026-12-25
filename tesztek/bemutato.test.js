@@ -288,3 +288,9 @@ for (const azon of ['dhcp-1', 'dhcp-2', 'dhcp-gyak']) {
 test('bemutató: acl-gyak Juniperen végigjátszható, alap és véletlen adatokkal', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('acl-gyak', mag, 'juniper') >= 12);
 });
+
+test('Juniper NAT és zónás tűzfal bemutatók végigjátszhatók', () => {
+  for (const azon of ['nat-1', 'nat-2', 'nat-gyak', 'zbf-gyak']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

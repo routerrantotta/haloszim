@@ -1,3 +1,4 @@
+import { ctLista } from '../../mag/tuzfal.js';
 /**
  * Junos-szerű router-kimenetek (show route, show ospf …, ping, traceroute).
  * A formák emlékezetből készültek: docs/forrasok.md (ellenőrizendő).
@@ -444,4 +445,54 @@ export function showFirewall(r) {
     for (const t of sz) s.push(`${t.count.padEnd(40)}${String(t.bajt).padStart(17)}${String(t.talalat).padStart(21)}`);
   }
   return s.length ? s : ['[Szimulátor] Nincs beállított szűrő.'];
+}
+
+// ---------- biztonság: zónák, szabályok, NAT ----------
+
+export function showZonak(r) {
+  const s = [];
+  for (const [nev, z] of Object.entries((r.junosBiztonsag && r.junosBiztonsag.zonak) || {})) {
+    s.push('', `Security zone: ${nev}`, `  Interfaces bound: ${z.portok.length}`, '  Interfaces:', ...z.portok.map((p) => `    ${p}.0`));
+  }
+  return s.length ? s : ['[Szimulátor] Nincs beállított zóna.'];
+}
+
+export function showSzabalyok(r) {
+  const s = [];
+  for (const x of (r.junosBiztonsag && r.junosBiztonsag.szabalyok) || []) {
+    s.push(`From zone: ${x.honnan}, To zone: ${x.hova}`, `  Policy: ${x.nev}, State: enabled`,
+      `    Source addresses: ${x.forras.join(', ')}`, `    Destination addresses: ${x.cel.join(', ')}`,
+      `    Applications: ${x.alkalmazas.join(', ')}`, `    Action: ${x.muvelet}`);
+  }
+  return s.length ? s : ['[Szimulátor] Nincs beállított szabály: zónák között minden tiltott.'];
+}
+
+export function showSession(r) {
+  const h = r.halozat;
+  const lista = h ? ctLista(h, r) : [];
+  const s = [];
+  for (const e of lista) {
+    s.push(`Session ID: ${e.azon}, Timeout: ${Math.max(0, Math.round((e.lejar - h.ora.ido) / 1000))}, Valid`,
+      `  In: ${e.forras}/${e.forrasPort} --> ${e.cel}/${e.celPort};${e.proto}, Pkts: ${e.csomagOda}`,
+      `  Out: ${e.cel}/${e.celPort} --> ${e.forras}/${e.forrasPort};${e.proto}, Pkts: ${e.csomagVissza}`);
+  }
+  s.push(`Total sessions: ${lista.length}`);
+  return s;
+}
+
+export function showNat(r, fajta) {
+  const n = r.junosNat || { statikus: [], cel: [], forras: [] };
+  if (fajta === 'static') {
+    const s = [`Total static-nat rules: ${n.statikus.length}`];
+    for (const x of n.statikus) s.push('', `Static NAT rule: ${x.nev}     Rule-set: ${x.rs}`, `  From zone              : ${x.zona}`, `  Destination addresses  : ${x.cim}`, `  Host addresses         : ${x.belso}`);
+    return s;
+  }
+  if (fajta === 'destination') {
+    const s = [`Total rules: ${n.cel.length}`, 'Rule name        Rule set         From zone    Address:port           Pool'];
+    for (const x of n.cel) s.push(`${x.nev.padEnd(17)}${x.rs.padEnd(17)}${x.zona.padEnd(13)}${`${x.cim}${x.port ? `:${x.port}` : ''}`.padEnd(23)}${x.pool} (${x.ujCim}${x.ujPort ? `:${x.ujPort}` : ''})`);
+    return s;
+  }
+  const s = [`Total rules: ${n.forras.length}`, 'Rule name        Rule set         From         To           Action'];
+  for (const x of n.forras) s.push(`${x.nev.padEnd(17)}${x.rs.padEnd(17)}${x.honnan.padEnd(13)}${x.hova.padEnd(13)}${x.mod === 'pool' ? `pool ${x.pool}` : x.mod}`);
+  return s;
 }
