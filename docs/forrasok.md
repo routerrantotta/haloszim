@@ -724,3 +724,7 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 ## v0.46, Junos-szerű: Juniper: RIP és RIPng (valódi eszközön NEM ellenőrizve – ellenőrizendő)
 
 - A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.
+
+## v0.47, Junos-szerű: Juniper: VSTP és MSTP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.

@@ -49,7 +49,7 @@ function fa(sorok) {
     let cs = gyoker;
     for (let i = 0; i < s.length; i++) {
       let k = s[i];
-      if ((NEVES.has(k) || (k === 'authentication-key' && s[i - 1] === 'ntp') || (k === 'address' && /^inet6?$|family inet6?$/.test(s[i - 1] || ''))) && i + 1 < s.length) k = `${k} ${s[++i]}`;
+      if ((NEVES.has(k) || (k === 'authentication-key' && s[i - 1] === 'ntp') || k === 'msti' || (k === 'vlan' && s[i - 1] === 'vstp') || (k === 'address' && /^inet6?$|family inet6?$/.test(s[i - 1] || ''))) && i + 1 < s.length) k = `${k} ${s[++i]}`;
       if (!cs.has(k)) cs.set(k, new Map());
       cs = cs.get(k);
     }
@@ -58,7 +58,7 @@ function fa(sorok) {
 }
 
 /** Ezeknél a kulcsszavaknál a következő szó az érték, nem egy alág. */
-const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id', 'router-id', 'next-hop',
+const ERTEKES = new Set(['bridge-priority', 'configuration-name', 'revision-level', 'host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id', 'router-id', 'next-hop',
   'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'encrypted-password', 'message', 'class', 'mac', 'aging-timer', 'root-login', 'protocol-version', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',

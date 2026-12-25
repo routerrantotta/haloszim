@@ -334,3 +334,9 @@ test('Juniper SPAN és NetFlow bemutatók végigjátszhatók', () => {
 test('Juniper RIP bemutató végigjátszható', () => {
   for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('rip-1', mag, 'juniper') >= 8);
 });
+
+test('Juniper STP bemutatók végigjátszhatók', () => {
+  for (const azon of ['stp-1', 'stp-2', 'mt-stp-2']) {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8, azon);
+  }
+});

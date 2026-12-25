@@ -8,7 +8,7 @@
 import { junosBelepo, junosHash } from '../../modell/junos-hitelesites.js';
 import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol, portHibaTorol } from '../../modell/junos.js';
 import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
-import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces, showInterfesz, showKotesek, showArpStat, showAnalyzer } from './kimenetek-switch.js';
+import { showSpanningBridge, showSpanningInterface, showMstp, showLacp, showEthernetInterfaces, showInterfesz, showKotesek, showArpStat, showAnalyzer } from './kimenetek-switch.js';
 import { macTabla, macTorolDinamikus } from '../../mag/kapcsolas.js';
 import { macPontos, konfigSzoveg, setSorok, osszevetes, showVlans, showMacTabla, showInterfacesTerse } from './kimenetek.js';
 
@@ -25,6 +25,18 @@ function sema(sw) {
   const ae = (s) => /^ae([0-9]|[1-5][0-9]|6[0-3])$/.test(s);
   const portJo = (s) => fizikai(s) || ae(s) || s === 'irb';
   const stpPort = (s) => { const n = s.replace(/\.0$/, ''); return fizikai(n) || ae(n) || s === 'all'; };
+  const stpPrio = E('A híd prioritása (pl. 4k vagy 4096)', '<érték>', (s) => /^\d+k?$/i.test(s) && parseInt(s, 10) * (/k$/i.test(s) ? 1024 : 1) <= 61440);
+  const stpInterfesz = K('Portonkénti beállítás', {
+            '*': V('<interface-name>', 'Port, ae vagy all', stpPort, {
+              cost: E('A port útköltsége', '<érték>', szam(1, 200000000)),
+              priority: E('A port prioritása', '<0–240>', szam(0, 240)),
+              mode: K('Link típusa', { 'point-to-point': F('Pont-pont'), shared: F('Osztott') }, { egyErtek: true }),
+              edge: F('Végponti port'),
+              'no-root-port': F('Root protection: innen nem jöhet gyökér'),
+              'bpdu-timeout-action': K('Loop protection: mi legyen, ha elmarad a BPDU', { block: F('Blokkol'), log: F('Csak naplóz') }, { egyErtek: true }),
+              disable: F('Ezen a porton ne fusson a feszítőfa'),
+            }, { vege: true }),
+          });
   const logikai = (s) => /^(irb\.\d+|(ge-0\/0\/\d+|xe-0\/1\/\d+|ae\d+)(\.0)?)$/.test(s);
   const logikaiAlak = (s) => (s.includes('.') ? s : `${s}.0`);
   const logikaiPort = (s) => fizikai(s.replace(/\.0$/, '')) || ae(s.replace(/\.0$/, ''));
@@ -133,21 +145,31 @@ function sema(sw) {
     }),
     protocols: K('Protokollok', {
       rstp: K('Rapid Spanning Tree', {
-        'bridge-priority': E('A híd prioritása (pl. 4k vagy 4096)', '<érték>', (s) => /^\d+k?$/i.test(s) && parseInt(s, 10) * (/k$/i.test(s) ? 1024 : 1) <= 61440),
+        'bridge-priority': stpPrio,
         'force-version': K('Régebbi változat', { stp: F('Klasszikus STP (802.1D)') }, { egyErtek: true }),
         'bpdu-block-on-edge': F('BPDU érkezésekor az edge port letiltása'),
         disable: F('A feszítőfa kikapcsolása'),
-        interface: K('Portonkénti beállítás', {
-          '*': V('<interface-name>', 'Port, ae vagy all', stpPort, {
-            cost: E('A port útköltsége', '<érték>', szam(1, 200000000)),
-            priority: E('A port prioritása', '<0–240>', szam(0, 240)),
-            mode: K('Link típusa', { 'point-to-point': F('Pont-pont'), shared: F('Osztott') }, { egyErtek: true }),
-            edge: F('Végponti port'),
-            'no-root-port': F('Root protection: innen nem jöhet gyökér'),
-            'bpdu-timeout-action': K('Loop protection: mi legyen, ha elmarad a BPDU', { block: F('Blokkol'), log: F('Csak naplóz') }, { egyErtek: true }),
-            disable: F('Ezen a porton ne fusson a feszítőfa'),
-          }, { vege: true }),
+        interface: stpInterfesz,
+      }, { vege: true }),
+      vstp: K('VSTP: VLAN-onként külön feszítőfa', {
+        vlan: K('VLAN beállításai', {
+          '*': V('<vlan>', 'VLAN neve vagy száma', tagJo, { 'bridge-priority': stpPrio, interface: stpInterfesz }, { vege: true }),
         }),
+        'bpdu-block-on-edge': F('BPDU érkezésekor az edge port letiltása'),
+        interface: stpInterfesz,
+      }, { vege: true }),
+      mstp: K('MSTP: több VLAN egy példányban', {
+        'configuration-name': E('A régió neve', '<név>', (x) => x.length > 0 && x.length <= 32),
+        'revision-level': E('A régió revíziója', '<0–65535>', szam(0, 65535)),
+        'bridge-priority': stpPrio,
+        msti: K('Példány', {
+          '*': V('<msti-id>', 'A példány száma (1–64)', szam(1, 64), {
+            vlan: K('A példány VLAN-jai', { '*': V('<vlan>', 'VLAN neve, száma vagy tartomány', tagJo, {}, { vege: true }) }, { lista: true }),
+            'bridge-priority': stpPrio,
+          }),
+        }),
+        'bpdu-block-on-edge': F('BPDU érkezésekor az edge port letiltása'),
+        interface: stpInterfesz,
       }, { vege: true }),
       'l2-learning': K('MAC-tanulás', { 'global-mac-table-aging-time': E('A tanult címek élettartama (mp)', '<10–1000000>', szam(10, 1000000)) }),
       'layer2-control': K('2. rétegű védelmek', {
@@ -220,7 +242,10 @@ const EXEC = {
       binding: F('A megtanult kötések'),
       arp: K('ARP inspection', { inspection: K('ARP inspection', { statistics: F('Számlálók') }) }),
     }),
-    'spanning-tree': K('Feszítőfa', { bridge: F('A híd és a gyökér adatai'), interface: F('Portszerepek és állapotok') }),
+    'spanning-tree': K('Feszítőfa', {
+      bridge: F('A híd és a gyökér adatai'), interface: F('Portszerepek és állapotok'),
+      mstp: K('MSTP', { configuration: F('A régió adatai') }),
+    }),
     lacp: K('LACP', { interfaces: F('A kötegek tagjai') }),
     'forwarding-options': K('Továbbítás', { analyzer: F('Porttükrözések') }),
     route: ROUTER_EXEC.show.gyerekek.route,
@@ -487,6 +512,8 @@ export class JunosMunkamenet {
     switch (k) {
       case 'show spanning-tree bridge':
         return showSpanningBridge(sw);
+      case 'show spanning-tree mstp configuration':
+        return showMstp(sw);
       case 'show spanning-tree interface':
         return showSpanningInterface(sw);
       case 'show lacp interfaces':

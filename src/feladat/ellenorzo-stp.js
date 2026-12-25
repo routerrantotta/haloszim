@@ -66,8 +66,9 @@ const MOD_SZOVEG = {
 export const STP_CELOK = {
   'stp-mod'(f, c) {
     const sw = f.eszkoz(c.eszkoz);
-    if (sw.stp.mod !== c.mod) return { ok: false, megjegyzes: `${c.eszkoz}: a protokoll most ${MOD_SZOVEG[sw.stp.mod] || sw.stp.mod} (${MOD_SZOVEG[c.mod] || c.mod} kellene).` };
-    return { ok: true, megjegyzes: `${c.eszkoz}: ${MOD_SZOVEG[c.mod] || c.mod}` };
+    const szoveg = sw.gyarto === 'juniper' ? { ...MOD_SZOVEG, 'rapid-pvst': 'vstp (VSTP)', mst: 'mstp (MSTP)' } : MOD_SZOVEG;
+    if (sw.stp.mod !== c.mod) return { ok: false, megjegyzes: `${c.eszkoz}: a protokoll most ${szoveg[sw.stp.mod] || sw.stp.mod} (${szoveg[c.mod] || c.mod} kellene).` };
+    return { ok: true, megjegyzes: `${c.eszkoz}: ${szoveg[c.mod] || c.mod}` };
   },
 
   'stp-gyoker'(f, c) {
@@ -228,7 +229,7 @@ export const STP_CELOK = {
     if (sw.gyarto === 'mikrotik') {
       const m = c.mst ? sw.stp.mstiK.find((x) => x.id === c.mst) : null;
       van = m && m.prio !== undefined ? m.prio : sw.stp.prio;
-    } else if (sw.gyarto === 'juniper') van = sw.stp.mstPrio[0] !== undefined ? sw.stp.mstPrio[0] : 32768;
+    } else if (sw.gyarto === 'juniper' && c.vlan === undefined && c.mst === undefined) van = sw.stp.mstPrio[0] !== undefined ? sw.stp.mstPrio[0] : 32768;
     else if (c.mst !== undefined) van = sw.stp.mstPrio[c.mst] !== undefined ? sw.stp.mstPrio[c.mst] : 32768;
     else {
       const v = c.vlan === undefined ? 1 : c.vlan;

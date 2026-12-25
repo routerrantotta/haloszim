@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.47 (2026-12-25) – Juniper: VSTP és MSTP
+
+- A három STP-feladat (stp-1, stp-2, mt-stp-2) Juniperen is megoldható: protocols vstp / mstp, show spanning-tree VLAN-onként és példányonként, show spanning-tree mstp configuration.
+- A mt-stp-2 Juniper változata Cisco–Juniper együttműködés (SW1 Cisco, SW2 és SW3 Juniper).
+
 ## v0.46 (2026-12-25) – Juniper: RIP és RIPng
 
 - A RIPv2 és RIPng feladat (rip-1) Juniperen is megoldható: protocols rip/ripng csoportok, export házirendek, show rip neighbor, show route protocol rip.

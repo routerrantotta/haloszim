@@ -2,7 +2,7 @@
  * Junos-szerű switch-kimenetek: feszítőfa, LACP, kapcsolóportok.
  * A formák emlékezetből készültek: docs/forrasok.md (ellenőrizendő).
  */
-import { stpPeldanyok, stpGyoker, sajatBid, portKoltseg, stpPortTipus } from '../../mag/stp.js';
+import { stpPeldanyok, stpGyoker, sajatBid, portKoltseg, stpPortTipus, mstDigest, mstTerkep, vlanSzoveg, stpKulcsVlanra, stpPel } from '../../mag/stp.js';
 import { tagokKonfig, poKeres } from '../../mag/etherchannel.js';
 import { linkParam } from '../../mag/linkparam.js';
 
@@ -11,29 +11,48 @@ const hid = (b) => `${b.prio}.${mac(b.mac)}`;
 const SZEREP = { gyoker: 'ROOT', kijelolt: 'DESG', alternativ: 'ALT', tartalek: 'BKUP', letiltva: 'DIS' };
 const ALLAPOT = { fwd: 'FWD', lrn: 'LRN', lis: 'BLK', blk: 'BLK' };
 
-function fa(sw) {
-  const [pel] = stpPeldanyok(sw);
-  return pel && sw.stp.mod !== 'none' ? pel : null;
+/** A futó feszítőfák: RSTP-nél egy, VSTP-nél VLAN-onként, MSTP-nél példányonként egy. */
+function fak(sw) {
+  return sw.stp.mod === 'none' ? [] : stpPeldanyok(sw);
 }
+
+const PROTOKOLL = { stp: 'STP', rstp: 'RSTP', 'rapid-pvst': 'RSTP (VSTP)', mst: 'MSTP' };
+const cimke = (pel) => (pel.tip === 'vlan' ? `VLAN ${pel.id}` : pel.tip === 'mst' ? `MSTI ${pel.id}` : null);
 
 const NEM_FUT = ['[Szimulátor] A feszítőfa nem fut ezen a switchen (ebben a feladatban nincs szimulálva, vagy ki van kapcsolva).'];
 
 export function showSpanningBridge(sw) {
-  const pel = fa(sw);
-  if (!pel || !pel.gyoker) return NEM_FUT;
-  const gyoker = stpGyoker(sw, pel);
-  const ki = ['', 'STP bridge parameters', 'Routing instance name               : GLOBAL', 'Context ID                          : 0',
-    `Enabled protocol                    : ${sw.stp.mod === 'stp' ? 'STP' : 'RSTP'}`, `  Root ID                           : ${hid(pel.gyoker.root)}`];
-  if (!gyoker) ki.push(`  Root cost                         : ${pel.gyoker.cost}`, `  Root port                         : ${pel.gyokerPort}`);
-  ki.push('  Hello time                        : 2 seconds', '  Maximum age                       : 20 seconds', '  Forward delay                     : 15 seconds',
-    'Local parameters', `  Bridge ID                         : ${hid(sajatBid(sw, pel))}`);
+  const lista = fak(sw).filter((pel) => pel.gyoker);
+  if (!lista.length) return NEM_FUT;
+  const ki = [];
+  for (const pel of lista) {
+    const gyoker = stpGyoker(sw, pel);
+    ki.push('', `STP bridge parameters${cimke(pel) ? ` for ${cimke(pel)}` : ''}`, 'Routing instance name               : GLOBAL', 'Context ID                          : 0',
+      `Enabled protocol                    : ${PROTOKOLL[sw.stp.mod]}`, `  Root ID                           : ${hid(pel.gyoker.root)}`);
+    if (!gyoker) ki.push(`  Root cost                         : ${pel.gyoker.cost}`, `  Root port                         : ${pel.gyokerPort}`);
+    ki.push('  Hello time                        : 2 seconds', '  Maximum age                       : 20 seconds', '  Forward delay                     : 15 seconds',
+      'Local parameters', `  Bridge ID                         : ${hid(sajatBid(sw, pel))}`);
+  }
   return ki;
 }
 
 export function showSpanningInterface(sw) {
-  const pel = fa(sw);
-  if (!pel) return NEM_FUT;
-  const ki = ['', 'Spanning tree interface parameters for instance 0', '',
+  const lista = fak(sw);
+  if (!lista.length) return NEM_FUT;
+  return lista.flatMap((pel) => faPortok(sw, pel));
+}
+
+export function showMstp(sw) {
+  if (sw.stp.mod !== 'mst') return ['[Szimulátor] Nem fut MSTP (set protocols mstp …).'];
+  const peldanyok = Object.entries(sw.stp.mst.peldanyok);
+  return ['', 'MSTP configuration information', 'Context identifier         : 0',
+    `Region name                : ${sw.stp.mst.nev}`, `Revision                   : ${sw.stp.mst.revizio}`,
+    `Configuration digest       : 0x${mstDigest(mstTerkep(sw)).toLowerCase()}`, '',
+    'MSTI     Member VLANs', ...peldanyok.map(([id, v]) => `${String(id).padStart(4)}     ${vlanSzoveg(v)}`)];
+}
+
+function faPortok(sw, pel) {
+  const ki = ['', `Spanning tree interface parameters for instance ${pel.id}`, '',
     'Interface       Port ID    Designated      Designated            Port    State  Role',
     '                             port ID       bridge ID             Cost'];
   let n = 0;
@@ -86,13 +105,15 @@ export function showLacp(sw) {
 
 export function showEthernetInterfaces(sw) {
   const ki = ['', 'Logical          Vlan members       Tag    Tagging    STP state'];
-  const pel = fa(sw);
   for (const p of sw.portok) {
     if (p.routed || !p.fent) continue;
     const vlanok = Object.keys(sw.vlanok).map(Number).filter((v) => (p.mod === 'trunk' ? !p.engedett || p.engedett.includes(v) : p.accessVlan === v));
-    const pp = pel && pel.portok.get(p.nev);
-    const allapot = pp && pp.allapot !== 'fwd' ? 'Discarding' : 'Forwarding';
     vlanok.forEach((v, i) => {
+      // VSTP / MSTP: az állapot VLAN-onként más fából jöhet.
+      const kulcs = sw.stp.mod === 'none' ? null : stpKulcsVlanra(sw, v);
+      const pel = kulcs && stpPel(sw, kulcs);
+      const pp = pel && pel.portok.get(p.nev);
+      const allapot = pp && pp.allapot !== 'fwd' ? 'Discarding' : 'Forwarding';
       const cimkes = p.mod === 'trunk' && v !== p.nativVlan;
       ki.push(`${(i ? '' : `${p.nev}.0`).padEnd(17)}${sw.vlanok[v].nev.padEnd(19)}${String(v).padEnd(7)}${(cimkes ? 'tagged' : 'untagged').padEnd(11)}${allapot}`);
     });

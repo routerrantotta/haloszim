@@ -356,3 +356,153 @@
     ],
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'stp-2'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      if (!s.hova) {
+        var h = s.interfesz.replace(/^G(?=\d)/, 'GigabitEthernet').replace(/^S(?=\d)/, 'Serial').replace(/^Lo(?=\d)/, 'Loopback');
+        return map[s.eszkoz] && map[s.eszkoz][h] ? Object.assign({}, s, { interfesz: map[s.eszkoz][h] }) : s;
+      }
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa(?=\d)/, 'FastEthernet').replace(/^Gi(?=\d)/, 'GigabitEthernet');
+      return map[d[0]] && map[d[0]][hosszu] ? Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] })
+        : Object.assign({}, s, { hova: s.hova.replace('Gi0/1', 'ge-0/0/23') }, s.interfesz === 'G0/0/0' ? { interfesz: 'ge-0/0/0' } : {});
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var PM = {};
+  ['SW1', 'SW2', 'SW3'].forEach(function (s) {
+    PM[s] = { 'FastEthernet0/1': 'ge-0/0/0', 'FastEthernet0/2': 'ge-0/0/1', 'GigabitEthernet0/1': 'ge-0/0/22', 'GigabitEthernet0/2': 'ge-0/0/23' };
+  });
+  var T1 = 'ge-0/0/22', T2 = 'ge-0/0/23';
+  var VL = [1, 2, 3, 4].map(function (i) { return 'set vlans V' + i + ' vlan-id {VLAN' + i + '}'; });
+  var TR = VL.slice();
+  [T1, T2].forEach(function (p) {
+    TR = TR.concat(trk(p, 'V1'), trk(p, 'V2').slice(1), trk(p, 'V3').slice(1), trk(p, 'V4').slice(1));
+  });
+  var AC = acc('ge-0/0/0', 'V1').concat(acc('ge-0/0/1', 'V3'), ['set protocols rstp interface ge-0/0/0 edge', 'set protocols rstp interface ge-0/0/1 edge']);
+  var kiindulo = {
+    PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2, PC3: f.kiindulo.PC3, PC4: f.kiindulo.PC4,
+    SW1: { mac: f.kiindulo.SW1.mac, parancsok: TR.concat(AC) },
+    SW2: { mac: f.kiindulo.SW2.mac, parancsok: TR },
+    SW3: { mac: f.kiindulo.SW3.mac, parancsok: TR.concat(AC) },
+  };
+  var M = 'set protocols mstp ';
+  function mstp(edge) {
+    var ki = ['delete protocols rstp', M + 'configuration-name {REGIO}', M + 'revision-level {REV}',
+      M + 'msti 1 vlan {VLAN1}', M + 'msti 1 vlan {VLAN2}', M + 'msti 2 vlan {VLAN3}', M + 'msti 2 vlan {VLAN4}'];
+    if (edge) ki.push(M + 'interface ge-0/0/0 edge', M + 'interface ge-0/0/1 edge');
+    return konf(ki);
+  }
+  var PEL = { 1: ['{VLAN1}', '{VLAN2}'], 2: ['{VLAN3}', '{VLAN4}'] };
+  function Mo(e) { return { tipus: 'stp-mod', eszkoz: e, mod: 'mst' }; }
+  function Re(e, egyezik) {
+    var c = { tipus: 'stp-regio', eszkoz: e, nev: '{REGIO}', revizio: '{REV}', peldanyok: PEL };
+    if (egyezik) c.egyezik = egyezik;
+    return c;
+  }
+  function Pr(e, m, n) { return { tipus: 'stp-prioritas', eszkoz: e, mst: m, ertek: n }; }
+  function Sz(e, p, m, szerep, allapot) { return { tipus: 'stp-szerep', eszkoz: e, port: p, mst: m, szerep: szerep, allapot: allapot }; }
+
+  L('Nézd meg, milyen feszítőfa fut most, és ki a gyökérhíd.',
+    'show spanning-tree bridge: az „Enabled protocol” sor mondja meg a változatot.',
+    'A Junos gyárilag RSTP-t futtat: négy VLAN-nak egyetlen közös fája van, ezért az egyik kábel mindegyiknek csak tartalék.',
+    [['SW1', ['show spanning-tree bridge'], P('SW1', 'show spanning-tree bridge')]]);
+
+  L('SW1 legyen a gyökérhíd (prioritás 4k).', 'set protocols rstp bridge-priority …',
+    'A gyökér az elosztó switch legyen, ne a legkisebb MAC-című hozzáférési switch.',
+    [['SW1', konf(['set protocols rstp bridge-priority 4k']), [{ tipus: 'stp-prioritas', eszkoz: 'SW1', ertek: 4096 }, { tipus: 'stp-gyoker', eszkoz: 'SW1' }]]]);
+
+  L('Kiesés-próba: tiltsd le SW1-en az SW3 felé vezető portot (ge-0/0/23), és pingeld PC1-ről PC3-at.',
+    'set interfaces ge-0/0/23 disable, commit; utána ping a PC-ről.',
+    'Az RSTP a javaslat–elfogadás egyeztetéssel másodperceken belül átáll az SW2-n átvezető útra.',
+    [['SW1', konf(['set interfaces ge-0/0/23 disable']), Sz('SW3', T1, undefined, 'gyoker', 'fwd')],
+      ['PC1', ['ping 192.168.{VLAN1}.{H3}'], P('PC1', 'ping')]]);
+
+  L('Kapcsold vissza SW1 letiltott portját.', 'delete interfaces ge-0/0/23 disable, commit.',
+    'Amit a próbához lekapcsoltál, mindig kapcsold vissza.',
+    [['SW1', konf(['delete interfaces ge-0/0/23 disable']), Sz('SW3', T2, undefined, 'gyoker', 'fwd')]]);
+
+  L('Állítsd át mindhárom switchet MSTP-re azonos régióval: név {REGIO}, revízió {REV}; 1. példány: {VLAN1|es} és {VLAN2|es}, 2. példány: {VLAN3|es} és {VLAN4|es} VLAN. SW1-en és SW3-on a PC-portok legyenek edge portok.',
+    'Töröld az rstp-t, majd protocols mstp: configuration-name, revision-level, msti … vlan …; a portoknál interface … edge.',
+    'A régiót a név, a revízió és a VLAN–példány leképezés azonosítja: mindháromnak egyeznie kell. A Junos az MSTP-t és az RSTP-t nem futtatja egyszerre.',
+    [['SW1', mstp(true), [Mo('SW1'), Re('SW1')]], ['SW2', mstp(false), [Mo('SW2'), Re('SW2', 'SW1')]], ['SW3', mstp(true), [Mo('SW3'), Re('SW3', 'SW1')]]]);
+
+  L('Az 1. példány gyökere SW1, a 2. példányé SW2 legyen (24k), a másik switch a tartalék (28k).',
+    'set protocols mstp msti … bridge-priority …',
+    'MSTP-ben a gyökeret példányonként állítod, nem VLAN-onként.',
+    [['SW1', konf([M + 'msti 1 bridge-priority 24k', M + 'msti 2 bridge-priority 28k']), [Pr('SW1', 1, 24576), Pr('SW1', 2, 28672)]],
+      ['SW2', konf([M + 'msti 2 bridge-priority 24k', M + 'msti 1 bridge-priority 28k']),
+        [Pr('SW2', 2, 24576), Pr('SW2', 1, 28672), { tipus: 'stp-gyoker', eszkoz: 'SW1', mst: 1 }, { tipus: 'stp-gyoker', eszkoz: 'SW2', mst: 2 }]]]);
+
+  L('Ellenőrizd a régiót és a blokkolt portokat: SW3 a két példányban más kábelt blokkol.',
+    'show spanning-tree mstp configuration és show spanning-tree interface.',
+    'A „Configuration digest” mindhárom switchen azonos. Az 1. példányban a ge-0/0/22, a 2. példányban a ge-0/0/23 port ALT.',
+    [['SW3', ['show spanning-tree mstp configuration', 'show spanning-tree interface'],
+      [Sz('SW3', T1, 1, 'alternativ', 'blk'), Sz('SW3', T2, 2, 'alternativ', 'blk'), P('SW3', 'show spanning-tree interface')]]]);
+
+  L('PC2 érje el PC4-et.', 'Ha az első ping elvész, próbáld újra.', 'A(z) {VLAN3|es} VLAN a 2. példányban van, amelynek gyökere SW2.',
+    [['PC2', ['ping 192.168.{VLAN3}.{H4}'], P('PC2', 'ping')]]);
+
+  var celok = f.celok.map(function (c) {
+    var x = Object.assign({}, c);
+    if (x.port) x.port = x.port === 'GigabitEthernet0/1' ? T1 : T2;
+    if (x.tipus === 'stp-mod') x.szoveg = x.eszkoz + ': MSTP fut';
+    if (x.szoveg) x.szoveg = x.szoveg.replace('Gi0/1', T1).replace('Gi0/2', T2);
+    return x;
+  });
+  kesz(PM, {
+    kiindulo: kiindulo,
+    celok: celok,
+    cim: 'RSTP és MSTP',
+    leiras: [
+      'Ugyanaz a háromszög, mint az előző feladatban: SW1, SW2 és SW3, négy VLAN-nal. A Junos gyárilag RSTP-t futtat: gyorsan átáll, de a négy VLAN-nak egyetlen közös fája van, így az egyik kábel mindig kihasználatlan.',
+      'Először próbáld ki az RSTP átállását, utána térj át az MSTP-re: a VLAN-okat két példányba rendezed, és példányonként választasz gyökérhidat. Ehhez a három switchnek egy MST-régióban kell lennie.',
+      'A VLAN-ok, a trunkok és a PC-k portjai és IP-címei már be vannak állítva (lásd a címtervet).',
+    ],
+    magyarazat: [
+      { cim: 'RSTP', szoveg: ['A 802.1w a javaslat–elfogadás egyeztetéssel másodpercek alatt átállítja a portokat. A végponti (edge) port azonnal továbbít.'] },
+      { cim: 'MSTP', szoveg: ['Néhány feszítőfa-példány, mindegyikhez több VLAN. A fel nem sorolt VLAN-ok a 0. példányban (IST) vannak. Példányonként más lehet a gyökér, így mindkét kábel dolgozik.'] },
+      { cim: 'MST-régió', szoveg: ['Azonos név, revízió és VLAN–példány leképezés kell. A switch ebből ujjlenyomatot (digest) számol; eltérés esetén külön régiónak számít.'] },
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

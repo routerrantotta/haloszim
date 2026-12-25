@@ -12,7 +12,7 @@ import { ujSwitch2960 } from './switch.js';
 import { macNevbol } from '../mag/ethernet.js';
 import { portValtozott } from '../mag/halozat.js';
 import { macTorolPort, macStatikusFelvesz } from '../mag/kapcsolas.js';
-import { ujStp, stpValtozott } from '../mag/stp.js';
+import { ujStp, stpValtozott, vlanLista } from '../mag/stp.js';
 import { l3PortKeszit, ujSvi } from '../mag/l3.js';
 import { csatornaValtozott } from '../mag/etherchannel.js';
 import { szomszedTorol } from '../mag/router.js';
@@ -137,9 +137,13 @@ export function ellenorzes(sorok) {
     const tag = tagok.includes('all') || tagok.some((t) => vlanSzam(sorok, t) === vlan) || (!tagok.length && vlan === 1);
     if (!tag) hibak.push(`[edit vlans ${s[1]} switch-options interface ${s[4]}]`, `  interface ${port} is not a member of vlan ${s[1]}`);
   }
-  const prio = ertek(sorok, 'protocols', 'rstp', 'bridge-priority');
-  if (prio !== undefined && prioritas(prio) % 4096) {
-    hibak.push('[edit protocols rstp bridge-priority]', '  Bridge priority must be a multiple of 4k');
+  for (const s of alatta(sorok, ['protocols'])) {
+    const i = s.indexOf('bridge-priority');
+    if (i > 0 && prioritas(s[i + 1]) % 4096) hibak.push(`[edit ${s.slice(0, i + 1).join(' ')}]`, '  Bridge priority must be a multiple of 4k');
+  }
+  const stp = ['rstp', 'vstp', 'mstp'].filter((x) => van(sorok, 'protocols', x));
+  if (stp.includes('mstp') && stp.length > 1) {
+    hibak.push('[edit protocols]', `  mstp and ${stp[0] === 'mstp' ? stp[1] : stp[0]} cannot be enabled together`);
   }
   return hibak;
 }
@@ -237,11 +241,39 @@ function irbk(sw, c) {
 /** protocols rstp + layer2-control → a motor STP-beállításai. */
 function feszitofa(sw, c) {
   const st = sw.stp;
-  const r = ['protocols', 'rstp'];
-  const elotte = JSON.stringify([st.mod, st.mstPrio, st.portok, st.errdisable]);
-  st.mod = !van(c, ...r) || van(c, ...r, 'disable') ? 'none' : van(c, ...r, 'force-version') ? 'stp' : 'rstp';
+  const allapot = () => JSON.stringify([st.mod, st.mstPrio, st.vlanPrio, st.mst, st.portok, st.errdisable]);
+  const elotte = allapot();
+  const proto = van(c, 'protocols', 'vstp') ? 'vstp' : van(c, 'protocols', 'mstp') ? 'mstp' : 'rstp';
+  const r = ['protocols', proto];
+  st.mod = !van(c, ...r) || van(c, ...r, 'disable') ? 'none'
+    : proto === 'vstp' ? 'rapid-pvst' : proto === 'mstp' ? 'mst' : van(c, ...r, 'force-version') ? 'stp' : 'rstp';
   const prio = ertek(c, ...r, 'bridge-priority');
-  st.mstPrio = prio === undefined ? {} : { 0: prioritas(prio) };
+  st.mstPrio = prio === undefined || proto === 'vstp' ? {} : { 0: prioritas(prio) };
+  st.vlanPrio = {};
+  if (proto === 'vstp') {
+    for (const n of nevek(c, ...r, 'vlan')) {
+      const vlan = vlanSzam(c, n);
+      const p = ertek(c, ...r, 'vlan', n, 'bridge-priority');
+      if (vlan !== null && p !== undefined) st.vlanPrio[vlan] = prioritas(p);
+    }
+  }
+  st.mst = { nev: '', revizio: 0, peldanyok: {} };
+  if (proto === 'mstp') {
+    st.mst.nev = ertek(c, ...r, 'configuration-name') || '';
+    st.mst.revizio = Number(ertek(c, ...r, 'revision-level') || 0);
+    for (const id of nevek(c, ...r, 'msti')) {
+      const vlanok = new Set();
+      for (const s of alatta(c, [...r, 'msti', id, 'vlan'])) {
+        const t = s[s.length - 1];
+        const szam = vlanSzam(c, t);
+        if (szam !== null) vlanok.add(szam);
+        else for (const v of vlanLista(t) || []) vlanok.add(v);
+      }
+      st.mst.peldanyok[id] = [...vlanok].sort((a, b) => a - b);
+      const p = ertek(c, ...r, 'msti', id, 'bridge-priority');
+      if (p !== undefined) st.mstPrio[id] = prioritas(p);
+    }
+  }
   const l2 = ['protocols', 'layer2-control', 'bpdu-block'];
   const ido = ertek(c, ...l2, 'disable-timeout');
   st.errdisable = { bpduguard: ido !== undefined, idokoz: Number(ido || 300) };
@@ -266,7 +298,7 @@ function feszitofa(sw, c) {
     if ((blokkEdge && x.portfast) || vedett.includes(p.nev)) x.bpduguard = true;
     if (Object.keys(x).length) st.portok[p.nev] = x;
   }
-  return elotte !== JSON.stringify([st.mod, st.mstPrio, st.portok, st.errdisable]);
+  return elotte !== allapot();
 }
 
 const SEB = { '10m': 10, '100m': 100, '1g': 1000 };
