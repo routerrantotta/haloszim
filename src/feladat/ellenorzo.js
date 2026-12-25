@@ -115,6 +115,16 @@ const ALLAPOT_CELOK = {
     const sw = f.eszkoz(c.eszkoz);
     if (sw.gyarto === 'mikrotik') return MT_CELOK.svi(f, c);
     const v = (sw.sviK || []).find((x) => x.vlan === c.vlan);
+    if (sw.gyarto === 'juniper') {
+      if (!v) return { ok: false, megjegyzes: `${c.eszkoz}: ${aVlan(c.vlan)} VLAN-nak nincs átjárója (set interfaces irb unit N …, és a VLAN-nál l3-interface irb.N, majd commit).` };
+      const gond = [];
+      if (v.ip !== c.ip) gond.push(v.ip ? `a cím most ${v.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
+      else if (v.maszk !== maszkSzoveg(c.hossz)) gond.push(`a maszk most ${v.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
+      if (v.leallitva) gond.push('az irb egység le van tiltva (disable)');
+      else if (!v.fent) gond.push(`az irb down: a VLAN-ban legalább egy működő portnak kell lennie`);
+      if (gond.length) return { ok: false, megjegyzes: `${v.nev}: ${gond.join('; ')}.` };
+      return { ok: true, megjegyzes: `${v.nev}: ${c.ip}/${c.hossz}, up.` };
+    }
     if (!v) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs „interface vlan ${c.vlan}” (SVI).` };
     const hibak = [];
     if (v.ip !== c.ip) hibak.push(v.ip ? `a cím most ${v.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
@@ -131,10 +141,11 @@ const ALLAPOT_CELOK = {
     if (sw.gyarto === 'mikrotik') return MT_CELOK['routed-port'](f, c);
     const p = portKeres(sw, c.port);
     const hibak = [];
-    if (!p.routed) hibak.push('a port még kapcsolóport (kell a „no switchport”)');
+    const jn = sw.gyarto === 'juniper';
+    if (!p.routed) hibak.push(jn ? 'a port még kapcsolóport (family inet cím kell rá, majd commit)' : 'a port még kapcsolóport (kell a „no switchport”)');
     if (p.ip !== c.ip) hibak.push(p.ip ? `a cím most ${p.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
     else if (p.maszk !== maszkSzoveg(c.hossz)) hibak.push(`a maszk most ${p.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
-    if (p.leallitva) hibak.push('a port le van kapcsolva (no shutdown kell)');
+    if (p.leallitva) hibak.push(jn ? 'a port le van tiltva (delete … disable)' : 'a port le van kapcsolva (no shutdown kell)');
     if (hibak.length) return { ok: false, megjegyzes: `${rovid(c.port)}: ${hibak.join('; ')}.` };
     return { ok: true, megjegyzes: `${rovid(c.port)}: routolt port, ${c.ip}/${c.hossz}.` };
   },

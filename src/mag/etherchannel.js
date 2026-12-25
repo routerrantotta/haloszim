@@ -36,11 +36,12 @@ export const MT_HASH_MODOK = ['layer-2', 'layer-2-and-3', 'layer-3-and-4'];
 export const MT_BOND_MODOK = ['802.3ad', 'balance-xor', 'active-backup', 'balance-rr', 'balance-tlb', 'balance-alb', 'broadcast'];
 
 const mt = (sw) => sw.gyarto === 'mikrotik';
+const jn = (sw) => sw.gyarto === 'juniper';
 
 /** Port sebessége Mbit/s-ban. */
 export function sebesseg(p) {
   if (p.tipus === 'FastEthernet') return 100;
-  if (p.tipus === 'sfp-sfpplus') return 10000;
+  if (p.tipus === 'sfp-sfpplus' || p.tipus === 'xe') return 10000;
   return 1000;
 }
 
@@ -100,6 +101,12 @@ export function tagokKonfig(sw, po) {
 /** A tagport tárgyalási módja: static | lacp-active | lacp-passive | pagp-desirable | pagp-auto | ab. */
 export function tagProto(sw, p) {
   if (!p.csatorna) return null;
+  if (jn(sw)) {
+    // Junos: az ae interfész aggregated-ether-options lacp beállítása dönt; LACP nélkül statikus.
+    const po = poKeres(sw, p.csatorna.po);
+    if (!po) return null;
+    return po.lacp ? `lacp-${po.lacp}` : 'static';
+  }
   if (mt(sw)) {
     const po = poKeres(sw, p.csatorna.po);
     if (!po) return null;
@@ -142,7 +149,7 @@ function fizSzomszed(h, sw, p) {
 
 /** A logikai port „2. rétegű” beállításai – ezeknek egyezniük kell a tagportokéval (Cisco). */
 function beallitasEgyezik(sw, po, p) {
-  if (mt(sw)) return true;
+  if (mt(sw) || jn(sw)) return true; // a tagoknak itt nincs saját 2. rétegű beállításuk
   if (!!po.routed !== !!p.routed) return false;
   if (po.routed) return true;
   return po.mod === p.mod && po.accessVlan === p.accessVlan && po.nativVlan === p.nativVlan && String(po.engedett || '') === String(p.engedett || '');
@@ -207,7 +214,7 @@ function kiertekel(sw, po, targyalva) {
     kotegelt = kotegelt.slice(0, MAX_TAG);
   }
   // Hibás összekötés: a statikus („on”) köteg túloldalán nincs ugyanilyen köteg, de két linken is ugyanahhoz az eszközhöz megy.
-  if (targyalva && statikus.length >= 2 && !po.errdisabled && !mt(sw) && sw.stp && sw.stp.aktiv) {
+  if (targyalva && statikus.length >= 2 && !po.errdisabled && !mt(sw) && !jn(sw) && sw.stp && sw.stp.aktiv) {
     const eszkozonkent = new Map();
     for (const p of kotegelt) {
       const tul = fizSzomszed(h, sw, p);

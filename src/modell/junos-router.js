@@ -164,7 +164,7 @@ function interfeszek(r, c) {
   return valtozott;
 }
 
-function statikusUtak(r, c) {
+export function statikusUtak(r, c) {
   r.statikus = [];
   r.statikus6 = [];
   const beolvas = (ut, v6) => {

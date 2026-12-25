@@ -1,0 +1,100 @@
+/**
+ * Junos-szerű switch-kimenetek: feszítőfa, LACP, kapcsolóportok.
+ * A formák emlékezetből készültek: docs/forrasok.md (ellenőrizendő).
+ */
+import { stpPeldanyok, stpGyoker, sajatBid, portKoltseg, stpPortTipus } from '../../mag/stp.js';
+import { tagokKonfig, poKeres } from '../../mag/etherchannel.js';
+
+const mac = (m) => m.toLowerCase().match(/../g).join(':');
+const hid = (b) => `${b.prio}.${mac(b.mac)}`;
+const SZEREP = { gyoker: 'ROOT', kijelolt: 'DESG', alternativ: 'ALT', tartalek: 'BKUP', letiltva: 'DIS' };
+const ALLAPOT = { fwd: 'FWD', lrn: 'LRN', lis: 'BLK', blk: 'BLK' };
+
+function fa(sw) {
+  const [pel] = stpPeldanyok(sw);
+  return pel && sw.stp.mod !== 'none' ? pel : null;
+}
+
+const NEM_FUT = ['[Szimulátor] A feszítőfa nem fut ezen a switchen (ebben a feladatban nincs szimulálva, vagy ki van kapcsolva).'];
+
+export function showSpanningBridge(sw) {
+  const pel = fa(sw);
+  if (!pel || !pel.gyoker) return NEM_FUT;
+  const gyoker = stpGyoker(sw, pel);
+  const ki = ['', 'STP bridge parameters', 'Routing instance name               : GLOBAL', 'Context ID                          : 0',
+    `Enabled protocol                    : ${sw.stp.mod === 'stp' ? 'STP' : 'RSTP'}`, `  Root ID                           : ${hid(pel.gyoker.root)}`];
+  if (!gyoker) ki.push(`  Root cost                         : ${pel.gyoker.cost}`, `  Root port                         : ${pel.gyokerPort}`);
+  ki.push('  Hello time                        : 2 seconds', '  Maximum age                       : 20 seconds', '  Forward delay                     : 15 seconds',
+    'Local parameters', `  Bridge ID                         : ${hid(sajatBid(sw, pel))}`);
+  return ki;
+}
+
+export function showSpanningInterface(sw) {
+  const pel = fa(sw);
+  if (!pel) return NEM_FUT;
+  const ki = ['', 'Spanning tree interface parameters for instance 0', '',
+    'Interface       Port ID    Designated      Designated            Port    State  Role',
+    '                             port ID       bridge ID             Cost'];
+  let n = 0;
+  for (const p of sw.portok) {
+    const pp = pel.portok.get(p.nev);
+    if (p.errdisabled) {
+      ki.push(`${p.nev.padEnd(16)}[Szimulátor] letiltva: BPDU érkezett (bpdu-block)`);
+      continue;
+    }
+    if (!pp || !p.fent) continue;
+    n++;
+    const id = (a) => `${a >> 8}:${a & 255}`;
+    const kulso = pp.szerep !== 'kijelolt' && pp.kapott ? pp.kapott.v : null;
+    const tipus = (stpPortTipus(sw, p).includes('Edge') ? ' (edge)' : '') + (pp.rootInk ? ' (root-inconsistent: no-root-port)' : '') + (pp.loopInk ? ' (loop-inconsistent)' : '');
+    ki.push(`${p.nev.padEnd(16)}${id(pp.azon).padEnd(11)}${id(kulso ? kulso.desPort : pp.azon).padEnd(14)}${hid(kulso ? kulso.des : sajatBid(sw, pel)).padEnd(24)}`
+      + `${String(portKoltseg(sw, p, pel, pp)).padEnd(8)}${(ALLAPOT[pp.allapot] || 'BLK').padEnd(7)}${SZEREP[pp.szerep]}${tipus}`);
+  }
+  if (!n) ki.push('[Szimulátor] Nincs működő port a feszítőfában.');
+  return ki;
+}
+
+export function showLacp(sw) {
+  const kotegek = sw.portok.filter((p) => p.logikai && p.lacp);
+  if (!kotegek.length) return ['[Szimulátor] Nincs LACP-s ae interfész (aggregated-ether-options lacp).'];
+  const ki = [];
+  for (const po of kotegek) {
+    ki.push(`Aggregated interface: ${po.nev}`, '    LACP state:       Role   Exp   Def  Dist  Col  Syn  Aggr  Timeout  Activity');
+    const tagok = tagokKonfig(sw, po);
+    for (const p of tagok) {
+      const be = p.ecAllapot === 'P';
+      const i = be ? 'Yes' : 'No';
+      const sor = (role, akt) => ki.push(`      ${p.nev.padEnd(12)}${role.padStart(7)}${'No'.padStart(6)}${(be ? 'No' : 'Yes').padStart(6)}${i.padStart(6)}${i.padStart(5)}${i.padStart(5)}${'Yes'.padStart(6)}${'Fast'.padStart(9)}${akt.padStart(10)}`);
+      sor('Actor', po.lacp === 'active' ? 'Active' : 'Passive');
+      // A partner tevékenysége a kábel túlsó végén lévő köteg beállítása.
+      const k = sw.halozat && sw.halozat.kabelVege(sw, p);
+      const tul = k && (k.a.port === p ? k.b : k.a);
+      const tpo = tul && tul.port.csatorna && poKeres(tul.eszkoz, tul.port.csatorna.po);
+      const passziv = !tpo || (tpo.lacp ? tpo.lacp === 'passive' : tul.port.csatorna.mod === 'passive');
+      sor('Partner', passziv ? 'Passive' : 'Active');
+    }
+    ki.push('    LACP protocol:        Receive State  Transmit State          Mux State');
+    for (const p of tagok) {
+      const be = p.ecAllapot === 'P';
+      ki.push(`      ${p.nev.padEnd(22)}${(be ? 'Current' : p.fent ? 'Defaulted' : 'Port disabled').padEnd(15)}${(be ? 'Fast periodic' : 'No periodic').padEnd(24)}${be ? 'Collecting distributing' : 'Detached'}`);
+    }
+    if (!tagok.length) ki.push('      [Szimulátor] A kötegnek nincs tagja (ether-options 802.3ad).');
+  }
+  return ki;
+}
+
+export function showEthernetInterfaces(sw) {
+  const ki = ['', 'Logical          Vlan members       Tag    Tagging    STP state'];
+  const pel = fa(sw);
+  for (const p of sw.portok) {
+    if (p.routed || !p.fent) continue;
+    const vlanok = Object.keys(sw.vlanok).map(Number).filter((v) => (p.mod === 'trunk' ? !p.engedett || p.engedett.includes(v) : p.accessVlan === v));
+    const pp = pel && pel.portok.get(p.nev);
+    const allapot = pp && pp.allapot !== 'fwd' ? 'Discarding' : 'Forwarding';
+    vlanok.forEach((v, i) => {
+      const cimkes = p.mod === 'trunk' && v !== p.nativVlan;
+      ki.push(`${(i ? '' : `${p.nev}.0`).padEnd(17)}${sw.vlanok[v].nev.padEnd(19)}${String(v).padEnd(7)}${(cimkes ? 'tagged' : 'untagged').padEnd(11)}${allapot}`);
+    });
+  }
+  return ki;
+}

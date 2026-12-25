@@ -326,6 +326,202 @@
       },
     ],
     gyartok: {
+      juniper: {
+        leiras: [
+          'Egy kis cég három csoportja három VLAN-ban van: PC1 {V1|aes} VLAN-ban ({N1}), PC2 {V2|aes} VLAN-ban ({N2}), PC3 {V3|aes} VLAN-ban ({N3}). Mindhárom gép ugyanahhoz a Juniper EX switchhez (MLS1) csatlakozik, külön router nincs.',
+          'A VLAN-ok külön szórási tartományok és külön IP-hálózatok (192.168.<VLAN száma>.0/24). A switch fogja őket routolni: minden VLAN kap egy átjárót. Junoson ez az IRB (integrated routing and bridging) interfész egy egysége (irb.N), amelyet a VLAN l3-interface beállítása köt a VLAN-hoz.',
+          'A végén bármelyik gép érje el a másik kettőt, a szórások viszont ne jussanak át a VLAN-ok között.',
+        ],
+        lepesek: [
+          {
+            cel: 'Az MLS1-en legyen meg a három VLAN: {V1|es} {N1}, {V2|es} {N2} és {V3|es} {N3} néven.',
+            parancsok: 'Konfigurációs módban (`configure`): `set vlans {N1} vlan-id {V1}`, `set vlans {N2} vlan-id {V2}`, `set vlans {N3} vlan-id {V3}`, majd `commit`',
+            tippek: ['Junoson a VLAN-t a neve azonosítja, a száma a `vlan-id` beállítás.', 'A változás csak a `commit` után hat.'],
+          },
+          {
+            cel: 'A három gép felé néző port (ge-0/0/0, ge-0/0/8, ge-0/0/16) legyen access port a gép VLAN-jában.',
+            parancsok: '`set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {N1}`, `set interfaces ge-0/0/8 unit 0 family ethernet-switching vlan members {N2}`, `set interfaces ge-0/0/16 unit 0 family ethernet-switching vlan members {N3}`, `commit`',
+            tippek: ['A port gyárilag access üzemű, elég megadni a VLAN-tagságot (`vlan members`).', 'A VLAN-t a nevével vagy a számával is megadhatod.'],
+          },
+          {
+            cel: 'Minden VLAN-hoz hozz létre átjárót: irb egység a 192.168.<VLAN száma>.1/24 címmel, és kösd a VLAN-hoz.',
+            parancsok: '`set interfaces irb unit {V1} family inet address 192.168.{V1}.1/24`, `set vlans {N1} l3-interface irb.{V1}`, és ugyanígy a másik két VLAN, majd `commit`',
+            tippek: [
+              'Két dolog kell: az irb egység címe, és a VLAN-nál az `l3-interface irb.N`.',
+              'Az irb egység száma bármi lehet, de átlátható, ha a VLAN száma.',
+              'Ellenőrzés: `show interfaces terse` – az irb.N sor legyen up.',
+            ],
+          },
+          {
+            cel: 'Minden gép kapja meg a címterv szerinti IP-címet, maszkot és átjárót.',
+            parancsok: 'Kattints a PC-re, írd be az adatokat, majd Mentés.',
+            tippek: ['Az átjáró a gép VLAN-jához tartozó irb címe (.1).'],
+          },
+          {
+            cel: 'Győződj meg róla, hogy bármelyik gép eléri a másik kettőt, és nézd meg a switch routing tábláját.',
+            parancsok: 'PC1-en: `ping 192.168.{V2}.10`, `ping 192.168.{V3}.10`; az MLS1-en: `show route`. Végül: Ellenőrzés.',
+            tippek: [
+              'Az EX switch routolni külön bekapcsolás nélkül tud (Ciscón ehhez `ip routing` kell).',
+              'A három VLAN-hálózat „Direct” útvonalként látszik, az irb egységeken.',
+            ],
+          },
+        ],
+        bemutato: [
+          {
+            hol: 'eszkoz',
+            eszkoz: 'MLS1',
+            szoveg: 'Kezdjük az MLS1-gyel: kattints rá.',
+            miert: 'Az MLS1 egy Juniper EX switch: kapcsolni is tud, és routolni is. Ő lesz a három VLAN közös átjárója.',
+            kesz: { tipus: 'kivalasztva', eszkoz: 'MLS1' },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'A három VLAN: `configure`, `set vlans {N1} vlan-id {V1}`, `set vlans {N2} vlan-id {V2}`, `set vlans {N3} vlan-id {V3}`, `commit and-quit`.',
+            miert: 'Junoson a beállítás egy „jelölt” konfigurációba kerül, és a `commit` teszi érvényessé.',
+            be: ['configure', 'set vlans {N1} vlan-id {V1}', 'set vlans {N2} vlan-id {V2}', 'set vlans {N3} vlan-id {V3}', 'commit and-quit'],
+            kesz: [
+              { tipus: 'vlan', eszkoz: 'MLS1', vlan: '{V1}', nev: '{N1}' },
+              { tipus: 'vlan', eszkoz: 'MLS1', vlan: '{V2}', nev: '{N2}' },
+              { tipus: 'vlan', eszkoz: 'MLS1', vlan: '{V3}', nev: '{N3}' },
+            ],
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'A portok: `configure`, `set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {N1}`, `set interfaces ge-0/0/8 unit 0 family ethernet-switching vlan members {N2}`, `set interfaces ge-0/0/16 unit 0 family ethernet-switching vlan members {N3}`, `commit and-quit`.',
+            miert: 'Az access port egyetlen VLAN-hoz tartozik, a gép nem is tud róla.',
+            be: [
+              'configure',
+              'set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members {N1}',
+              'set interfaces ge-0/0/8 unit 0 family ethernet-switching vlan members {N2}',
+              'set interfaces ge-0/0/16 unit 0 family ethernet-switching vlan members {N3}',
+              'commit and-quit',
+            ],
+            kesz: [
+              { tipus: 'access-port', eszkoz: 'MLS1', port: 'ge-0/0/0', vlan: '{V1}' },
+              { tipus: 'access-port', eszkoz: 'MLS1', port: 'ge-0/0/8', vlan: '{V2}' },
+              { tipus: 'access-port', eszkoz: 'MLS1', port: 'ge-0/0/16', vlan: '{V3}' },
+            ],
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'Az első átjáró: `configure`, `set interfaces irb unit {V1} family inet address 192.168.{V1}.1/24`, `set vlans {N1} l3-interface irb.{V1}`, `commit and-quit`.',
+            miert: 'Az `irb` egység a VLAN „lába” a switchen belül (Ciscón SVI, `interface vlan`). Az `l3-interface` sor köti a VLAN-hoz.',
+            be: [
+              'configure',
+              'set interfaces irb unit {V1} family inet address 192.168.{V1}.1/24',
+              'set vlans {N1} l3-interface irb.{V1}',
+              'commit and-quit',
+            ],
+            kesz: { tipus: 'svi', eszkoz: 'MLS1', vlan: '{V1}', ip: '192.168.{V1}.1', hossz: 24 },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'A másik két átjáró: `configure`, `set interfaces irb unit {V2} family inet address 192.168.{V2}.1/24`, `set vlans {N2} l3-interface irb.{V2}`, `set interfaces irb unit {V3} family inet address 192.168.{V3}.1/24`, `set vlans {N3} l3-interface irb.{V3}`, `commit and-quit`.',
+            miert: 'Minden VLAN külön IP-hálózat, saját átjáróval.',
+            be: [
+              'configure',
+              'set interfaces irb unit {V2} family inet address 192.168.{V2}.1/24',
+              'set vlans {N2} l3-interface irb.{V2}',
+              'set interfaces irb unit {V3} family inet address 192.168.{V3}.1/24',
+              'set vlans {N3} l3-interface irb.{V3}',
+              'commit and-quit',
+            ],
+            kesz: [
+              { tipus: 'svi', eszkoz: 'MLS1', vlan: '{V2}', ip: '192.168.{V2}.1', hossz: 24 },
+              { tipus: 'svi', eszkoz: 'MLS1', vlan: '{V3}', ip: '192.168.{V3}.1', hossz: 24 },
+            ],
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'Nézd meg az eredményt: `show interfaces terse`.',
+            miert: 'Az irb egységek up állapotúak a megadott címmel. Az irb csak akkor up, ha a VLAN-ban van működő port.',
+            be: ['show interfaces terse'],
+            kesz: { tipus: 'parancs', eszkoz: 'MLS1', szavak: ['show', 'interfaces', 'terse'] },
+          },
+          {
+            hol: 'pc',
+            eszkoz: 'PC1',
+            szoveg: 'IP-cím: 192.168.{V1}.10, maszk: 255.255.255.0, átjáró: 192.168.{V1}.1, majd Mentés.',
+            miert: 'A gép mindent az átjárónak küld, ami nem a saját hálózatában van.',
+            kesz: { tipus: 'pc-ip', eszkoz: 'PC1', ip: '192.168.{V1}.10', maszk: '255.255.255.0', atjaro: '192.168.{V1}.1' },
+          },
+          {
+            hol: 'panel',
+            szoveg: 'A másik két gépet (PC2, PC3) is állítsd be a címterv szerint.',
+            miert: 'Az átjáró mindig a saját VLAN .1-es címe.',
+            kesz: [
+              { tipus: 'pc-ip', eszkoz: 'PC2', ip: '192.168.{V2}.10', maszk: '255.255.255.0', atjaro: '192.168.{V2}.1' },
+              { tipus: 'pc-ip', eszkoz: 'PC3', ip: '192.168.{V3}.10', maszk: '255.255.255.0', atjaro: '192.168.{V3}.1' },
+            ],
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'PC1',
+            szoveg: 'PC1 parancssorában: `ping 192.168.{V2}.10`.',
+            miert: 'PC1 az átjárónak küldi a csomagot, a switch pedig átroutolja a másik VLAN-ba. Az első ping az ARP miatt elveszhet.',
+            be: ['ping 192.168.{V2}.10'],
+            kesz: { tipus: 'parancs', eszkoz: 'PC1', szavak: ['ping'] },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'Nézd meg a routing táblát: `show route`.',
+            miert: 'Három „Direct” és három „Local” útvonal: a hálózatok mind közvetlenül a switchhez tartoznak.',
+            be: ['show route'],
+            kesz: { tipus: 'parancs', eszkoz: 'MLS1', szavak: ['show', 'route'] },
+          },
+          {
+            hol: 'ellenorzes',
+            szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.',
+            miert: 'Az ellenőrzés valódi pingekkel nézi meg a kapcsolatot, az ellenpróba pedig azt, hogy a szórások nem jutnak át a VLAN-ok között.',
+            kesz: { tipus: 'ellenorzes' },
+          },
+        ],
+        cimterv: PC_CIMTERV.concat([
+          { eszkoz: 'MLS1', interfesz: 'irb.{V1}', ip: '192.168.{V1}.1/24', hova: '{N1} átjárója (IRB)' },
+          { eszkoz: 'MLS1', interfesz: 'irb.{V2}', ip: '192.168.{V2}.1/24', hova: '{N2} átjárója (IRB)' },
+          { eszkoz: 'MLS1', interfesz: 'irb.{V3}', ip: '192.168.{V3}.1/24', hova: '{N3} átjárója (IRB)' },
+        ]),
+        topologia: topologia(['ge-0/0/0', 'ge-0/0/8', 'ge-0/0/16']),
+        celok: celok(['ge-0/0/0', 'ge-0/0/8', 'ge-0/0/16']).filter(function (c) { return c.tipus !== 'ip-routing'; }),
+        magyarazat: [
+          {
+            cim: 'Mi az IRB?',
+            szoveg: [
+              'Két VLAN között csak routolással mehet forgalom. Az IRB interfész egy egysége (irb.N) a VLAN átjárója a switchen belül – ugyanaz a szerepe, mint a Cisco SVI-nek.',
+              'Két lépés köti össze: `set interfaces irb unit 10 family inet address 192.168.10.1/24` és `set vlans IRODA l3-interface irb.10`. Ha a második sor hiányzik, az irb nem tartozik VLAN-hoz, és down marad.',
+            ],
+          },
+          {
+            cim: 'Cisco és Junos',
+            szoveg: [
+              [
+                '`vlan 10` + `name` → `set vlans IRODA vlan-id 10`',
+                '`switchport access vlan 10` → `set interfaces … unit 0 family ethernet-switching vlan members IRODA`',
+                '`interface vlan 10` → `irb unit 10` + `l3-interface irb.10`',
+                '`ip routing` → Junoson nem kell',
+                '`show ip route` → `show route`; `show ip interface brief` → `show interfaces terse`',
+              ],
+            ],
+          },
+          {
+            cim: 'Miért lehet down az irb?',
+            szoveg: [
+              [
+                'A VLAN-nál hiányzik az `l3-interface irb.N` sor.',
+                'A VLAN-ban nincs egyetlen működő port sem.',
+                'Az irb vagy az egysége le van tiltva (`disable`).',
+                'Még nem volt `commit`.',
+              ],
+            ],
+          },
+        ],
+      },
       mikrotik: {
         lepesek: [
           {

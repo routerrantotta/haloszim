@@ -262,3 +262,10 @@ for (const azon of ['roas-1', 'ospf-1', 'ospf-2']) {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') > 10);
   });
 }
+
+// v0.35: IRB, routolt port, RSTP és LACP Juniperen
+for (const azon of ['svi-1', 'routed-1', 'stp-gyak', 'mt-stp-1', 'stp-3', 'etherchannel-1', 'etherchannel-gyak']) {
+  test(`bemutató: ${azon} Juniperen végigjátszható, alap és véletlen adatokkal`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 8);
+  });
+}

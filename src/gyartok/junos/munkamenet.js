@@ -5,8 +5,9 @@
  * a Tab-kiegészítés és a rövidítés is. A súgószövegek saját megfogalmazások.
  */
 
-import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik } from '../../modell/junos.js';
-import { routerSema, ROUTER_EXEC, routerParancs } from './router.js';
+import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik, bpduHibaTorol } from '../../modell/junos.js';
+import { routerSema, ROUTER_EXEC, routerParancs, statikusSema, E, F, ip4, elotag4, halozat4, szam, nevJo } from './router.js';
+import { showSpanningBridge, showSpanningInterface, showLacp, showEthernetInterfaces } from './kimenetek-switch.js';
 import { macTabla, macTorolDinamikus } from '../../mag/kapcsolas.js';
 import { macPontos, konfigSzoveg, setSorok, osszevetes, showVlans, showMacTabla, showInterfacesTerse } from './kimenetek.js';
 
@@ -15,40 +16,86 @@ const K = (sugo, gyerekek = {}, egyeb = {}) => ({ sugo, gyerekek, ...egyeb });
 const V = (nev, sugo, jo, gyerekek = {}, egyeb = {}) => ({ sugo, gyerekek, valtozo: { nev, jo }, ...egyeb });
 
 const vlanId = (s) => /^\d+$/.test(s) && +s >= 1 && +s <= 4094;
-const nevJo = (s) => /^[A-Za-z_][\w-]{0,63}$/.test(s);
 const tagJo = (s) => nevJo(s) || vlanId(s);
 
 function sema(sw) {
   if (sw.tipus === 'router') return routerSema(sw);
-  const portJo = (s) => sw.portok.some((p) => p.nev === s);
+  const fizikai = (s) => sw.portok.some((p) => !p.logikai && p.nev === s);
+  const ae = (s) => /^ae([0-9]|[1-5][0-9]|6[0-3])$/.test(s);
+  const portJo = (s) => fizikai(s) || ae(s) || s === 'irb';
+  const stpPort = (s) => { const n = s.replace(/\.0$/, ''); return fizikai(n) || ae(n) || s === 'all'; };
+  const logikai = (s) => /^(irb\.\d+|(ge-0\/0\/\d+|xe-0\/1\/\d+|ae\d+)(\.0)?)$/.test(s);
+  const logikaiAlak = (s) => (s.includes('.') ? s : `${s}.0`);
+  const irbNev = (s) => /^irb\.\d+$/.test(s);
+  const cim = K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {}, { vege: true }) }, { lista: true });
   return K('', {
-    system: K('Rendszerbeállítások', { 'host-name': K('Az eszköz neve', { '*': V('<name>', 'Gépnév', nevJo, {}, { vege: true }) }, { egyErtek: true }) }),
+    system: K('Rendszerbeállítások', { 'host-name': E('Az eszköz neve', '<name>', nevJo) }),
+    chassis: K('Hardverbeállítások', {
+      'aggregated-devices': K('Összevont (ae) interfészek', {
+        ethernet: K('Ethernet', { 'device-count': E('Hány ae interfész jöjjön létre', '<1–64>', szam(1, 64)) }),
+      }),
+    }),
     vlans: K('VLAN-ok', {
       '*': V('<vlan-name>', 'A VLAN neve', nevJo, {
-        'vlan-id': K('A VLAN száma (802.1Q)', { '*': V('<id>', '1–4094', vlanId, {}, { vege: true }) }, { egyErtek: true }),
+        'vlan-id': E('A VLAN száma (802.1Q)', '<1–4094>', vlanId),
+        'l3-interface': E('A VLAN átjárója (IRB interfész)', '<irb.N>', irbNev),
       }),
     }),
     interfaces: K('Interfészek', {
-      '*': V('<interface-name>', 'Port, pl. ge-0/0/0', portJo, {
-        description: K('Leírás', { '*': V('<text>', 'Szöveg', (s) => s.length > 0, {}, { vege: true }) }, { egyErtek: true }),
-        disable: K('A port lekapcsolása', {}, { vege: true }),
-        'native-vlan-id': K('A trunk címke nélküli VLAN-ja', { '*': V('<id>', '1–4094', vlanId, {}, { vege: true }) }, { egyErtek: true }),
+      '*': V('<interface-name>', 'Port (ge-0/0/0), köteg (ae0) vagy irb', portJo, {
+        description: E('Leírás', '<text>', (s) => s.length > 0),
+        disable: F('A port lekapcsolása'),
+        'native-vlan-id': E('A trunk címke nélküli VLAN-ja', '<1–4094>', vlanId),
+        'ether-options': K('Ethernet-beállítások', { '802.3ad': E('A köteg, amelynek a port a tagja', '<aeN>', ae) }),
+        'aggregated-ether-options': K('A köteg beállításai (csak ae)', {
+          lacp: K('LACP egyeztetés', { active: F('Kezdeményez'), passive: F('Csak válaszol') }, { egyErtek: true }),
+          'minimum-links': E('Ennyi működő tag kell, hogy a köteg éljen', '<1–8>', szam(1, 8)),
+        }),
         unit: K('Logikai egység', {
-          '*': V('<unit>', 'Egység száma (itt: 0)', (s) => s === '0', {
+          '*': V('<unit>', 'Egység száma (portnál 0, irb-nél pl. a VLAN száma)', szam(0, 16385), {
             family: K('Protokollcsalád', {
               'ethernet-switching': K('Kapcsolás (2. réteg)', {
                 'interface-mode': K('A port üzemmódja', {
-                  access: K('Egy VLAN, címke nélkül', {}, { vege: true }),
-                  trunk: K('Több VLAN, címkével', {}, { vege: true }),
+                  access: F('Egy VLAN, címke nélkül'),
+                  trunk: F('Több VLAN, címkével'),
                 }, { egyErtek: true }),
                 vlan: K('VLAN-tagság', {
                   members: K('Mely VLAN(ok) tagja a port', { '*': V('<vlan>', 'VLAN neve, száma vagy all', tagJo, {}, { vege: true }) }, { lista: true }),
                 }),
               }, { vege: true }),
+              inet: K('IPv4 (routolt port vagy irb)', { address: cim }, { vege: true }),
             }),
           }),
         }),
       }),
+    }),
+    protocols: K('Protokollok', {
+      rstp: K('Rapid Spanning Tree', {
+        'bridge-priority': E('A híd prioritása (pl. 4k vagy 4096)', '<érték>', (s) => /^\d+k?$/i.test(s) && parseInt(s, 10) * (/k$/i.test(s) ? 1024 : 1) <= 61440),
+        'force-version': K('Régebbi változat', { stp: F('Klasszikus STP (802.1D)') }, { egyErtek: true }),
+        'bpdu-block-on-edge': F('BPDU érkezésekor az edge port letiltása'),
+        disable: F('A feszítőfa kikapcsolása'),
+        interface: K('Portonkénti beállítás', {
+          '*': V('<interface-name>', 'Port, ae vagy all', stpPort, {
+            cost: E('A port útköltsége', '<érték>', szam(1, 200000000)),
+            priority: E('A port prioritása', '<0–240>', szam(0, 240)),
+            mode: K('Link típusa', { 'point-to-point': F('Pont-pont'), shared: F('Osztott') }, { egyErtek: true }),
+            edge: F('Végponti port'),
+            'no-root-port': F('Root protection: innen nem jöhet gyökér'),
+            'bpdu-timeout-action': K('Loop protection: mi legyen, ha elmarad a BPDU', { block: F('Blokkol'), log: F('Csak naplóz') }, { egyErtek: true }),
+            disable: F('Ezen a porton ne fusson a feszítőfa'),
+          }, { vege: true }),
+        }),
+      }, { vege: true }),
+      'layer2-control': K('2. rétegű védelmek', {
+        'bpdu-block': K('BPDU-blokkolás', {
+          interface: K('Ezen a porton', { '*': V('<interface-name>', 'Port', stpPort, {}, { vege: true }) }, { lista: true }),
+          'disable-timeout': E('Ennyi mp múlva visszakapcsol', '<10–3600>', szam(10, 3600)),
+        }),
+      }),
+    }),
+    'routing-options': K('Útválasztási alapbeállítások', {
+      static: statikusSema(elotag4, halozat4, ip4, logikai, logikaiAlak),
     }),
   });
 }
@@ -98,10 +145,26 @@ const EXEC = {
   show: K('Információ megjelenítése', {
     configuration: K('Az érvényes konfiguráció', {}, { vege: true }),
     vlans: K('VLAN-ok és portjaik', {}, { vege: true }),
-    'ethernet-switching': K('Kapcsolási adatok', { table: K('MAC-cím-tábla', {}, { vege: true }) }),
+    'ethernet-switching': K('Kapcsolási adatok', {
+      table: K('MAC-cím-tábla', {}, { vege: true }),
+      interface: K('Portok a kapcsolásban', {}, { vege: true }),
+    }),
     interfaces: K('Interfészek', { terse: K('Rövid összefoglaló', {}, { vege: true }) }),
+    'spanning-tree': K('Feszítőfa', { bridge: F('A híd és a gyökér adatai'), interface: F('Portszerepek és állapotok') }),
+    lacp: K('LACP', { interfaces: F('A kötegek tagjai') }),
+    route: ROUTER_EXEC.show.gyerekek.route,
+    arp: ROUTER_EXEC.show.gyerekek.arp,
   }),
-  clear: K('Törlés', { 'ethernet-switching': K('Kapcsolási adatok', { table: K('A tanult MAC-címek törlése', {}, { vege: true }) }) }),
+  ping: ROUTER_EXEC.ping,
+  traceroute: ROUTER_EXEC.traceroute,
+  clear: K('Törlés', {
+    'ethernet-switching': K('Kapcsolási adatok', { table: K('A tanult MAC-címek törlése', {}, { vege: true }) }),
+    error: K('Hibaállapot törlése', {
+      bpdu: K('BPDU-blokkolás', {
+        interface: K('Port visszakapcsolása', { '*': V('<interface-name>', 'Port, pl. ge-0/0/10', (x) => /^(ge|xe)-0\/[01]\/\d+(\.0)?$/.test(x), {}, { vege: true }) }),
+      }),
+    }),
+  }),
   configure: K('Belépés a konfigurációs módba', {}, { vege: true }),
   quit: K('Kilépés', {}, { vege: true }),
   exit: K('Kilépés', {}, { vege: true }),
@@ -250,8 +313,22 @@ export class JunosMunkamenet {
       default:
         break;
     }
-    if (router) return routerParancs(sw, ut);
+    if (router || ['ping', 'traceroute'].includes(ut[0]) || ['route', 'arp'].includes(ut[1])) return routerParancs(sw, ut);
+    if (ut[0] === 'clear' && ut[1] === 'error') {
+      const p = sw.portok.find((x) => x.nev === ut[4].replace(/\.0$/, ''));
+      if (!p) return ['error: interface not found'];
+      bpduHibaTorol(sw, p);
+      return [];
+    }
     switch (k) {
+      case 'show spanning-tree bridge':
+        return showSpanningBridge(sw);
+      case 'show spanning-tree interface':
+        return showSpanningInterface(sw);
+      case 'show lacp interfaces':
+        return showLacp(sw);
+      case 'show ethernet-switching interface':
+        return showEthernetInterfaces(sw);
       case 'show vlans':
         return showVlans(sw);
       case 'show ethernet-switching table':

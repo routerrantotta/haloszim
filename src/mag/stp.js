@@ -288,7 +288,7 @@ export function bpdufilterBe(sw, p) {
 function sebesseg(p) {
   if (p.logikai) return p.osszSebesseg || 100;
   if (p.tipus === 'FastEthernet') return 100;
-  if (p.tipus === 'sfp-sfpplus') return 10000;
+  if (p.tipus === 'sfp-sfpplus' || p.tipus === 'xe') return 10000;
   return 1000;
 }
 
@@ -845,6 +845,8 @@ function errDisable(h, sw, p, ok) {
   p.errdisIdo = ido(sw);
   p.leallitva = true;
   h.portValtozott(sw, p);
+  // A Junos nem ír a konzolra: a szimulátor saját megjegyzése jelzi a letiltást.
+  if (sw.gyarto === 'juniper') h.esemeny({ tipus: 'naplo', eszkoz: sw, sor: `[Szimulátor] ${nev}: BPDU érkezett egy védett portra, a switch letiltotta (bpdu-block).` });
 }
 
 /** Az err-disable állapot törlése (no shutdown). */

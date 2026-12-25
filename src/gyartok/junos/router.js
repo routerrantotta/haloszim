@@ -11,36 +11,54 @@ import {
   pingFolyamat, traceFolyamat,
 } from './kimenetek-router.js';
 
-const K = (sugo, gyerekek = {}, egyeb = {}) => ({ sugo, gyerekek, ...egyeb });
-const V = (nev, sugo, jo, gyerekek = {}, egyeb = {}) => {
+export const K = (sugo, gyerekek = {}, egyeb = {}) => ({ sugo, gyerekek, ...egyeb });
+export const V = (nev, sugo, jo, gyerekek = {}, egyeb = {}) => {
   const { alak, ...tobbi } = egyeb;
   return { sugo, gyerekek, valtozo: { nev, jo, alak }, ...tobbi };
 };
 /** Egyetlen értéket váró kulcsszó: „vlan-id <id>”. */
-const E = (sugo, nev, jo, alak) => K(sugo, { '*': V(nev, sugo, jo, {}, { vege: true, alak }) }, { egyErtek: true });
+export const E = (sugo, nev, jo, alak) => K(sugo, { '*': V(nev, sugo, jo, {}, { vege: true, alak }) }, { egyErtek: true });
 /** Kapcsoló (érték nélküli kulcsszó). */
-const F = (sugo) => K(sugo, {}, { vege: true });
+export const F = (sugo) => K(sugo, {}, { vege: true });
 
 // ---------------------------------------------------------------------------
 // Értékek ellenőrzése
 // ---------------------------------------------------------------------------
 
-const nevJo = (s) => /^[A-Za-z_][\w-]{0,63}$/.test(s);
-const szam = (min, max) => (s) => /^\d+$/.test(s) && +s >= min && +s <= max;
-const ip4 = (s) => /^\d+\.\d+\.\d+\.\d+$/.test(s) && ipSzam(s) !== null;
+export const nevJo = (s) => /^[A-Za-z_][\w-]{0,63}$/.test(s);
+export const szam = (min, max) => (s) => /^\d+$/.test(s) && +s >= min && +s <= max;
+export const ip4 = (s) => /^\d+\.\d+\.\d+\.\d+$/.test(s) && ipSzam(s) !== null;
 const ip6 = (s) => s.includes(':') && !!ipv6Elemez(s);
 const elotag = (ip, max) => (s) => {
   const [c, h, tobb] = s.split('/');
   return tobb === undefined && h !== undefined && ip(c) && szam(0, max)(h);
 };
-const elotag4 = elotag(ip4, 32);
+export const elotag4 = elotag(ip4, 32);
 const elotag6 = elotag(ip6, 128);
-const halozat4 = (s) => { const [c, h] = s.split('/'); return `${ipSzoveg(halozatSzam(ipSzam(c), +h))}/${+h}`; };
+export const halozat4 = (s) => { const [c, h] = s.split('/'); return `${ipSzoveg(halozatSzam(ipSzam(c), +h))}/${+h}`; };
 const halozat6 = (s) => { const [c, h] = s.split('/'); return `${ipv6Szoveg(ipv6Halozat(ipv6Elemez(c), +h))}/${+h}`; };
 const cim6 = (s) => { const [c, h] = s.split('/'); return h === undefined ? ipv6Szoveg(ipv6Elemez(c)) : `${ipv6Szoveg(ipv6Elemez(c))}/${+h}`; };
 const teruletJo = (s) => ip4(s) || szam(0, 4294967295)(s);
 const terulet = (s) => (/^\d+$/.test(s) ? ipSzoveg(Number(s)) : ipSzoveg(ipSzam(s)));
 const savszelJo = (s) => /^\d+[kmg]?$/i.test(s);
+
+/** routing-options static: a router és az EX switch közös sémája. */
+export const statikusSema = (jo, alak, cim, logikai, logikaiAlak) => K('Statikus útvonalak', {
+    route: K('Célhálózat', {
+      '*': V('<cél/hossz>', 'Célhálózat előtaghosszal', jo, {
+        'next-hop': K('Következő ugrás (cím vagy interfész)', {
+          '*': V('<cím>', 'A következő router címe', (s) => cim(s) || logikai(s), {}, { vege: true, alak: (s) => (cim(s) ? (s.includes(':') ? cim6(s) : s) : logikaiAlak(s)) }),
+        }, { lista: true }),
+        'qualified-next-hop': K('Következő ugrás saját preferenciával (tartalék)', {
+          '*': V('<cím>', 'A tartalék következő router címe', cim, {
+            preference: E('Preferencia (kisebb = jobb; alapból 5)', '<szám>', szam(0, 4294967295)),
+            interface: E('Kimenő interfész (link-local címnél kötelező)', '<interfész>', logikai, logikaiAlak),
+          }, { alak: (s) => (s.includes(':') ? cim6(s) : s) }),
+        }),
+        preference: E('Az útvonal preferenciája (alapból 5)', '<szám>', szam(0, 4294967295)),
+      }, { alak, hianyos: true }),
+    }),
+  });
 
 /** A router konfigurációs sémafája. */
 export function routerSema(r) {
@@ -62,22 +80,7 @@ export function routerSema(r) {
     }, { vege: true }),
   });
 
-  const statikus = (jo, alak, cim) => K('Statikus útvonalak', {
-    route: K('Célhálózat', {
-      '*': V('<cél/hossz>', 'Célhálózat előtaghosszal', jo, {
-        'next-hop': K('Következő ugrás (cím vagy interfész)', {
-          '*': V('<cím>', 'A következő router címe', (s) => cim(s) || logikai(s), {}, { vege: true, alak: (s) => (cim(s) ? (s.includes(':') ? cim6(s) : s) : logikaiAlak(s)) }),
-        }, { lista: true }),
-        'qualified-next-hop': K('Következő ugrás saját preferenciával (tartalék)', {
-          '*': V('<cím>', 'A tartalék következő router címe', cim, {
-            preference: E('Preferencia (kisebb = jobb; alapból 5)', '<szám>', szam(0, 4294967295)),
-            interface: E('Kimenő interfész (link-local címnél kötelező)', '<interfész>', logikai, logikaiAlak),
-          }, { alak: (s) => (s.includes(':') ? cim6(s) : s) }),
-        }),
-        preference: E('Az útvonal preferenciája (alapból 5)', '<szám>', szam(0, 4294967295)),
-      }, { alak, hianyos: true }),
-    }),
-  });
+  const statikus = (jo, alak, cim) => statikusSema(jo, alak, cim, logikai, logikaiAlak);
 
   const teruletAg = (v6) => K('OSPF-terület', {
     '*': V('<area-id>', 'pl. 0.0.0.0 vagy 1', teruletJo, {

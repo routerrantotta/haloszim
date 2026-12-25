@@ -123,6 +123,11 @@ export const STP_CELOK = {
       return { ok: true, megjegyzes: `${c.eszkoz} ${p.nev}: edge=yes` };
     }
     if (p.mod === 'trunk') return { ok: false, megjegyzes: `${c.eszkoz} ${rovid(p.nev)}: trunk porton a PortFast nem hat (access port kell).` };
+    if (sw.gyarto === 'juniper') {
+      return edgeBeallitva(sw, p)
+        ? { ok: true, megjegyzes: `${c.eszkoz} ${p.nev}: edge` }
+        : { ok: false, megjegyzes: `${c.eszkoz} ${p.nev}: a port nincs edge-nek beállítva (set protocols rstp interface ${p.nev} edge).` };
+    }
     if (!edgeBeallitva(sw, p)) return { ok: false, megjegyzes: `${c.eszkoz} ${rovid(p.nev)}: nincs PortFast (spanning-tree portfast, vagy globálisan portfast default).` };
     return { ok: true, megjegyzes: `${c.eszkoz} ${rovid(p.nev)}: PortFast be` };
   },
@@ -130,6 +135,11 @@ export const STP_CELOK = {
   'stp-guard'(f, c) {
     const sw = f.eszkoz(c.eszkoz);
     const st = sw.stp;
+    if (sw.gyarto === 'juniper' && c.vedelem === 'errdisable-recovery') {
+      return st.errdisable.bpduguard
+        ? { ok: true, megjegyzes: `${c.eszkoz}: bpdu-block disable-timeout ${st.errdisable.idokoz}` }
+        : { ok: false, megjegyzes: `${c.eszkoz}: a letiltott port nem kapcsol vissza magától (set protocols layer2-control bpdu-block disable-timeout …).` };
+    }
     const glob = {
       'portfast-default': [st.portfastAlap, 'spanning-tree portfast default'],
       'bpduguard-default': [st.bpduguardAlap, 'spanning-tree portfast bpduguard default'],
@@ -142,6 +152,9 @@ export const STP_CELOK = {
     }
     const p = port(sw, c.port);
     const cfg = st.portok[p.nev] || {};
+    if (sw.gyarto === 'juniper' && c.vedelem === 'bpduguard' && !bpduguardBe(sw, p)) {
+      return { ok: false, megjegyzes: `${c.eszkoz} ${p.nev}: nincs BPDU-védelem (set protocols rstp bpdu-block-on-edge, és a port legyen edge).` };
+    }
     const be = {
       bpduguard: () => bpduguardBe(sw, p),
       bpdufilter: () => bpdufilterBe(sw, p),
@@ -151,7 +164,9 @@ export const STP_CELOK = {
     if (!be) throw new Error(`Ismeretlen STP-védelem: ${c.vedelem}`);
     const nev = sw.gyarto === 'mikrotik' ? p.nev : rovid(p.nev);
     if (!be()) {
-      const mit = sw.gyarto === 'mikrotik' ? 'bpdu-guard=yes' : { bpduguard: 'spanning-tree bpduguard enable', bpdufilter: 'spanning-tree bpdufilter enable', rootguard: 'spanning-tree guard root', loopguard: 'spanning-tree guard loop' }[c.vedelem];
+      const mit = sw.gyarto === 'juniper'
+        ? { bpdufilter: 'protocols rstp interface … disable', rootguard: 'protocols rstp interface … no-root-port', loopguard: 'protocols rstp interface … bpdu-timeout-action block' }[c.vedelem]
+        : sw.gyarto === 'mikrotik' ? 'bpdu-guard=yes' : { bpduguard: 'spanning-tree bpduguard enable', bpdufilter: 'spanning-tree bpdufilter enable', rootguard: 'spanning-tree guard root', loopguard: 'spanning-tree guard loop' }[c.vedelem];
       return { ok: false, megjegyzes: `${c.eszkoz} ${nev}: nincs bekapcsolva a(z) ${c.vedelem} (${mit}).` };
     }
     return { ok: true, megjegyzes: `${c.eszkoz} ${nev}: ${c.vedelem} be` };
@@ -198,7 +213,7 @@ export const STP_CELOK = {
     if (!vart) {
       const rossz = portok.filter((p) => allapot(p).most);
       return rossz.length
-        ? { ok: false, megjegyzes: `${c.eszkoz} ${kiir(rossz[0])}: le van tiltva a BPDU Guard miatt${mt ? ' (disabled=no)' : ' (shutdown, majd no shutdown; vagy errdisable recovery)'}.` }
+        ? { ok: false, megjegyzes: `${c.eszkoz} ${kiir(rossz[0])}: le van tiltva a BPDU Guard miatt${mt ? ' (disabled=no)' : sw.gyarto === 'juniper' ? ' (clear error bpdu interface …)' : ' (shutdown, majd no shutdown; vagy errdisable recovery)'}.` }
         : { ok: true, megjegyzes: `${c.eszkoz} ${lista}: működik, nincs letiltva` };
     }
     // „volt”: elég, ha a BPDU Guard legalább egyszer működésbe lépett (az errdisable recovery visszakapcsolhatta a portot)
@@ -213,7 +228,8 @@ export const STP_CELOK = {
     if (sw.gyarto === 'mikrotik') {
       const m = c.mst ? sw.stp.mstiK.find((x) => x.id === c.mst) : null;
       van = m && m.prio !== undefined ? m.prio : sw.stp.prio;
-    } else if (c.mst !== undefined) van = sw.stp.mstPrio[c.mst] !== undefined ? sw.stp.mstPrio[c.mst] : 32768;
+    } else if (sw.gyarto === 'juniper') van = sw.stp.mstPrio[0] !== undefined ? sw.stp.mstPrio[0] : 32768;
+    else if (c.mst !== undefined) van = sw.stp.mstPrio[c.mst] !== undefined ? sw.stp.mstPrio[c.mst] : 32768;
     else {
       const v = c.vlan === undefined ? 1 : c.vlan;
       van = sw.stp.vlanPrio[v] !== undefined ? sw.stp.vlanPrio[v] : 32768;

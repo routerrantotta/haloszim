@@ -2,6 +2,7 @@
  * Junos-szerű kimenetek: a konfiguráció kapcsos zárójeles és „set” alakja, az összevetés és a show parancsok.
  * A formák forrásai: docs/forrasok.md (valódi eszközön még nincsenek ellenőrizve).
  */
+import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
 const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'probe', 'test', 'policy',
@@ -16,7 +17,7 @@ export function setSorok(sorok) {
   return rendez(sorok).map((s) => `set ${s.map(szoveg).join(' ')}`);
 }
 
-const FELSO = ['system', 'services', 'interfaces', 'routing-options', 'protocols', 'policy-options', 'vlans'];
+const FELSO = ['system', 'chassis', 'services', 'interfaces', 'routing-options', 'protocols', 'policy-options', 'vlans'];
 
 function rendez(sorok) {
   const rang = (s) => (FELSO.indexOf(s[0]) + 1) || 99;
@@ -41,7 +42,8 @@ function fa(sorok) {
 const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id', 'router-id', 'next-hop',
   'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
-  'then', 'route-filter']);
+  'then', 'route-filter', 'l3-interface', 'bridge-priority', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
+  'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp']);
 
 /** Egy csomópont kiírása (tagoló jelekkel). */
 function ir(k, gy, behuzas, jel, ki) {
@@ -114,7 +116,7 @@ export function showVlans(sw) {
   const ki = ['', 'Routing instance        VLAN name             Tag          Interfaces'];
   const szamok = Object.keys(sw.vlanok).map(Number).sort((a, b) => a - b);
   for (const v of szamok) {
-    const portok = sw.portok.filter((p) => (p.mod === 'trunk'
+    const portok = sw.portok.filter((p) => !p.routed && (p.mod === 'trunk'
       ? (!p.engedett || p.engedett.includes(v)) : p.accessVlan === v));
     // Egy gyári switchen 28 port lenne a default VLAN-ban: csak a bekötöttek látszanak.
     const eloPortok = portok.filter((p) => p.fent);
@@ -139,11 +141,16 @@ export function showMacTabla(sw, tabla, mac) {
 
 export function showInterfacesTerse(sw) {
   const ki = ['Interface               Admin Link Proto    Local                 Remote'];
+  const sor = (nev, admin, link, proto = '', cim = '') => ki.push(`${nev.padEnd(24)}${admin.padEnd(6)}${link.padEnd(5)}${proto.padEnd(9)}${cim}`.trimEnd());
   for (const p of sw.portok) {
     const admin = p.leallitva ? 'down' : 'up';
     const link = p.fent ? 'up' : 'down';
-    ki.push(`${p.nev.padEnd(24)}${admin.padEnd(6)}${link}`);
-    if (p.fent) ki.push(`${(p.nev + '.0').padEnd(24)}${'up'.padEnd(6)}${'up'.padEnd(5)}eth-switch`);
+    sor(p.nev, admin, link);
+    if (p.csatorna) sor(`${p.nev}.0`, admin, p.ecAllapot === 'P' ? 'up' : 'down', 'aenet', `--> ${p.csatorna.po}.0`);
+    else if (p.routed) sor(`${p.nev}.0`, admin, link, 'inet', p.ip ? `${p.ip}/${prefixHossz(p.maszk)}` : '');
+    else if (p.fent) sor(`${p.nev}.0`, admin, 'up', 'eth-switch');
   }
+  if (sw.sviK.length) sor('irb', 'up', 'up');
+  for (const s of sw.sviK) sor(s.nev, s.leallitva ? 'down' : 'up', s.fent ? 'up' : 'down', 'inet', s.ip ? `${s.ip}/${prefixHossz(s.maszk)}` : '');
   return ki;
 }

@@ -12,7 +12,12 @@ import { ujSwitch2960 } from './switch.js';
 import { macNevbol } from '../mag/ethernet.js';
 import { portValtozott } from '../mag/halozat.js';
 import { macTorolPort } from '../mag/kapcsolas.js';
-import { ujStp } from '../mag/stp.js';
+import { ujStp, stpValtozott } from '../mag/stp.js';
+import { l3PortKeszit, ujSvi } from '../mag/l3.js';
+import { csatornaValtozott } from '../mag/etherchannel.js';
+import { szomszedTorol } from '../mag/router.js';
+import { maszkSzoveg } from '../mag/ip.js';
+import { statikusUtak } from './junos-router.js';
 
 function ujPort(tipus, szam, hostname) {
   const nev = `${tipus}-${szam}`;
@@ -29,6 +34,8 @@ function ujPort(tipus, szam, hostname) {
     nonegotiate: true,
     mac: macNevbol(`switch:${hostname}:${nev}`),
     fent: false,
+    routed: false,
+    csatorna: null,
   };
 }
 
@@ -43,7 +50,14 @@ export function ujEx2300(beallitasok = {}) {
   for (let i = 0; i < 24; i++) sw.portok.push(ujPort('ge', `0/0/${i}`, hostname));
   for (let i = 0; i < 4; i++) sw.portok.push(ujPort('xe', `0/1/${i}`, hostname));
   sw.stp = ujStp('cisco');
-  const alap = [['system', 'host-name', hostname], ['vlans', 'default', 'vlan-id', '1']];
+  Object.assign(sw.stp, { mod: 'rstp', koltsegMod: 'hosszu' }); // a Junos gyárilag RSTP-t futtat, hosszú költségekkel
+  // Az EX switch routol is (IRB, routolt port): ugyanazok a mezők, mint a Cisco L3 switchen.
+  Object.assign(sw, {
+    l3: true, ipRouting: true, sviK: [], arpTabla: {}, ndTabla: {}, statikus: [], statikus6: [], ipv6Routing: false,
+    rip: null, ripng: {}, ospf: null, ospf6: null, eigrp: null, eigrp6: null, bgp: null, debug: { rip: false, ripng: false },
+  });
+  for (const p of sw.portok) l3PortKeszit(p);
+  const alap = [['system', 'host-name', hostname], ['protocols', 'rstp', 'interface', 'all'], ['vlans', 'default', 'vlan-id', '1']];
   sw.junos = { ervenyes: alap, jelolt: alap.map((s) => [...s]), elozmeny: [], megerosites: null };
   return sw;
 }
@@ -72,6 +86,18 @@ function vlanSzam(sorok, tag) {
 }
 
 const ESW = ['unit', '0', 'family', 'ethernet-switching'];
+const van = (c, ...ut) => alatta(c, ut).length > 0;
+
+/** „ge-0/0/0.0” → „ge-0/0/0” (a protokolloknál mindkét alak jó). */
+const egysegNelkul = (n) => n.replace(/\.0$/, '');
+
+/** Az ae kötegek, amelyek a chassis device-count alapján létrejönnek, és van beállításuk. */
+function aeNevek(c) {
+  const db = Number(ertek(c, 'chassis', 'aggregated-devices', 'ethernet', 'device-count') || 0);
+  const nevekIfes = nevek(c, 'interfaces').filter((n) => /^ae\d+$/.test(n));
+  const tagoktol = nevek(c, 'interfaces').map((n) => ertek(c, 'interfaces', n, 'ether-options', '802.3ad')).filter(Boolean);
+  return [...new Set([...nevekIfes, ...tagoktol])].filter((n) => Number(n.slice(2)) < db).sort();
+}
 
 /** A commit ellenőrzése: a hibák listája (üres = rendben). */
 export function ellenorzes(sorok) {
@@ -93,8 +119,144 @@ export function ellenorzes(sorok) {
     if (!trunk && (tagok.length > 1 || tagok[0] === 'all')) {
       hibak.push(hely, '  Access interface cannot have more than one vlan member');
     }
+    if (p !== 'irb' && van(sorok, 'interfaces', p, ...ESW) && van(sorok, 'interfaces', p, 'unit', '0', 'family', 'inet')) {
+      hibak.push(`[edit interfaces ${p} unit 0 family]`, '  family ethernet-switching and family inet cannot be configured together');
+    }
+    const ae = ertek(sorok, 'interfaces', p, 'ether-options', '802.3ad');
+    if (ae && van(sorok, 'interfaces', p, 'unit')) {
+      hibak.push(`[edit interfaces ${p}]`, `  logical units are not allowed on a member of ${ae} (delete interfaces ${p} unit 0)`);
+    }
+  }
+  const prio = ertek(sorok, 'protocols', 'rstp', 'bridge-priority');
+  if (prio !== undefined && prioritas(prio) % 4096) {
+    hibak.push('[edit protocols rstp bridge-priority]', '  Bridge priority must be a multiple of 4k');
   }
   return hibak;
+}
+
+/** „4k” → 4096, „8192” → 8192. */
+export function prioritas(s) {
+  return /k$/i.test(s) ? Number(s.slice(0, -1)) * 1024 : Number(s);
+}
+
+/** Egy kapcsoló- vagy routolt port (fizikai vagy ae) beállításai a konfigurációból. */
+function portErtekek(c, p) {
+  const ut = ['interfaces', p.nev];
+  const inet = ertek(c, ...ut, 'unit', '0', 'family', 'inet', 'address');
+  const tag = !!ertek(c, ...ut, 'ether-options', '802.3ad'); // köteg tagja: önmagában nem kapcsol
+  const routed = tag || van(c, ...ut, 'unit', '0', 'family', 'inet');
+  const mod = !routed && ertek(c, ...ut, ...ESW, 'interface-mode') === 'trunk' ? 'trunk' : 'access';
+  const tagok = alatta(c, [...ut, ...ESW, 'vlan', 'members']).map((s) => s[s.length - 1]);
+  const nativ = ertek(c, ...ut, 'native-vlan-id');
+  const [cim, h] = inet ? inet.split('/') : ['', ''];
+  return {
+    mod,
+    routed,
+    ip: cim,
+    maszk: inet ? maszkSzoveg(h === undefined ? 32 : Number(h)) : '',
+    leallitva: van(c, ...ut, 'disable') || !!p.errdisabled,
+    accessVlan: mod === 'access' && tagok.length ? vlanSzam(c, tagok[0]) : 1,
+    engedett: mod === 'trunk' && !tagok.includes('all') ? tagok.map((t) => vlanSzam(c, t)).sort((a, b) => a - b) : null,
+    nativVlan: mod === 'trunk' && nativ !== undefined ? Number(nativ) : null,
+  };
+}
+
+/** Az ae logikai portok és a tagságok összehangolása. Visszaadja, változott-e valami. */
+function kotegek(sw, c) {
+  const kell = aeNevek(c);
+  const elotte = JSON.stringify([sw.portok.filter((p) => p.logikai).map((p) => [p.nev, p.lacp, p.minLinks]),
+    sw.portok.map((p) => (p.csatorna ? p.csatorna.po : ''))]);
+  for (const p of sw.portok.filter((x) => x.logikai && !kell.includes(x.nev))) {
+    macTorolPort(sw, p.nev);
+    szomszedTorol(sw, p.nev);
+  }
+  sw.portok = sw.portok.filter((p) => !p.logikai || kell.includes(p.nev));
+  for (const nev of kell) {
+    let po = sw.portok.find((p) => p.nev === nev);
+    if (!po) {
+      po = {
+        ...ujPort('ae', nev.slice(2), sw.hostname), nev, rovid: nev, szam: nev.slice(2), logikai: true,
+        tagok: [], errdisabled: null, mac: macNevbol(`ae:${sw.hostname}:${nev}`),
+      };
+      l3PortKeszit(po);
+      sw.portok.push(po);
+    }
+    const ut = ['interfaces', nev, 'aggregated-ether-options'];
+    po.lacp = van(c, ...ut, 'lacp', 'passive') ? 'passive' : van(c, ...ut, 'lacp') ? 'active' : null;
+    po.minLinks = Number(ertek(c, ...ut, 'minimum-links') || 1);
+  }
+  for (const p of sw.portok) {
+    if (p.logikai) continue;
+    const ae = ertek(c, 'interfaces', p.nev, 'ether-options', '802.3ad');
+    const uj = ae && kell.includes(ae) ? { po: ae } : null;
+    if ((p.csatorna && p.csatorna.po) !== (uj && uj.po)) {
+      p.csatorna = uj;
+      p.csatornaBe = false;
+      p.ecAllapot = undefined;
+    }
+  }
+  return elotte !== JSON.stringify([sw.portok.filter((p) => p.logikai).map((p) => [p.nev, p.lacp, p.minLinks]),
+    sw.portok.map((p) => (p.csatorna ? p.csatorna.po : ''))]);
+}
+
+/** irb.N interfészek (Cisco: SVI): az a VLAN, amelyiknek az l3-interface-e rájuk mutat. */
+function irbk(sw, c) {
+  const uj = [];
+  for (const u of nevek(c, 'interfaces', 'irb', 'unit')) {
+    const nev = `irb.${u}`;
+    const vlanNev = nevek(c, 'vlans').find((n) => ertek(c, 'vlans', n, 'l3-interface') === nev);
+    const vlan = vlanNev === undefined ? null : vlanSzam(c, vlanNev);
+    let s = sw.sviK.find((x) => x.nev === nev);
+    if (!s) {
+      s = ujSvi(sw, vlan);
+      Object.assign(s, { nev, rovid: nev, tipus: 'irb', szam: u });
+    }
+    s.vlan = vlan;
+    const inet = ertek(c, 'interfaces', 'irb', 'unit', u, 'family', 'inet', 'address');
+    const [cim, h] = inet ? inet.split('/') : ['', ''];
+    if (s.ip !== cim) szomszedTorol(sw, nev);
+    s.ip = cim;
+    s.maszk = inet ? maszkSzoveg(h === undefined ? 32 : Number(h)) : '';
+    s.leallitva = van(c, 'interfaces', 'irb', 'disable') || van(c, 'interfaces', 'irb', 'unit', u, 'disable');
+    uj.push(s);
+  }
+  for (const s of sw.sviK) if (!uj.includes(s)) szomszedTorol(sw, s.nev);
+  sw.sviK = uj.sort((a, b) => Number(a.szam) - Number(b.szam));
+}
+
+/** protocols rstp + layer2-control → a motor STP-beállításai. */
+function feszitofa(sw, c) {
+  const st = sw.stp;
+  const r = ['protocols', 'rstp'];
+  const elotte = JSON.stringify([st.mod, st.mstPrio, st.portok, st.errdisable]);
+  st.mod = !van(c, ...r) || van(c, ...r, 'disable') ? 'none' : van(c, ...r, 'force-version') ? 'stp' : 'rstp';
+  const prio = ertek(c, ...r, 'bridge-priority');
+  st.mstPrio = prio === undefined ? {} : { 0: prioritas(prio) };
+  const l2 = ['protocols', 'layer2-control', 'bpdu-block'];
+  const ido = ertek(c, ...l2, 'disable-timeout');
+  st.errdisable = { bpduguard: ido !== undefined, idokoz: Number(ido || 300) };
+  const blokkEdge = van(c, ...r, 'bpdu-block-on-edge');
+  const vedett = nevek(c, ...l2, 'interface').map(egysegNelkul);
+  st.portok = {};
+  const beallitott = new Map(nevek(c, ...r, 'interface').map((n) => [egysegNelkul(n), [...r, 'interface', n]]));
+  for (const p of sw.portok) {
+    const ut = beallitott.get(p.nev);
+    const x = {};
+    if (ut) {
+      if (van(c, ...ut, 'edge')) x.portfast = true;
+      if (van(c, ...ut, 'no-root-port')) x.rootguard = true;
+      if (van(c, ...ut, 'bpdu-timeout-action', 'block')) x.loopguard = true;
+      if (van(c, ...ut, 'disable')) x.bpdufilter = true;
+      const koltseg = ertek(c, ...ut, 'cost');
+      if (koltseg !== undefined) x.koltseg = Number(koltseg);
+      const pp = ertek(c, ...ut, 'priority');
+      if (pp !== undefined) x.portPrio = Number(pp);
+      if (ertek(c, ...ut, 'mode') === 'shared') x.linkTipus = 'osztott';
+    }
+    if ((blokkEdge && x.portfast) || vedett.includes(p.nev)) x.bpduguard = true;
+    if (Object.keys(x).length) st.portok[p.nev] = x;
+  }
+  return elotte !== JSON.stringify([st.mod, st.mstPrio, st.portok, st.errdisable]);
 }
 
 /** Az érvényes konfiguráció alkalmazása a switchre (csak ami változott, az hat a hálózatra). */
@@ -109,27 +271,34 @@ export function alkalmaz(sw) {
   const regiVlanok = Object.keys(sw.vlanok).join();
   sw.vlanok = vlanok;
   const vlanValtozott = regiVlanok !== Object.keys(vlanok).join();
+  const kotegValtozott = kotegek(sw, c);
+  let stpKell = kotegValtozott || vlanValtozott;
+  const kulcs = (x) => JSON.stringify([x.mod, x.routed, x.leallitva, x.accessVlan, x.engedett, x.nativVlan]);
   for (const p of sw.portok) {
-    const ut = ['interfaces', p.nev];
-    const mod = ertek(c, ...ut, ...ESW, 'interface-mode') === 'trunk' ? 'trunk' : 'access';
-    const tagok = alatta(c, [...ut, ...ESW, 'vlan', 'members']).map((s) => s[s.length - 1]);
-    const nativ = ertek(c, ...ut, 'native-vlan-id');
-    const uj = {
-      mod,
-      leallitva: alatta(c, [...ut, 'disable']).length > 0,
-      accessVlan: mod === 'access' && tagok.length ? vlanSzam(c, tagok[0]) : 1,
-      engedett: mod === 'trunk' && !tagok.includes('all') ? tagok.map((t) => vlanSzam(c, t)).sort((a, b) => a - b) : null,
-      nativVlan: mod === 'trunk' && nativ !== undefined ? Number(nativ) : null,
-    };
-    p.leiras = ertek(c, ...ut, 'description') || '';
-    const kulcs = (x) => JSON.stringify([x.mod, x.leallitva, x.accessVlan, x.engedett, x.nativVlan]);
+    const uj = portErtekek(c, p);
+    p.leiras = ertek(c, 'interfaces', p.nev, 'description') || '';
     const valtozott = kulcs(p) !== kulcs(uj);
     const kapcsolt = p.leallitva !== uj.leallitva;
+    if (p.ip !== uj.ip || p.routed !== uj.routed) szomszedTorol(sw, p.nev);
+    if (p.routed !== uj.routed) stpKell = true;
     Object.assign(p, uj);
     if (valtozott || vlanValtozott) macTorolPort(sw, p.nev);
     if (kapcsolt) portValtozott(sw, p);
   }
+  irbk(sw, c);
+  statikusUtak(sw, c);
+  if (feszitofa(sw, c)) stpKell = true;
+  if (sw.portok.some((p) => p.logikai) || kotegValtozott) csatornaValtozott(sw);
+  if (stpKell) stpValtozott(sw);
   if (sw.halozat) sw.halozat.esemeny({ tipus: 'allapot' });
+}
+
+/** clear error bpdu interface: a bpdu-block miatt letiltott port visszakapcsolása. */
+export function bpduHibaTorol(sw, p) {
+  if (!p.errdisabled) return;
+  p.errdisabled = null;
+  p.leallitva = van(sw.junos.ervenyes, 'interfaces', p.nev, 'disable');
+  if (!p.leallitva) portValtozott(sw, p);
 }
 
 const masol = (sorok) => sorok.map((s) => [...s]);

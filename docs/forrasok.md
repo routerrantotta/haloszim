@@ -670,3 +670,13 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
   csak `default-metric` megadásakor.
 - Ellenőrizendő egyszerűsítések: ECMP valódi eszközön `load-balance` házirendet kíván; `clear ospf neighbor`
   a szimulátorban a teljes folyamatot újraindítja.
+
+## v0.35, Junos-szerű switch: IRB, RSTP, LACP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- RSTP beállítási ágak, `bpdu-block-on-edge`, `layer2-control bpdu-block disable-timeout`,
+  `clear error bpdu interface`: a gyártó nyilvános dokumentációjának (juniper.net, STP témakör) megnevezései alapján,
+  saját megfogalmazású súgóval.
+- IRB, routolt port, `aggregated-devices`, `802.3ad`, `aggregated-ether-options`: emlékezetből.
+- Kimenetek (`show spanning-tree bridge|interface`, `show lacp interfaces`, `show interfaces terse` irb / ae / aenet
+  sorai, `show ethernet-switching interface`): emlékezetből.
+- Alapértékek: RSTP gyárilag be, költség 1G = 20000, 10G = 2000, prioritás 32768.

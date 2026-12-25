@@ -16,8 +16,9 @@
 import { poKeres, tagokKonfig, protoCsalad, tagProto, ALAP_HASH } from '../mag/etherchannel.js';
 import { maszkSzoveg } from '../mag/ip.js';
 
-const poNev = (sw, po) => (sw.gyarto === 'mikrotik' ? String(po) : `Port-channel${po}`);
-const poSzoveg = (sw, po) => (sw.gyarto === 'mikrotik' ? `bond „${po}”` : `Po${po}`);
+// MikroTiken a bond neve, Junoson az ae interfész neve a „po”; Ciscón a Port-channel száma.
+const poNev = (sw, po) => (sw.gyarto === 'cisco' || !sw.gyarto ? `Port-channel${po}` : String(po));
+const poSzoveg = (sw, po) => (sw.gyarto === 'mikrotik' ? `bond „${po}”` : sw.gyarto === 'juniper' ? String(po) : `Po${po}`);
 const rovid = (nev) => nev.replace(/^FastEthernet/, 'Fa').replace(/^GigabitEthernet/, 'Gi').replace(/^TenGigabitEthernet/, 'Te');
 const PROTO_NEV = { static: 'statikus (on / balance-xor)', lacp: 'LACP', pagp: 'PAgP' };
 
@@ -30,7 +31,7 @@ export const CSATORNA_CELOK = {
   'ec-csatorna'(f, c) {
     const sw = f.eszkoz(c.eszkoz);
     const { po, hely } = poTag(sw, c);
-    if (!po) return { ok: false, megjegyzes: `${c.eszkoz}: nincs ${hely} (${sw.gyarto === 'mikrotik' ? '/interface bonding add' : 'channel-group'} kell).` };
+    if (!po) return { ok: false, megjegyzes: `${c.eszkoz}: nincs ${hely} (${sw.gyarto === 'mikrotik' ? '/interface bonding add' : sw.gyarto === 'juniper' ? 'device-count és ether-options 802.3ad' : 'channel-group'} kell).` };
     const hibak = [];
     const be = new Set(po.tagok || []);
     for (const t of c.tagok || []) {
@@ -104,7 +105,7 @@ export const CSATORNA_CELOK = {
       if (hibak.length) return { ok: false, megjegyzes: `${c.eszkoz} ${poSzoveg(sw, c.po)}: ${hibak.join('; ')}.` };
       return { ok: true, megjegyzes: `${c.eszkoz} ${poSzoveg(sw, c.po)}: ${c.ip}/${c.hossz}, nem bridge-port.` };
     }
-    if (!po.routed) hibak.push('még kapcsolóport (kell a „no switchport”)');
+    if (!po.routed) hibak.push(sw.gyarto === 'juniper' ? 'még nincs family inet címe' : 'még kapcsolóport (kell a „no switchport”)');
     if (po.ip !== c.ip) hibak.push(po.ip ? `a cím most ${po.ip} (${c.ip} kellene)` : `nincs IP-cím (${c.ip} kellene)`);
     else if (po.maszk !== maszkSzoveg(c.hossz)) hibak.push(`a maszk most ${po.maszk} (${maszkSzoveg(c.hossz)} kellene)`);
     if (po.leallitva) hibak.push('le van kapcsolva');

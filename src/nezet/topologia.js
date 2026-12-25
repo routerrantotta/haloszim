@@ -421,8 +421,10 @@ export class Topologia {
           continue;
         }
         if (eszkoz.gyarto === 'juniper') {
-          const jn = p.leallitva ? 'letiltva (disable)' : !p.fent ? 'nincs kábel' : p.mod === 'trunk' ? 'működik, trunk' : `működik, VLAN ${p.accessVlan}`;
-          pe.cim.textContent = `${p.nev} – ${jn} (mód: ${p.mod})${stpSzoveg}`;
+          const jn = p.errdisabled ? 'letiltva (BPDU-védelem)' : p.leallitva ? 'letiltva (disable)' : !p.fent ? 'nincs kábel'
+            : p.csatorna ? `működik, az ${p.csatorna.po} köteg tagja` : p.routed ? `működik, routolt${p.ip ? ` (${p.ip})` : ''}`
+              : p.mod === 'trunk' ? 'működik, trunk' : `működik, VLAN ${p.accessVlan}`;
+          pe.cim.textContent = `${p.nev} – ${jn}${p.routed ? '' : ` (mód: ${p.mod})`}${stpSzoveg}`;
           continue;
         }
         let allapot;

@@ -317,6 +317,165 @@
       },
     ],
     gyartok: {
+      juniper: {
+        leiras: [
+          'Két épületben egy-egy Juniper EX switch van: MLS1 (LAN1: 192.168.{L1}.0/24) és MLS2 (LAN2: 192.168.{L2}.0/24). A két switch között egyetlen kábel fut. A LAN-ok már készen vannak (VLAN, gépek felé néző port, irb átjáró).',
+          'A feladat: a két switch közötti kapcsolat legyen routolt port, saját IP-címmel (10.0.0.0/30: MLS1 10.0.0.1, MLS2 10.0.0.2). A két LAN egymás hálózatát statikus útvonallal ismeri meg.',
+          'A végén PC1 és PC2 érje el egymást – és a két LAN szórási tartománya maradjon külön.',
+        ],
+        lepesek: [
+          {
+            cel: 'A ge-0/0/23 port mindkét oldalon legyen routolt port a megfelelő címmel (10.0.0.1/30 és 10.0.0.2/30).',
+            parancsok: 'MLS1: `set interfaces ge-0/0/23 unit 0 family inet address 10.0.0.1/30`, `commit`; MLS2: `set interfaces ge-0/0/23 unit 0 family inet address 10.0.0.2/30`, `commit`',
+            tippek: [
+              'Junoson a port attól routolt, hogy `family inet` címet kap (nem `family ethernet-switching`-et).',
+              'A két családot nem lehet egyszerre beállítani ugyanazon az egységen.',
+            ],
+          },
+          {
+            cel: 'Tanítsd meg mindkét switchnek a másik LAN-t statikus útvonallal.',
+            parancsok: 'MLS1: `set routing-options static route 192.168.{L2}.0/24 next-hop 10.0.0.2`; MLS2: `set routing-options static route 192.168.{L1}.0/24 next-hop 10.0.0.1` (mindkettőn `commit`)',
+            tippek: ['A statikus útvonal a `routing-options` alatt van.', 'A next-hop a szomszéd routolt portjának címe, nem a sajátod.'],
+          },
+          {
+            cel: 'PC1 és PC2 kapja meg a címterv szerinti IP-címet, maszkot és átjárót.',
+            parancsok: 'Kattints a PC-re, írd be az adatokat, majd Mentés.',
+            tippek: ['Az átjáró a saját switch irb címe (.1).'],
+          },
+          {
+            cel: 'Győződj meg róla, hogy a két gép eléri egymást, és nézd meg a routing táblát.',
+            parancsok: 'MLS1: `ping 10.0.0.2`, `show route`, `show interfaces terse`; PC1: `ping 192.168.{L2}.10`. Végül: Ellenőrzés.',
+            tippek: ['Először a szomszéd switchet pingeld meg.', 'A „Static/5” sor a statikus útvonal.'],
+          },
+        ],
+        bemutato: [
+          {
+            hol: 'eszkoz',
+            eszkoz: 'MLS1',
+            szoveg: 'Kezdjük az MLS1-gyel: kattints rá.',
+            miert: 'A két switch között egy kábel van. Most routolt port lesz belőle: a két switch routerként beszélget.',
+            kesz: { tipus: 'kivalasztva', eszkoz: 'MLS1' },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'Az MLS1 routolt portja: `configure`, `set interfaces ge-0/0/23 unit 0 family inet address 10.0.0.1/30`, `commit and-quit`.',
+            miert: 'A `family inet` cím teszi a portot routolttá (Ciscón `no switchport` + `ip address`).',
+            be: ['configure', 'set interfaces ge-0/0/23 unit 0 family inet address 10.0.0.1/30', 'commit and-quit'],
+            kesz: { tipus: 'routed-port', eszkoz: 'MLS1', port: 'ge-0/0/23', ip: '10.0.0.1', hossz: 30 },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS2',
+            szoveg: 'Az MLS2 routolt portja: `configure`, `set interfaces ge-0/0/23 unit 0 family inet address 10.0.0.2/30`, `commit and-quit`.',
+            miert: 'A /30-as hálózatban két cím használható, pont elég a két switchnek.',
+            be: ['configure', 'set interfaces ge-0/0/23 unit 0 family inet address 10.0.0.2/30', 'commit and-quit'],
+            kesz: { tipus: 'routed-port', eszkoz: 'MLS2', port: 'ge-0/0/23', ip: '10.0.0.2', hossz: 30 },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'Statikus útvonal az MLS1-en: `configure`, `set routing-options static route 192.168.{L2}.0/24 next-hop 10.0.0.2`, `commit and-quit`.',
+            miert: 'A switch csak a közvetlenül kapcsolt hálózatokat ismeri; a túloldali LAN-t meg kell tanítani.',
+            be: ['configure', 'set routing-options static route 192.168.{L2}.0/24 next-hop 10.0.0.2', 'commit and-quit'],
+            kesz: { tipus: 'utvonal', eszkoz: 'MLS1', halozat: '192.168.{L2}.0/24', kod: 'S', kovetkezo: '10.0.0.2' },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS2',
+            szoveg: 'És vissza, az MLS2-n: `configure`, `set routing-options static route 192.168.{L1}.0/24 next-hop 10.0.0.1`, `commit and-quit`.',
+            miert: 'Kétirányú útvonal kell: a válasznak is vissza kell találnia.',
+            be: ['configure', 'set routing-options static route 192.168.{L1}.0/24 next-hop 10.0.0.1', 'commit and-quit'],
+            kesz: { tipus: 'utvonal', eszkoz: 'MLS2', halozat: '192.168.{L1}.0/24', kod: 'S', kovetkezo: '10.0.0.1' },
+          },
+          {
+            hol: 'pc',
+            eszkoz: 'PC1',
+            szoveg: 'IP-cím: 192.168.{L1}.10, maszk: 255.255.255.0, átjáró: 192.168.{L1}.1, majd Mentés.',
+            miert: 'A gép mindent az átjárónak küld, ami nem a saját hálózatában van.',
+            kesz: { tipus: 'pc-ip', eszkoz: 'PC1', ip: '192.168.{L1}.10', maszk: '255.255.255.0', atjaro: '192.168.{L1}.1' },
+          },
+          {
+            hol: 'pc',
+            eszkoz: 'PC2',
+            szoveg: 'IP-cím: 192.168.{L2}.10, maszk: 255.255.255.0, átjáró: 192.168.{L2}.1, majd Mentés.',
+            miert: 'A gép mindent az átjárónak küld, ami nem a saját hálózatában van.',
+            kesz: { tipus: 'pc-ip', eszkoz: 'PC2', ip: '192.168.{L2}.10', maszk: '255.255.255.0', atjaro: '192.168.{L2}.1' },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'PC1',
+            szoveg: 'PC1 parancssorában: `ping 192.168.{L2}.10`.',
+            miert: 'A csomag PC1 → MLS1 (irb) → routolt kábel → MLS2 → PC2 úton megy. Az első ping az ARP miatt elveszhet.',
+            be: ['ping 192.168.{L2}.10'],
+            kesz: { tipus: 'parancs', eszkoz: 'PC1', szavak: ['ping'] },
+          },
+          {
+            hol: 'terminal',
+            eszkoz: 'MLS1',
+            szoveg: 'Nézd meg az MLS1 routing tábláját: `show route`.',
+            miert: '„Direct” sorok a saját hálózatokhoz, és egy „Static/5” sor a LAN2 felé.',
+            be: ['show route'],
+            kesz: { tipus: 'parancs', eszkoz: 'MLS1', szavak: ['show', 'route'] },
+          },
+          {
+            hol: 'ellenorzes',
+            szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.',
+            miert: 'Az ellenőrzés pingekkel nézi meg a kapcsolatot, az ellenpróba pedig azt, hogy a routolt port elválasztja a szórási tartományokat.',
+            kesz: { tipus: 'ellenorzes' },
+          },
+        ],
+        cimterv: PC_CIMTERV.concat([
+          { eszkoz: 'MLS1', interfesz: 'ge-0/0/23', ip: '10.0.0.1/30', hova: 'MLS2 (routolt port)' },
+          { eszkoz: 'MLS2', interfesz: 'ge-0/0/23', ip: '10.0.0.2/30', hova: 'MLS1 (routolt port)' },
+        ]),
+        topologia: topologia({ pc: 'ge-0/0/0', link: 'ge-0/0/23' }),
+        kiindulo: {
+          MLS1: {
+            parancsok: [
+              'set vlans LAN1 vlan-id {L1}',
+              'set vlans LAN1 l3-interface irb.{L1}',
+              'set interfaces irb unit {L1} family inet address 192.168.{L1}.1/24',
+              'set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members LAN1',
+            ],
+          },
+          MLS2: {
+            parancsok: [
+              'set vlans LAN2 vlan-id {L2}',
+              'set vlans LAN2 l3-interface irb.{L2}',
+              'set interfaces irb unit {L2} family inet address 192.168.{L2}.1/24',
+              'set interfaces ge-0/0/0 unit 0 family ethernet-switching vlan members LAN2',
+            ],
+          },
+        },
+        celok: celok({ pc: 'ge-0/0/0', link: 'ge-0/0/23' }, false),
+        magyarazat: [
+          {
+            cim: 'Routolt port Junoson',
+            szoveg: [
+              'Az EX switch portja vagy kapcsol (`family ethernet-switching`), vagy routol (`family inet`). A valódi EX gyári konfigurációjában a portokon ethernet-switching van, ezért ott előbb törölni kell: `delete interfaces ge-0/0/23 unit 0 family ethernet-switching`. A szimulátorban a port ilyen sor nélkül indul.',
+              'A routolt port nem tartozik VLAN-hoz, és a szórások nem jutnak át rajta.',
+            ],
+          },
+          {
+            cim: 'Statikus útvonal Junoson',
+            szoveg: [
+              '`set routing-options static route CÉL/HOSSZ next-hop CÍM`. A maszk az előtaghosszban van (/24), nem külön számnégyesként.',
+              'A switch csak a közvetlenül kapcsolt hálózatokat ismeri (Direct); a túloldali LAN-t meg kell tanítani, oda-vissza.',
+            ],
+          },
+          {
+            cim: 'Routolt port, IRB vagy trunk?',
+            szoveg: [
+              [
+                'Trunk: a kábel több VLAN-t visz át.',
+                'IRB: a VLAN átjárója a switchen belül.',
+                'Routolt port: két routoló eszköz pont-pont kapcsolata saját IP-hálózattal.',
+              ],
+            ],
+          },
+        ],
+      },
       mikrotik: {
         lepesek: [
           {

@@ -2,6 +2,22 @@
 
 A legújabb van felül.
 
+## v0.35 – 2026-12-25 – Juniper: IRB, routolt port, RSTP és LACP
+
+- **Juniper változat hét további feladatban** (Gyártó választó), bemutatóval:
+  `svi-1`, `routed-1`, `stp-gyak`, `mt-stp-1`, `stp-3`, `etherchannel-1`, `etherchannel-gyak`.
+- **Az EX switch már routol is:** IRB (`interfaces irb unit N`, `vlans X l3-interface irb.N`), routolt port
+  (`family inet`), statikus útvonal; `show route`, `show arp`, `ping`, `traceroute`.
+- **RSTP:** `protocols rstp` (bridge-priority, cost, edge, bpdu-block-on-edge, no-root-port, bpdu-timeout-action,
+  disable, force-version stp), `layer2-control bpdu-block`, `clear error bpdu interface`,
+  `show spanning-tree bridge|interface`.
+- **LACP / link-aggregáció:** `chassis aggregated-devices`, `ether-options 802.3ad`, `ae` interfész
+  (lacp active|passive, minimum-links), `show lacp interfaces`.
+- Kimaradt: `etherchannel-2` (a PAgP csak Cisco), `vtp-1` (Junoson nincs VTP); a köteg terheléselosztásának
+  (hash) állítása a Juniper-változatokban nem feladat.
+- Egyszerűsítések: a switch portjain nincs gyári `unit 0` beállítás (valódi EX-en törölni kell, mielőtt a port
+  köteg tagja vagy routolt port lesz); csak RSTP/STP (MSTP, VSTP nincs); a kimenetek valódi eszközön nem ellenőrzöttek.
+
 ## v0.34 – 2026-12-25 – Juniper router: statikus útvonalak és OSPF
 
 - **Juniper változat tíz feladatban** (Gyártó választó, vagy `?feladat=ospf-1&gyarto=juniper`), bemutatóval:
