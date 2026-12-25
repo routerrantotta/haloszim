@@ -3,6 +3,7 @@
  * A súgószövegek saját megfogalmazások.
  */
 import { folyamok, exportCelok } from '../../mag/netflow.js';
+import { ripPortok } from '../../mag/rip.js';
 import { SYSLOG_SZINT, ntp, naploz, datum, eszkozIdo, zonaPerc, idoPontos } from '../../mag/felugyelet.js';
 import { routerPing } from '../../mag/router.js';
 import { ospfTorol } from '../../mag/ospf.js';
@@ -174,6 +175,14 @@ export function routerSema(r) {
     import: hazirendLista('Házirend a bejövő útvonalakra'),
     export: hazirendLista('Házirend a kimenő útvonalakra'),
     description: E('Leírás', '<text>', (x) => x.length > 0),
+  });
+  const ripAg = (sugo) => K(sugo, {
+    group: K('Szomszédcsoport', {
+      '*': V('<group-name>', 'A csoport neve', nevJo, {
+        neighbor: K('Ezen az interfészen beszél RIP-et', { '*': V('<interfész>', 'pl. ge-0/0/0.0', logikai, {}, { vege: true, alak: logikaiAlak }) }, { lista: true }),
+        export: K('Házirend: mit hirdessen', { '*': V('<policy-name>', 'A policy neve', nevJo, {}, { vege: true }) }, { lista: true }),
+      }, { hianyos: true }),
+    }),
   });
   const bgp = K('BGP', {
     group: K('Szomszédcsoport', {
@@ -386,6 +395,7 @@ export function routerSema(r) {
     }),
     protocols: K('Útválasztó protokollok', {
       ospf: ospf(false), ospf3: ospf(true), bgp,
+      rip: ripAg('RIP (IPv4, 2-es verzió)'), ripng: ripAg('RIPng (IPv6)'),
       vrrp: K('VRRP általános beállításai', { 'version-3': F('VRRPv3 (IPv6-hoz)') }),
     }),
     'policy-options': K('Házirendek', {
@@ -537,7 +547,7 @@ function hazirendAg() {
   const lista = (sugo, nev) => K(sugo, { '*': V(nev, sugo, nevJo, {}, { vege: true }) }, { lista: true });
   return {
     from: K('Feltétel', {
-      protocol: K('Honnan jön az útvonal', { static: F('Statikus'), direct: F('Közvetlenül kapcsolt'), ospf: F('OSPF'), bgp: F('BGP') }, { lista: true }),
+      protocol: K('Honnan jön az útvonal', { static: F('Statikus'), direct: F('Közvetlenül kapcsolt'), ospf: F('OSPF'), bgp: F('BGP'), rip: F('RIP'), ripng: F('RIPng') }, { lista: true }),
       'route-filter': K('Előtagszűrő', {
         '*': V('<előtag>', 'pl. 0.0.0.0/0', (s) => elotag4(s) || elotag6(s), {
           exact: F('Pontosan ez az előtag'),
@@ -590,13 +600,15 @@ export const ROUTER_EXEC = {
     configuration: K('Az érvényes konfiguráció', {}, { vege: true }),
     interfaces: K('Interfészek', { terse: F('Rövid összefoglaló') }),
     route: K('Útvonaltábla', {
-      protocol: K('Csak egy forrásból', { static: F('Statikus'), ospf: F('OSPF (IPv4)'), ospf3: F('OSPFv3'), bgp: F('BGP'), direct: F('Közvetlen') }),
+      protocol: K('Csak egy forrásból', { static: F('Statikus'), rip: F('RIP (IPv4)'), ripng: F('RIPng'), ospf: F('OSPF (IPv4)'), ospf3: F('OSPFv3'), bgp: F('BGP'), direct: F('Közvetlen') }),
       'advertising-protocol': K('Amit egy szomszédnak küldünk', { bgp: K('BGP', { '*': V('<cím>', 'A szomszéd címe', ip4, {}, { vege: true }) }) }),
       'receive-protocol': K('Amit egy szomszédtól kaptunk', { bgp: K('BGP', { '*': V('<cím>', 'A szomszéd címe', ip4, {}, { vege: true }) }) }),
       table: K('Melyik tábla', { 'inet.0': F('IPv4'), 'inet6.0': F('IPv6') }),
       '*': V('<cím>', 'Merre menne ez a cím?', cimJo, {}, { vege: true }),
     }, { vege: true }),
     ospf: ospfExec('OSPF'),
+    rip: K('RIP', { neighbor: F('RIP-interfészek') }),
+    ripng: K('RIPng', { neighbor: F('RIPng-interfészek') }),
     ospf3: ospfExec('OSPFv3'),
     bgp: K('BGP', {
       summary: F('A szomszédok rövid állapota'),
@@ -686,6 +698,7 @@ export function routerParancs(r, ut) {
     if (ut[2] === 'table') return showRoute(r, { tabla: ut[3] });
     return showRoute(r, { cim: ut[2] });
   }
+  if (ut[1] === 'rip' || ut[1] === 'ripng') return showRipSzomszed(r, ut[1] === 'rip' ? 4 : 6);
   if (ut[1] === 'ospf' || ut[1] === 'ospf3') {
     const cs = ut[1] === 'ospf' ? 4 : 6;
     if (ut[0] === 'clear') {
@@ -767,4 +780,11 @@ function showFolyamok(r) {
     ...(lista.length ? ['Forrás           Cél              Prot  Célport  Csomag     Bájt',
       ...lista.slice(0, 20).map((f) => `${String(f.forras).padEnd(17)}${String(f.cel).padEnd(17)}${String(f.proto).padEnd(6)}${String(f.celPort ?? '-').padEnd(9)}${String(f.db).padEnd(11)}${f.bajt}`)] : []),
   ];
+}
+
+function showRipSzomszed(r, csalad) {
+  const portok = ripPortok(r, csalad);
+  if (!portok.length) return ['[Szimulátor] Nem fut ' + (csalad === 4 ? 'RIP' : 'RIPng') + ' egyik interfészen sem.'];
+  return ['Neighbor             State   Send Mode   Receive Mode',
+    ...portok.map((p) => `${p.nev.padEnd(21)}${(p.fent && !p.leallitva ? 'Up' : 'Dn').padEnd(8)}${(csalad === 4 ? 'mcast' : 'multicast').padEnd(12)}both`)];
 }

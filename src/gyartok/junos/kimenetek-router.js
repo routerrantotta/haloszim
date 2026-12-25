@@ -22,9 +22,9 @@ function preferencia(e) {
   if (e.kod === 'S' && e.ad === 12) return ['Access-internal', 12]; // DHCP-ből tanult alapútvonal
   if (e.kod === 'S') return ['Static', e.ad];
   if (e.kod === 'B') return ['BGP', 170];
-  const nev = e.kod === 'O' ? 'OSPF' : e.kod;
+  const nev = e.kod === 'O' ? 'OSPF' : e.kod === 'R' ? 'RIP' : e.kod;
   if (e.kod === 'L') return ['Local', 0];
-  return [nev, e.alKod === 'E2' || e.alKod === 'N2' ? 150 : 10];
+  return [nev, e.kod === 'R' ? 100 : e.alKod === 'E2' || e.alKod === 'N2' ? 150 : 10];
 }
 
 /** Egy útvonal következő ugrásainak sorai. */
@@ -85,7 +85,7 @@ function bejegyzesek(r, cs) {
 
 function tablaSorok(r, cs, { protokoll, cim }) {
   let lista = bejegyzesek(r, cs);
-  const nevek = { static: 'Static', ospf: 'OSPF', ospf3: 'OSPF', bgp: 'BGP', direct: 'Direct' };
+  const nevek = { static: 'Static', ospf: 'OSPF', ospf3: 'OSPF', bgp: 'BGP', direct: 'Direct', rip: 'RIP', ripng: 'RIP' };
   if (protokoll) lista = lista.map(([k, c]) => [k, { ...c, utak: c.utak.filter((u) => u.nev === nevek[protokoll]) }]).filter(([, c]) => c.utak.length);
   if (cim !== undefined) {
     const x = cs === 4 ? ipSzam(cim) : ipv6Elemez(cim);

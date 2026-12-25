@@ -4,7 +4,7 @@
  * A Cisco-router objektumára épül (a gyártófüggetlen motor azt ismeri). A tanuló „set” sorokat ír
  * a jelölt konfigurációba; a commit után ez a modul számolja ki belőlük a router állapotát.
  */
-import { ujRouter4331, ujRouterPort, ujOspf, ujOspfPort, portBeszur } from './router.js';
+import { ujRouter4331, ujRouterPort, ujOspf, ujOspfPort, ujRip, portBeszur } from './router.js';
 import { alatta } from './junos.js';
 import { ujAlinterfesz } from '../mag/alinterfesz.js';
 import { portValtozott } from '../mag/halozat.js';
@@ -15,6 +15,7 @@ import { ciscoKliensBe, ciscoKliensKi, ujPool } from '../mag/dhcp.js';
 import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE, eui64LinkLocal } from '../mag/ipv6.js';
 import { flow } from '../mag/netflow.js';
+import { ripValtozott } from '../mag/rip.js';
 import { ntp, naploz, snmp, ntpValtozott, SYSLOG_SZINT } from '../mag/felugyelet.js';
 import { csoportKeres, csoportLetrehoz, csoportTorol, vmac, fhrpValtozott } from '../mag/fhrp.js';
 
@@ -790,6 +791,28 @@ function flowBeallit(r, c) {
   }
 }
 
+/** protocols rip / ripng → a RIP-mag (mag/rip.js): a csoportok szomszéd-interfészei és export házirendjei. */
+function ripBeallit(r, c) {
+  const szedd = (proto) => {
+    const lista = {};
+    for (const g of nevek(c, 'protocols', proto, 'group')) {
+      const gu = ['protocols', proto, 'group', g];
+      const lanc = ertekek(c, ...gu, 'export').join(' ');
+      for (const n of nevek(c, ...gu, 'neighbor')) lista[n.replace(/\.0$/, '')] = lanc;
+    }
+    return lista;
+  };
+  const v4 = szedd('rip');
+  const v6 = szedd('ripng');
+  const voltak = !!(r.rip || (r.ripExport6 && Object.keys(r.ripExport6).length));
+  r.rip = Object.keys(v4).length
+    ? Object.assign(ujRip(), { verzio: 2, autoSummary: false, portok: Object.keys(v4), export: v4 }) : null;
+  r.ripExport6 = v6;
+  r.ripng = Object.keys(v6).length ? { junos: {} } : {};
+  for (const p of r.portok) p.ripng = v6[p.nev] !== undefined ? 'junos' : null;
+  return voltak || !!r.rip || Object.keys(v6).length > 0;
+}
+
 /** Az érvényes konfiguráció alkalmazása a routerre. */
 export function routerAlkalmaz(r) {
   const c = r.junos.ervenyes;
@@ -811,6 +834,7 @@ export function routerAlkalmaz(r) {
   ospfFolyamat(r, c, 6);
   hazirendek(r, c);
   bgpBeallit(r, c);
+  const rip = ripBeallit(r, c);
   felugyeletBeallit(r, c);
   flowBeallit(r, c);
   if (!r.halozat) return;
@@ -818,6 +842,7 @@ export function routerAlkalmaz(r) {
   for (const p of valtozott) portValtozott(r, p);
   ospfValtozott(r);
   bgpValtozott(r);
+  if (rip) ripValtozott(r, { keres: true });
   [[4, r.ospf, elozoId[0]], [6, r.ospf6, elozoId[1]]].forEach(([cs, o, elozo]) => {
     if (o && elozo !== null && elozo !== undefined && elozo !== o.routerId) ospfTorol(r, cs);
   });

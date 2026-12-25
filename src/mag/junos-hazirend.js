@@ -6,6 +6,7 @@
  * a protokoll alapértelmezése érvényes (BGP-útvonal: átmegy, más forrás: nem).
  */
 import { ipSzam, halozatSzam } from './ip.js';
+import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from './ipv6.js';
 
 /** A Junos AS_PATH-kifejezése (AS-számokon illeszkedik, a teljes útra). null = hibás. */
 export function junosRegex(minta) {
@@ -31,8 +32,18 @@ function prefix(s) {
 }
 
 function szuroIllik(f, u) {
-  const p = prefix(f.elotag);
-  const benne = u.hossz >= p.hossz && halozatSzam(u.halozat, p.hossz) === p.halozat;
+  const v6 = f.elotag.includes(':');
+  if (v6 !== Array.isArray(u.halozat)) return false;
+  let p;
+  let benne;
+  if (v6) {
+    const [c, h] = f.elotag.split('/');
+    p = { halozat: ipv6Halozat(ipv6Elemez(c), Number(h)), hossz: Number(h) };
+    benne = u.hossz >= p.hossz && ipv6Szoveg(ipv6Halozat(u.halozat, p.hossz)) === ipv6Szoveg(p.halozat);
+  } else {
+    p = prefix(f.elotag);
+    benne = u.hossz >= p.hossz && halozatSzam(u.halozat, p.hossz) === p.halozat;
+  }
   if (!benne) return false;
   if (f.mod === 'orlonger') return true;
   if (f.mod === 'longer') return u.hossz > p.hossz;

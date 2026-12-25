@@ -47,6 +47,8 @@ import { SNOOPING_CELOK } from './ellenorzo-snooping.js';
 import { FELUGYELET_CELOK } from './ellenorzo-felugyelet.js';
 import { MEGFIGYELES_CELOK } from './ellenorzo-megfigyeles.js';
 import { esRag, nevelo } from '../magyar.js';
+import { junosSzur } from '../mag/junos-hazirend.js';
+import { ripPortok } from '../mag/rip.js';
 
 /** „a 10-es” / „az 5-ös” */
 const aVlan = (n) => `${nevelo(n)} ${esRag(n)}`;
@@ -265,6 +267,7 @@ const ALLAPOT_CELOK = {
   /** RIP-beállítás egy routeren: verzió, hálózatok, passzív interfészek, auto-summary, default route hirdetése. */
   rip(f, c) {
     const r = f.eszkoz(c.eszkoz);
+    if (r.gyarto === 'juniper') return junosRip(r, c, 4);
     if (!r.rip) return { ok: false, megjegyzes: `${c.eszkoz}-en nem fut RIP.` };
     const hibak = [];
     if (c.verzio && r.rip.verzio !== c.verzio) hibak.push(`a verzió most ${r.rip.verzio || 'nincs megadva (v1-et küld)'} (${c.verzio} kellene)`);
@@ -293,6 +296,7 @@ const ALLAPOT_CELOK = {
   /** RIPng egy routeren: IPv6-továbbítás, mely interfészeken fut (és melyiken nem), default route hirdetése. */
   ripng(f, c) {
     const r = f.eszkoz(c.eszkoz);
+    if (r.gyarto === 'juniper') return junosRip(r, c, 6);
     if (!r.ipv6Routing) return { ok: false, megjegyzes: `${c.eszkoz}-en nincs bekapcsolva az IPv6-továbbítás (unicast routing).` };
     const hibak = [];
     const port = (n) => r.portok.find((p) => p.nev === n);
@@ -786,4 +790,26 @@ export function ellenoriz(f, { indul = () => {}, lepes = () => {}, kesz = () => 
   };
   kovetkezo(0);
   return eredmenyek;
+}
+
+/**
+ * Junos RIP / RIPng: mely interfészeken van szomszéd-beállítás, és mit enged ki az export házirend
+ * (exportAlap: az alapértelmezett útvonalat, exportTanult: a RIP-ből tanult útvonalakat).
+ */
+function junosRip(r, c, csalad) {
+  const nev = csalad === 4 ? 'RIP' : 'RIPng';
+  const portok = ripPortok(r, csalad).map((p) => p.nev);
+  if (!portok.length) return { ok: false, megjegyzes: `${c.eszkoz}-en nem fut ${nev}.` };
+  const lancok = (csalad === 4 ? r.rip.export : r.ripExport6) || {};
+  const atmegy = (protokoll, cim, hossz) => portok.every((p) => junosSzur(r, lancok[p] || '', {
+    protokoll, hossz, halozat: csalad === 4 ? ipSzam(cim) : ipv6ElemezSzoveg(cim),
+  }));
+  const hibak = [];
+  for (const n of c.interfeszek || []) if (!portok.includes(n)) hibak.push(`${n}: nincs rajta ${nev}-szomszéd beállítva`);
+  for (const n of c.nemInterfeszek || []) if (portok.includes(n)) hibak.push(`${n}: fut rajta ${nev}, pedig nem kellene`);
+  if (c.exportAlap && !atmegy('static', csalad === 4 ? '0.0.0.0' : '::', 0)) hibak.push('az export házirend nem engedi ki az alapértelmezett útvonalat');
+  const minta = csalad === 4 ? ['100.64.0.0', 24] : ['2001:db8:ffff:ffff::', 64];
+  if (c.exportTanult && !atmegy(csalad === 4 ? 'rip' : 'ripng', ...minta)) hibak.push(`az export házirend nem adja tovább a ${nev}-ből tanult útvonalakat`);
+  if (hibak.length) return { ok: false, megjegyzes: hibak.join('; ') + '.' };
+  return { ok: true, megjegyzes: `${nev} fut itt: ${portok.join(', ')}.` };
 }

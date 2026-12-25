@@ -577,3 +577,207 @@
     ],
   });
 }(typeof window !== 'undefined' ? window : globalThis));
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'rip-1'; })[0];
+  var ESW = ' unit 0 family ethernet-switching ';
+  function acc(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode access', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function trk(p, v) { return ['set interfaces ' + p + ESW + 'interface-mode trunk', 'set interfaces ' + p + ESW + 'vlan members ' + v]; }
+  function konf(sorok) { return ['configure'].concat(sorok, ['commit and-quit']); }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function G(c, szoveg) { c = Object.assign({}, c); c.szoveg = szoveg; return c; }
+  function kiir(be) { return be.map(function (s) { return '`' + s + '`'; }).join(', '); }
+  var lepesek = [], demo = [], kivalasztott = null;
+  function valaszt(e) {
+    if (kivalasztott === e) return;
+    kivalasztott = e;
+    demo.push({ hol: 'eszkoz', eszkoz: e, szoveg: 'Kattints ' + e + '-re.', miert: 'Minden eszköznek saját parancssora van.', kesz: { tipus: 'kivalasztva', eszkoz: e } });
+  }
+  /** Egy teendő; a bemutató lépései: [eszköz, parancsok, kész-feltétel]. */
+  function L(cel, tipp, miert, resz) {
+    lepesek.push({ cel: cel, parancsok: resz.map(function (r) { return r[0] + ': ' + kiir(r[1]); }).join('; '), tippek: [tipp] });
+    resz.forEach(function (r) {
+      valaszt(r[0]);
+      demo.push({ hol: 'terminal', eszkoz: r[0], szoveg: r[0] + ': ' + kiir(r[1]), miert: miert, be: r[1], kesz: r[2] });
+    });
+  }
+  /** A Cisco-topológia átírása: minden hálózati eszköz Juniper, a portnevek a map szerint. */
+  function topo(map) {
+    var t = f.topologia;
+    var port = function (d, p) { return map[d] && map[d][p] ? map[d][p] : p; };
+    return Object.assign({}, t, {
+      eszkozok: t.eszkozok.map(function (x) { return x.tipus === 'pc' ? x : Object.assign({}, x, { gyarto: 'juniper' }); }),
+      kabelek: t.kabelek.map(function (k) { return [k[0], port(k[0], k[1]), k[2], port(k[2], k[3])].concat(k.slice(4)); }),
+    });
+  }
+  function cimterv(map) {
+    return f.cimterv && f.cimterv.map(function (s) {
+      if (!s.hova) {
+        var h = s.interfesz.replace(/^G(?=\d)/, 'GigabitEthernet').replace(/^S(?=\d)/, 'Serial').replace(/^Lo(?=\d)/, 'Loopback');
+        return map[s.eszkoz] && map[s.eszkoz][h] ? Object.assign({}, s, { interfesz: map[s.eszkoz][h] }) : s;
+      }
+      var d = s.hova.split(' ');
+      var hosszu = d[1].replace(/^Fa(?=\d)/, 'FastEthernet').replace(/^Gi(?=\d)/, 'GigabitEthernet');
+      return map[d[0]] && map[d[0]][hosszu] ? Object.assign({}, s, { hova: d[0] + ' ' + map[d[0]][hosszu] })
+        : Object.assign({}, s, { hova: s.hova.replace('Gi0/1', 'ge-0/0/23') }, s.interfesz === 'G0/0/0' ? { interfesz: 'ge-0/0/0' } : {});
+    });
+  }
+  function kesz(map, tobbi) {
+    demo.push({ hol: 'ellenorzes', szoveg: 'Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés valódi pingekkel vizsgálja a hálózatot.', kesz: { tipus: 'ellenorzes' } });
+    var v = { lepesek: lepesek, bemutato: demo, topologia: topo(map) };
+    if (f.cimterv) v.cimterv = cimterv(map);
+    f.gyartok = Object.assign({}, f.gyartok, { juniper: Object.assign(v, tobbi) });
+  }
+
+  var G0 = 'ge-0/0/0', G1 = 'ge-0/0/1', G2 = 'ge-0/0/2', G3 = 'ge-0/0/3';
+  var PM = {
+    R1: { 'GigabitEthernet0/0/0': G0, 'GigabitEthernet0/0/1': G1, 'Serial0/1/0': G2, 'Serial0/1/1': G3 },
+    R2: { 'GigabitEthernet0/0/0': G0, 'GigabitEthernet0/0/1': G1, 'GigabitEthernet0/0/2': G2 },
+    R3: { 'GigabitEthernet0/0/0': G0, 'GigabitEthernet0/0/1': G1, 'Serial0/1/0': G2 },
+    ISP: { 'Serial0/1/0': G0, Loopback0: 'lo0' },
+  };
+  function cimek(p, v4, v6, ll) {
+    var ki = ['set interfaces ' + p + ' unit 0 family inet address ' + v4, 'set interfaces ' + p + ' unit 0 family inet6 address ' + v6];
+    if (ll) ki.push('set interfaces ' + p + ' unit 0 family inet6 address ' + ll + '/64');
+    return ki;
+  }
+  function alap(nev) {
+    var p = f.kiindulo[nev].portok, ki = [];
+    Object.keys(p).forEach(function (regi) {
+      var b = p[regi], uj = PM[nev][regi];
+      ki = ki.concat(cimek(uj, b.ip + '/' + (b.maszk === '255.255.255.0' ? 24 : 30), b.ipv6[0], b.linkLocal));
+    });
+    return ki;
+  }
+  var kiindulo = {
+    R1: { parancsok: alap('R1') }, R2: { parancsok: alap('R2') }, R3: { parancsok: alap('R3') },
+    ISP: { parancsok: alap('ISP').concat([
+      'set routing-options static route 10.0.0.0/8 next-hop 203.0.113.2',
+      'set routing-options static route 172.16.0.0/16 next-hop 203.0.113.2',
+      'set routing-options static route 192.168.0.0/16 next-hop 203.0.113.2',
+      'set routing-options rib inet6.0 static route 2001:DB8:ACAD::/48 next-hop 2001:DB8:FEED:1::2',
+    ]) },
+    PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2, PC3: f.kiindulo.PC3,
+  };
+
+  var N = 'set protocols rip group BELSO ';
+  var N6 = 'set protocols ripng group BELSO6 ';
+  var PS = 'set policy-options policy-statement ';
+  function szomszedok(alapSor, portok) { return portok.map(function (p) { return alapSor + 'neighbor ' + p + '.0'; }); }
+  function term(h, nev, sorok) { return sorok.map(function (s) { return PS + h + ' term ' + nev + ' ' + s; }); }
+  function kizar(h, halozat) { return term(h, 'ISP-LINK', ['from route-filter ' + halozat + ' exact', 'then reject']); }
+  function sajat(h) { return term(h, 'SAJAT', ['from protocol direct', 'then accept']); }
+  var BELSO = { R1: [G1, G2], R2: [G1, G2], R3: [G1, G2] };
+
+  L('Vizsgáld meg a kiinduló állapotot: a routerek interfészeit és útválasztó tábláját, és győződj meg róla, hogy a LAN-ok még nem érik el egymást.',
+    'Operatív módban (a `>` promptnál) a show parancsok működnek.',
+    'Csak Direct és Local útvonalak vannak: a router csak a közvetlenül kapcsolt hálózatait ismeri, ezért a másik LAN nem érhető el.',
+    [['R1', ['show interfaces terse', 'show route'], P('R1', 'show route')],
+      ['PC1', ['ping 192.168.{L2}.10'], P('PC1', 'ping')]]);
+
+  L('Mindhárom routeren állítsd be a RIP-et a routerek közötti interfészeken (a LAN és az ISP felé nem).',
+    'A RIP szomszéd-interfészei egy csoportba kerülnek: protocols rip group … neighbor … (logikai interfész, .0).',
+    'Junoson nincs network parancs: azt adod meg, mely interfészeken beszéljen RIP-et a router. Export házirend nélkül viszont még semmit sem hirdet.',
+    ['R1', 'R2', 'R3'].map(function (r) {
+      return [r, konf(szomszedok(N, BELSO[r])), { tipus: 'rip', eszkoz: r, interfeszek: BELSO[r] }];
+    }));
+
+  L('Nézd meg, mit tanult R2 a RIP-ből.', 'show rip neighbor és show route protocol rip.',
+    'A szomszédság él (Up), mégis üres a RIP-tábla: a Junos RIP alapból semmit sem hirdet, export házirend kell hozzá.',
+    [['R2', ['show rip neighbor', 'show route protocol rip'], P('R2', 'show route protocol rip')]]);
+
+  L('Írj export házirendet (RIP-KI), amely a router közvetlenül kapcsolt hálózatait hirdeti, és tedd a RIP-csoportra. R1 az internet felé néző 203.0.113.0/30-at ne hirdesse.',
+    'policy-options policy-statement … term … from protocol direct, then accept; R1-en előtte egy elutasító term route-filterrel. Utána: protocols rip group … export.',
+    'A házirend termjei sorban futnak: R1-en ezért az elutasító term kerül előre. A commit után azonnal megjelennek a RIP-útvonalak.',
+    [['R1', konf(kizar('RIP-KI', '203.0.113.0/30').concat(sajat('RIP-KI'), [N + 'export RIP-KI'])), { tipus: 'utvonal', eszkoz: 'R2', halozat: '172.16.{L1}.0/24', kod: 'R' }],
+      ['R2', konf(sajat('RIP-KI').concat([N + 'export RIP-KI'])), { tipus: 'utvonal', eszkoz: 'R1', halozat: '192.168.{L2}.0/24', kod: 'R' }],
+      ['R3', konf(sajat('RIP-KI').concat([N + 'export RIP-KI'])), { tipus: 'utvonal', eszkoz: 'R2', halozat: '172.16.{L3}.0/24', kod: 'R' }]]);
+
+  L('R1 küldje az internet felé a nem ismert címekre szóló forgalmat (statikus alapértelmezett útvonal), és ezt hirdesse a többi routernek is.',
+    'routing-options static route 0.0.0.0/0; a házirendbe egy új term: from protocol static és route-filter 0.0.0.0/0 exact.',
+    'A statikus útvonal magától nem kerül a RIP-be: a házirendnek külön el kell fogadnia.',
+    [['R1', konf(['set routing-options static route 0.0.0.0/0 next-hop 203.0.113.1'].concat(
+      term('RIP-KI', 'ALAP', ['from protocol static', 'from route-filter 0.0.0.0/0 exact', 'then accept']))),
+    { tipus: 'utvonal', eszkoz: 'R3', halozat: '0.0.0.0/0', kod: 'R' }]]);
+
+  L('Állítsd be a RIPng-t (IPv6) mindhárom routeren a belső interfészeken, RIPNG-KI export házirenddel. R1 itt se hirdesse az ISP felé néző 2001:DB8:FEED:1::/64 hálózatot.',
+    'protocols ripng group … neighbor … és export; a házirend ugyanúgy épül fel, mint IPv4-nél.',
+    'A RIPng külön protokoll, saját csoporttal és házirenddel; a frissítéseket a link-local címekről küldi.',
+    ['R1', 'R2', 'R3'].map(function (r) {
+      var sorok = (r === 'R1' ? kizar('RIPNG-KI', '2001:DB8:FEED:1::/64') : []).concat(sajat('RIPNG-KI'), szomszedok(N6, BELSO[r]), [N6 + 'export RIPNG-KI']);
+      return [r, konf(sorok), { tipus: 'ripng', eszkoz: r, interfeszek: BELSO[r] }];
+    }));
+
+  L('R1 kapjon IPv6 alapértelmezett útvonalat az ISP felé, és hirdesse a RIPng-vel.',
+    'IPv6 statikus útvonal: routing-options rib inet6.0 static route ::/0 …; a RIPNG-KI házirendbe új term a ::/0-ra.',
+    'IPv6-ban az alapértelmezett útvonal ::/0, a táblája az inet6.0.',
+    [['R1', konf(['set routing-options rib inet6.0 static route ::/0 next-hop 2001:DB8:FEED:1::1'].concat(
+      term('RIPNG-KI', 'ALAP', ['from protocol static', 'from route-filter ::/0 exact', 'then accept']))),
+    { tipus: 'utvonal', eszkoz: 'R2', halozat: '::/0', kod: 'R' }]]);
+
+  L('Nézd meg, merre megy a PC1 → PC3 forgalom.', 'show route protocol rip R1-en, traceroute PC1-ről.',
+    'A RIP csak az ugrásokat számolja, ezért R1 a lassú közvetlen vonalat választja LAN3 felé.',
+    [['R1', ['show route protocol rip'], P('R1', 'show route protocol rip')],
+      ['PC1', ['tracert 172.16.{L3}.10'], P('PC1', 'tracert')]]);
+
+  L('„Vágd el” R1-en a lassú vonalat (ge-0/0/2), és nézd meg, eléri-e még R1 a LAN3-at.',
+    'set interfaces ge-0/0/2 disable, commit, majd show route protocol rip.',
+    'LAN3 eltűnt, pedig R2-n át volna út: R2 házirendje csak a saját (direct) hálózatait adja tovább, a RIP-ből tanultakat nem.',
+    [['R1', konf(['set interfaces ge-0/0/2 disable']).concat(['show route protocol rip']), { tipus: 'utvonal', eszkoz: 'R1', halozat: '172.16.{L3}.0/24', nincs: true }]]);
+
+  L('Javítsd R2 házirendjeit úgy, hogy a RIP-ből és RIPng-ből tanult útvonalakat is továbbadja.',
+    'Mindkét házirendbe egy új term: from protocol rip, illetve from protocol ripng, then accept.',
+    'Junoson a tanult útvonalak továbbadása sem magától értetődő: a házirend dönti el. Most R1 az R2-n át éri el LAN3-at.',
+    [['R2', konf(term('RIP-KI', 'TANULT', ['from protocol rip', 'then accept']).concat(term('RIPNG-KI', 'TANULT', ['from protocol ripng', 'then accept']))),
+      { tipus: 'utvonal', eszkoz: 'R1', halozat: '172.16.{L3}.0/24', kod: 'R', port: G1 }]]);
+
+  L('Kapcsold vissza R1 lassú vonalát, majd ellenőrizd a feladatot.', 'delete interfaces ge-0/0/2 disable, majd commit.',
+    'Amint a vonal feljön, R1 ismét a kevesebb ugrásos, közvetlen utat választja.',
+    [['R1', konf(['delete interfaces ge-0/0/2 disable']), { tipus: 'utvonal', eszkoz: 'R1', halozat: '172.16.{L3}.0/24', kod: 'R', port: G2 }]]);
+
+  function U(e, h, kod, szoveg, x) { return Object.assign({ tipus: 'utvonal', eszkoz: e, halozat: h, kod: kod, szoveg: szoveg }, x || {}); }
+  function Pi(h, ip, szoveg, db) { var c = { tipus: 'ping', honnan: h, ip: ip, szoveg: szoveg }; if (db) c.db = db; return c; }
+  var celok = [
+    { tipus: 'rip', eszkoz: 'R1', interfeszek: BELSO.R1, exportAlap: true, szoveg: 'R1: RIP a belső interfészeken, az alapértelmezett útvonal hirdetésével' },
+    { tipus: 'rip', eszkoz: 'R1', nemInterfeszek: [G3], ellenproba: true, szoveg: 'R1: az ISP felé nem fut RIP' },
+    { tipus: 'rip', eszkoz: 'R2', interfeszek: BELSO.R2, exportTanult: true, szoveg: 'R2: RIP, és a tanult útvonalakat is továbbadja' },
+    { tipus: 'rip', eszkoz: 'R3', interfeszek: BELSO.R3, szoveg: 'R3: RIP a belső interfészeken' },
+    U('R2', '172.16.{L1}.0/24', 'R', 'R2 RIP-ből ismeri LAN1-et (172.16.{L1}.0/24)'),
+    U('R2', '172.16.{L3}.0/24', 'R', 'R2 RIP-ből ismeri LAN3-at (172.16.{L3}.0/24)'),
+    { tipus: 'utvonal', eszkoz: 'R2', halozat: '203.0.113.0/30', nincs: true, ellenproba: true, szoveg: 'Az internet felé néző hálózat nem szivárgott be R2 táblájába' },
+    U('R1', '0.0.0.0/0', 'S', 'R1: statikus alapértelmezett útvonal az ISP felé'),
+    U('R2', '0.0.0.0/0', 'R', 'R2 RIP-ből kapta meg az alapértelmezett útvonalat'),
+    U('R3', '0.0.0.0/0', 'R', 'R3 RIP-ből kapta meg az alapértelmezett útvonalat'),
+    { tipus: 'ripng', eszkoz: 'R1', interfeszek: BELSO.R1, exportAlap: true, szoveg: 'R1: RIPng a belső interfészeken, a ::/0 hirdetésével' },
+    { tipus: 'ripng', eszkoz: 'R1', nemInterfeszek: [G3], ellenproba: true, szoveg: 'R1: az ISP felé nem fut RIPng' },
+    { tipus: 'ripng', eszkoz: 'R2', interfeszek: BELSO.R2, exportTanult: true, szoveg: 'R2: RIPng, a tanult útvonalak továbbadásával' },
+    { tipus: 'ripng', eszkoz: 'R3', interfeszek: BELSO.R3, szoveg: 'R3: RIPng a belső interfészeken' },
+    U('R1', '::/0', 'S', 'R1: statikus IPv6 alapértelmezett útvonal az ISP felé'),
+    U('R2', '::/0', 'R', 'R2 RIPng-ből kapta meg a ::/0 útvonalat'),
+    U('R2', '2001:DB8:ACAD:{L3}::/64', 'R', 'R2 RIPng-ből ismeri LAN3 IPv6-hálózatát'),
+    U('R1', '172.16.{L3}.0/24', 'R', 'R1 a kevesebb ugrásos (lassú) úton éri el LAN3-at – a vonal újra működik', { port: G2 }),
+    Pi('PC1', '192.168.{L2}.10', 'PC1 → PC2 ping'),
+    Pi('PC2', '172.16.{L1}.10', 'PC2 → PC1 ping', 3),
+    Pi('PC2', '172.16.{L3}.10', 'PC2 → PC3 ping', 3),
+    Pi('PC2', '198.51.100.1', 'PC2 → internet (198.51.100.1) ping'),
+    Pi('PC3', '198.51.100.1', 'PC3 → internet (198.51.100.1) ping'),
+    Pi('PC1', '2001:DB8:ACAD:{L3}::10', 'PC1 → PC3 IPv6-ping'),
+    Pi('PC2', '2001:DB8:FFFF::1', 'PC2 → internet IPv6-ping'),
+    Pi('PC3', '2001:DB8:FFFF::1', 'PC3 → internet IPv6-ping'),
+  ];
+  kesz(PM, {
+    kiindulo: kiindulo,
+    celok: celok,
+    leiras: [
+      f.leiras[0].replace('lassú, 64 kbit/s-os soros vonal', 'lassú, 64 kbit/s-os bérelt vonal'),
+      'A címek ki vannak osztva (IPv4 és IPv6), de forgalomirányítás még nincs. A feladat: RIP-pel (IPv4) és RIPng-vel (IPv6) minden LAN érje el a többit és az internetet. Junoson a RIP csak azt hirdeti, amit egy export házirend megenged.',
+    ],
+    magyarazat: [
+      { cim: 'Mit csinál a RIP?', szoveg: ['Távolságvektor-alapú protokoll: a metrika az ugrások száma (legfeljebb 15, a 16 elérhetetlen), 30 másodpercenként frissít, és nem nézi a sávszélességet. Junoson a RIP útvonal preferenciája 100.'] },
+      { cim: 'Junoson házirend dönt', szoveg: ['Export házirend nélkül a router semmit sem hirdet. A házirend termekből áll, amelyek sorban futnak: a from a feltétel, a then accept vagy reject a döntés.',
+        ['direct: közvetlenül kapcsolt hálózatok', 'static: statikus útvonal, például az alapértelmezett', 'rip / ripng: a szomszédoktól tanult útvonalak – ezek nélkül a router nem adja tovább őket']] },
+      { cim: 'Miben más, mint Ciscón?', szoveg: ['Nincs network parancs, passzív interfész és automatikus összegzés: a RIP-et interfészenként (neighbor) kapcsolod be, a hirdetést pedig a házirend határozza meg.'] },
+    ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

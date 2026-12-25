@@ -330,3 +330,7 @@ test('Juniper SPAN és NetFlow bemutatók végigjátszhatók', () => {
     for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') >= 5, azon);
   }
 });
+
+test('Juniper RIP bemutató végigjátszható', () => {
+  for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik('rip-1', mag, 'juniper') >= 8);
+});

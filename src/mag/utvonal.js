@@ -176,7 +176,7 @@ function legjobb4(tabla, ip) {
 export function tabla4(r, { ospfNelkul = false, bgpNelkul = false } = {}) {
   const kapcsolt = kapcsolt4(r);
   const rip = ripUtvonalak(r, 4).map((e) => ({
-    kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
+    kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: r.gyarto === 'juniper' ? 100 : AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
   }));
   const ospf = ospfNelkul ? [] : ospfUtvonalak(r, 4).map((e) => ({
     kod: 'O', alKod: e.alKod, osszeg: e.osszeg, halozat: e.halozat, hossz: e.hossz, ad: AD.O, metrika: e.metrika, utak: e.utak,
@@ -302,7 +302,7 @@ function statikus6(r, alap) {
 export function tabla6(r, { ospfNelkul = false } = {}) {
   const kapcsolt = kapcsolt6(r);
   const rip = ripUtvonalak(r, 6).map((e) => ({
-    kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
+    kod: 'R', halozat: e.halozat, hossz: e.hossz, ad: r.gyarto === 'juniper' ? 100 : AD.R, metrika: e.metrika, utak: e.utak, lehetLe: e.le,
   }));
   const ospf = ospfNelkul ? [] : ospfUtvonalak(r, 6).map((e) => ({
     kod: 'O', alKod: e.alKod, osszeg: e.osszeg, halozat: e.halozat, hossz: e.hossz, ad: AD.O, metrika: e.metrika, utak: e.utak,

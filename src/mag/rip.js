@@ -24,6 +24,7 @@
  * metrikához – ezért egy szomszédos LAN RIPv2-ben 1, RIPng-ben 2 a táblában.
  */
 
+import { junosSzur } from './junos-hazirend.js';
 import { SZORAS } from './ethernet.js';
 import { ipSzam, ipSzoveg, prefixHossz, halozatSzam, maszkSzoveg, osztalyos } from './ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE, RIPNG_CSOPORT } from './ipv6.js';
@@ -90,6 +91,8 @@ function idozitok(r, csalad) {
 /** Az IPv4-RIP fut-e ezen a porton (van network parancs a port osztályos hálózatára). */
 export function ripPorton4(r, p) {
   if (!r.rip || !p.ip) return false;
+  // Junos: nem hálózat (network), hanem a csoportokba felvett interfész (neighbor) számít.
+  if (r.rip.portok) return r.rip.portok.includes(p.nev);
   const o = osztalyos(ipSzam(p.ip)).halozat;
   return r.rip.halozatok.some((n) => ipSzam(n) === o);
 }
@@ -247,10 +250,50 @@ function kapcsoltak(r, csalad) {
 }
 
 /**
+ * Junos: csak az megy ki, amit a csoport export házirendje elfogad (közvetlen, statikus vagy RIP-ből
+ * tanult útvonal). Házirend nélkül a router semmit sem hirdet.
+ */
+function junosHirdetes(r, csalad, p) {
+  const ki = new Map();
+  const lanc = ((csalad === 4 ? r.rip.export : r.ripExport6) || {})[p.nev] || '';
+  const tesz = (protokoll, halozat, hossz, metrika) => {
+    if (!junosSzur(r, lanc, { protokoll, halozat, hossz })) return;
+    const k = kulcs(csalad, halozat, hossz);
+    const regi = ki.get(k);
+    if (!regi || metrika < regi.metrika) ki.set(k, { halozat, hossz, metrika });
+  };
+  const sajat = new Set();
+  const kozvetlen = new Set();
+  for (const q of r.portok) {
+    if (!utvonal.portFent(q)) continue;
+    const lista = csalad === 4
+      ? (q.ip ? [{ halozat: halozatSzam(ipSzam(q.ip), prefixHossz(q.maszk)), hossz: prefixHossz(q.maszk) }] : [])
+      : (q.ipv6 || []).map((c) => ({ halozat: ipv6Halozat(ipv6Elemez(c.cim), c.hossz), hossz: c.hossz }));
+    for (const c of lista) {
+      const k = kulcs(csalad, c.halozat, c.hossz);
+      kozvetlen.add(k);
+      if (q === p) sajat.add(k);
+      else tesz('direct', c.halozat, c.hossz, 1);
+    }
+  }
+  const rib = csalad === 4 ? utvonal.tabla4(r) : utvonal.tabla6(r);
+  for (const e of rib) if (e.kod === 'S') tesz('static', e.halozat, e.hossz, 1);
+  const ribKod = new Map(rib.filter((e) => e.kod !== 'L').map((e) => [kulcs(csalad, e.halozat, e.hossz), e.kod]));
+  for (const [k, e] of all(r, csalad).db) {
+    if (kozvetlen.has(k) || (!e.le && ribKod.get(k) !== 'R')) continue;
+    if (e.utak.some((u) => u.port === p.nev)) continue;
+    tesz(csalad === 4 ? 'rip' : 'ripng', e.halozat, e.hossz, e.le ? VEGTELEN : Math.min(VEGTELEN, e.metrika + (csalad === 4 ? 1 : 0)));
+  }
+  for (const k of sajat) ki.delete(k);
+  return ki;
+}
+
+/**
  * A porton kiküldendő bejegyzések (kulcs → {halozat, hossz, metrika}), a split horizon és az
  * összegzés után.
  */
 function hirdetes(r, csalad, p) {
+  if (r.gyarto === 'juniper') return junosHirdetes(r, csalad, p);
   const ki = new Map();
   const tesz = (halozat, hossz, metrika) => {
     const k = kulcs(csalad, halozat, hossz);

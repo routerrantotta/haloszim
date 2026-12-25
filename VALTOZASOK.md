@@ -2,6 +2,11 @@
 
 A legújabb van felül.
 
+## v0.46 (2026-12-25) – Juniper: RIP és RIPng
+
+- A RIPv2 és RIPng feladat (rip-1) Juniperen is megoldható: protocols rip/ripng csoportok, export házirendek, show rip neighbor, show route protocol rip.
+- Junos-viselkedés: export házirend nélkül a router semmit sem hirdet; a RIP-útvonal preferenciája 100.
+
 ## v0.45 (2026-12-25) – Juniper: SPAN (analyzer) és NetFlow
 
 - A span-1, netflow-1 és forgalom-gyak feladat Juniperen is megoldható.
