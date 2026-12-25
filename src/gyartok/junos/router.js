@@ -9,8 +9,9 @@ import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from '../../mag/ipv6.js';
 import {
   showRoute, showTerse, showOspfSzomszed, showOspfInterfesz, showOspfAdatbazis, showArp, showRpm, showIpMonitoring,
   pingFolyamat, traceFolyamat, showBgpSummary, showBgpNeighbor, showBgpHirdetett, showBgpKapott,
-  showDhcpKotes, showDhcpStat, showDhcpKliens,
+  showDhcpKotes, showDhcpStat, showDhcpKliens, showFirewall,
 } from './kimenetek-router.js';
+import { portTartomany, JUNOS_ICMP } from '../../mag/junos-szuro.js';
 import { bgpTorol } from '../../mag/bgp.js';
 import { junosRegex } from '../../mag/junos-hazirend.js';
 
@@ -76,6 +77,10 @@ export function routerSema(r) {
     inet: K('IPv4', {
       address: K('IPv4-cím előtaghosszal', { '*': V('<cím/hossz>', 'pl. 192.168.1.1/24', elotag4, {}, { vege: true }) }, { lista: true }),
       dhcp: F('A címet DHCP-szervertől kéri (kliens)'),
+      filter: K('Csomagszűrő az interfészen', {
+        input: E('Bejövő csomagokra', '<filter-név>', nevJo),
+        output: E('Kimenő csomagokra', '<filter-név>', nevJo),
+      }),
       mtu: E('IP MTU (bájt)', '<bájt>', szam(256, 9192)),
     }, { vege: true }),
     inet6: K('IPv6', {
@@ -155,6 +160,8 @@ export function routerSema(r) {
     system: K('Rendszerbeállítások', {
       'host-name': E('Az eszköz neve', '<name>', nevJo),
       services: K('A router saját szolgáltatásai', {
+        telnet: F('Távoli elérés telnettel'),
+        ssh: F('Távoli elérés SSH-val'),
         'dhcp-local-server': K('Helyi DHCP-szerver', {
           group: K('Interfészcsoport', {
             '*': V('<group-name>', 'A csoport neve', nevJo, {
@@ -189,6 +196,13 @@ export function routerSema(r) {
               }),
             }),
           }, { hianyos: true }),
+        }),
+      }),
+    }),
+    firewall: K('Csomagszűrők', {
+      family: K('Protokollcsalád', {
+        inet: K('IPv4', {
+          filter: K('Szűrő', { '*': V('<filter-név>', 'A szűrő neve', nevJo, { term: K('Szabály', { '*': V('<term-név>', 'A szabály neve', (s) => /^[\w-]{1,63}$/.test(s), szuroTerm(), { hianyos: true }) }) }, { hianyos: true }) }),
         }),
       }),
     }),
@@ -273,6 +287,28 @@ export function routerSema(r) {
   });
 }
 
+function szuroTerm() {
+  const lista = (sugo, nev, jo) => K(sugo, { '*': V(nev, sugo, jo, {}, { vege: true }) }, { lista: true });
+  const portJo = (s) => !!portTartomany(s);
+  return {
+    from: K('Feltétel (mind teljesüljön)', {
+      'source-address': lista('Feladó címe / hálózata', '<cím/hossz>', elotag4),
+      'destination-address': lista('Címzett címe / hálózata', '<cím/hossz>', elotag4),
+      protocol: K('Protokoll', { tcp: F('TCP'), udp: F('UDP'), icmp: F('ICMP'), ospf: F('OSPF') }, { lista: true }),
+      'source-port': lista('Forrásport (szám, név vagy tartomány)', '<port>', portJo),
+      'destination-port': lista('Célport (pl. http, https, domain, telnet, 8000-8080)', '<port>', portJo),
+      'tcp-established': F('Már felépült TCP-kapcsolat csomagja (ACK vagy RST)'),
+      'icmp-type': K('ICMP-típus', Object.fromEntries(Object.keys(JUNOS_ICMP).map((n) => [n, F(n)])), { lista: true }),
+    }),
+    then: K('Teendő', {
+      accept: F('Átengedi'),
+      discard: F('Csendben eldobja'),
+      reject: F('Eldobja, és ICMP-üzenettel jelzi'),
+      count: E('Számlálja a találatokat', '<számláló>', nevJo),
+    }),
+  };
+}
+
 function hazirendAg() {
   const lista = (sugo, nev) => K(sugo, { '*': V(nev, sugo, nevJo, {}, { vege: true }) }, { lista: true });
   return {
@@ -341,6 +377,7 @@ export const ROUTER_EXEC = {
       neighbor: K('Szomszédok részletesen', { '*': V('<cím>', 'Egy szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }),
     }),
     arp: K('ARP-tábla', {}, { vege: true }),
+    firewall: K('Csomagszűrők számlálói', {}, { vege: true }),
     dhcp: K('DHCP', {
       server: K('A helyi DHCP-szerver', { binding: F('Kiosztott címek'), statistics: F('Üzenetszámlálók') }),
       client: K('A router mint kliens', { binding: F('Kapott címek') }),
@@ -401,6 +438,8 @@ export function routerParancs(r, ut) {
   switch (k) {
     case 'show interfaces terse':
       return showTerse(r);
+    case 'show firewall':
+      return showFirewall(r);
     case 'show arp':
       return showArp(r);
     case 'show services rpm probe-results':

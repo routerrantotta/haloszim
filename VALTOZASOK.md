@@ -2,6 +2,14 @@
 
 A legújabb van felül.
 
+## v0.38 (2026-12-25) – Juniper: tűzfalszűrő
+
+- **Juniper változat az `acl-gyak` feladatban**, bemutatóval.
+- **Junos tűzfalszűrő:** `firewall family inet filter` (from: cím, protokoll, port, `tcp-established`, `icmp-type`;
+  then: `accept`, `discard`, `reject`, `count`), `family inet filter input | output`, a router védelme a `lo0` szűrőjével,
+  `system services telnet | ssh`, `show firewall`.
+- Javítás: a konfiguráció kiírásában a `term`-ek a létrehozás sorrendjében maradnak (eddig névsorba rendeződtek).
+
 ## v0.37 (2026-12-25) – Juniper: DHCP
 
 - **Juniper változat a három DHCP-feladatban**, bemutatóval: `dhcp-1`, `dhcp-2`, `dhcp-gyak`.

@@ -34,7 +34,8 @@ import { ospfFogad } from './ospf.js';
 import { eigrpFogad } from './eigrp.js';
 import { bgpFogad } from './bgp.js';
 import { l3Portok, tovabbitE } from './l3.js';
-import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam } from './tuzfal.js';
+import { aclDont, zbfDont, ctRogzit, mtSzur, protokollja, portjai, icmpSzam, csomagMeret } from './tuzfal.js';
+import { junosDont } from './junos-szuro.js';
 import { natElott, natUtan, natArpCim } from './nat.js';
 import { erkezoAlinterfesz } from './alinterfesz.js';
 import { dhcpRouterFogad } from './dhcp.js';
@@ -571,6 +572,7 @@ function aclNaplo(h, r, nev, d, cs) {
 
 /** Egy ACL alkalmazása; tiltásnál eldobja a csomagot, és (IOS-módra) ICMP „administratively prohibited” üzenetet küld. */
 function aclAlkalmaz(h, r, p, nev, irany, cs, valaszPort = p, hibaCs = cs) {
+  if (r.gyarto === 'juniper') return junosAlkalmaz(h, r, p, nev, irany, cs, valaszPort, hibaCs);
   const d = aclDont(r, nev, cs);
   if (d.ace && d.ace.log) aclNaplo(h, r, nev, d, cs);
   if (d.engedi) return true;
@@ -580,6 +582,20 @@ function aclAlkalmaz(h, r, p, nev, irany, cs, valaszPort = p, hibaCs = cs) {
   if (valaszPort && valaszPort.ip) icmpHiba4(h, r, valaszPort, hibaCs, 'elerhetetlen', 13);
   return false;
 }
+
+/** Junos tűzfalszűrő: a discard csendben dob el, a reject ICMP-üzenetet küld. */
+function junosAlkalmaz(h, r, p, nev, irany, cs, valaszPort, hibaCs) {
+  const d = junosDont(r, nev, cs, { meret: csomagMeret(cs) });
+  if (d.engedi) return true;
+  const sor = d.term ? `a(z) „${d.term.nev}” termje (${d.reject ? 'reject' : 'discard'})` : 'a szűrő végén álló rejtett discard';
+  h.eldob(r, p, { tipus: 'ipv4', adat: cs }, `${r.hostname}: a(z) ${p.nev} interfész ${irany === 'in' ? 'input' : 'output'} „${nev}” szűrőjében `
+    + `${sor} eldobta a csomagot (${csomagLeiras(cs)}).`);
+  if (d.reject && valaszPort && valaszPort.ip) icmpHiba4(h, r, valaszPort, hibaCs, 'elerhetetlen', 13);
+  return false;
+}
+
+/** Junos: a routernek szóló csomagokra a lo0 bejövő szűrője is hat. */
+const lo0Szuro = (r) => r.portok.find((p) => p.nev === 'lo0' && p.aclBe);
 
 /** Bejövő szűrés (Cisco: az interfész bejövő ACL-je – a routernek szóló csomagokra is). */
 function szuroBe(h, r, p, cs) {
@@ -611,6 +627,8 @@ function zbfAlkalmaz(h, r, beP, kiP, cs, hol) {
 /** A routernek szóló csomag szűrése: Cisco ZBF (zóna → self), MikroTik input lánc. */
 function szuroHelyi(h, r, p, cs) {
   if (r.gyarto === 'mikrotik') return mtAlkalmaz(h, r, 'input', p, null, cs);
+  const lo = r.gyarto === 'juniper' && lo0Szuro(r);
+  if (lo) return junosAlkalmaz(h, r, lo, lo.aclBe, 'in', cs, p, cs);
   return zbfAlkalmaz(h, r, p, null, cs, 'a routernek szól');
 }
 
@@ -676,6 +694,16 @@ export function szuroProba(h, r, { forrasIp, celIp, protokoll, port: celPort }) 
     if (helyi && protokoll === 'tcp' && !routerFigyel(r, celPort, forrasIp)) return { engedi: false, ok: `a router ${celPort}-es szolgáltatása nem engedi be (/ip service)` };
     return { engedi: true, szabaly: d.szabaly, ok: d.szabaly ? `a(z) ${d.szabaly.lanc} lánc ${d.szabaly.komment ? `„${d.szabaly.komment}” szabálya` : 'egyik szabálya'} engedi` : 'egyik szabály sem tiltja' };
   }
+  if (r.gyarto === 'juniper') {
+    const lo = helyi && lo0Szuro(r);
+    const lanc = [[be, be.aclBe, 'input', cs], lo ? [lo, lo.aclBe, 'input', szurt] : null, ki && [ki, ki.aclKi, 'output', szurt]];
+    for (const [p, nev, irany, c] of lanc.filter((x) => x && x[1])) {
+      const d = junosDont(r, nev, c, { szamol: false });
+      if (!d.engedi) return { engedi: false, ok: `a(z) ${p.nev} ${irany} „${nev}” szűrője tiltja${d.term ? ` (${d.term.nev} term)` : ' (rejtett discard)'}` };
+    }
+    if (helyi && protokoll === 'tcp' && !routerFigyel(r, celPort, forrasIp)) return { engedi: false, ok: `a router nem figyel a ${celPort}-es porton` };
+    return { engedi: true, ok: 'a szűrők átengedik' };
+  }
   if (be.aclBe) {
     const d = aclDont(r, be.aclBe, cs, { szamol: false });
     if (!d.engedi) return { engedi: false, ok: `a(z) ${be.nev} bejövő ${be.aclBe} ACL-je tiltja${d.ace ? ` (${d.ace.sorszam}. sor)` : ' (rejtett deny)'}` };
@@ -717,6 +745,7 @@ export function routerFigyel(r, port, forrasIp) {
       return ((n & m) >>> 0) === ((ipSzam(cim) & m) >>> 0);
     });
   }
+  if (r.gyarto === 'juniper') return !!(r.junosSzolgaltatas && ((port === 23 && r.junosSzolgaltatas.telnet) || (port === 22 && r.junosSzolgaltatas.ssh)));
   const v = r.vty || { transport: 'all', accessClass: '' };
   const proto = port === 23 ? 'telnet' : port === 22 ? 'ssh' : null;
   if (!proto) return false;

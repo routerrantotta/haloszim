@@ -833,3 +833,101 @@
     },
   });
 })(typeof window !== 'undefined' ? window : globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'acl-gyak'; })[0];
+  var mt = f.gyartok.mikrotik;
+  var WEB = '192.168.30.10', DNS = '192.168.30.11', NET = '198.51.100.80';
+  var PORT = { ether1: 'ge-0/0/3', ether2: 'ge-0/0/0', ether3: 'ge-0/0/1', ether4: 'ge-0/0/2' };
+  var topo = { meret: mt.topologia.meret, feliratok: mt.topologia.feliratok,
+    eszkozok: mt.topologia.eszkozok.map(function (e) { return Object.assign({}, e, e.nev === 'R1' ? { gyarto: 'juniper' } : e.tipus === 'pc' ? {} : { gyarto: 'cisco' }); }),
+    kabelek: mt.topologia.kabelek.map(function (k) { return [k[0], k[0] === 'R1' ? PORT[k[1]] : k[1], k[2], k[2] === 'R1' ? PORT[k[3]] : k[3]].concat(k.slice(4)); }) };
+  function cim(p, c) { return 'set interfaces ' + p + ' unit 0 family inet address ' + c; }
+  var R1 = [cim('ge-0/0/0', '192.168.10.1/24'), cim('ge-0/0/1', '192.168.20.1/24'), cim('ge-0/0/2', '192.168.30.1/24'), cim('ge-0/0/3', '203.0.113.1/30'),
+    'set routing-options static route 0.0.0.0/0 next-hop 203.0.113.2', 'set system services telnet'];
+  function sz(szuro, term, mi) { return 'set firewall family inet filter ' + szuro + ' term ' + term + ' ' + mi; }
+  function ifsz(p, irany, n) { return 'set interfaces ' + p + ' unit 0 family inet filter ' + irany + ' ' + n; }
+  var ELSO = [sz('SZERVER-KI', 'VENDEG', 'from source-address 192.168.20.0/24'), sz('SZERVER-KI', 'VENDEG', 'then count VENDEG-TILTOTT'),
+    sz('SZERVER-KI', 'VENDEG', 'then reject'), sz('SZERVER-KI', 'MASOK', 'then accept'), ifsz('ge-0/0/2', 'output', 'SZERVER-KI')];
+  var VENDEG = [sz('VENDEG-BE', 'DNS', 'from destination-address ' + DNS + '/32'), sz('VENDEG-BE', 'DNS', 'from protocol udp'), sz('VENDEG-BE', 'DNS', 'from destination-port domain'), sz('VENDEG-BE', 'DNS', 'then accept'),
+    sz('VENDEG-BE', 'ATJARO', 'from destination-address 192.168.20.1/32'), sz('VENDEG-BE', 'ATJARO', 'from protocol icmp'), sz('VENDEG-BE', 'ATJARO', 'from icmp-type echo-request'), sz('VENDEG-BE', 'ATJARO', 'then accept'),
+    sz('VENDEG-BE', 'BELSO', 'from destination-address 192.168.0.0/16'), sz('VENDEG-BE', 'BELSO', 'then reject'),
+    sz('VENDEG-BE', 'INTERNET', 'then accept'), ifsz('ge-0/0/1', 'input', 'VENDEG-BE')];
+  var SZERVER = [sz('SZERVER-BE', 'WEB', 'from destination-address ' + WEB + '/32'), sz('SZERVER-BE', 'WEB', 'from protocol tcp'), sz('SZERVER-BE', 'WEB', 'from destination-port [ http https ]'), sz('SZERVER-BE', 'WEB', 'then accept'),
+    sz('SZERVER-BE', 'DNS', 'from source-address 192.168.0.0/16'), sz('SZERVER-BE', 'DNS', 'from destination-address ' + DNS + '/32'), sz('SZERVER-BE', 'DNS', 'from protocol udp'), sz('SZERVER-BE', 'DNS', 'from destination-port domain'), sz('SZERVER-BE', 'DNS', 'then accept'),
+    sz('SZERVER-BE', 'ADMIN', 'from source-address 192.168.10.10/32'), sz('SZERVER-BE', 'ADMIN', 'then accept'),
+    sz('SZERVER-BE', 'TCP-VALASZ', 'from protocol tcp'), sz('SZERVER-BE', 'TCP-VALASZ', 'from tcp-established'), sz('SZERVER-BE', 'TCP-VALASZ', 'then accept'),
+    sz('SZERVER-BE', 'DNS-VALASZ', 'from protocol udp'), sz('SZERVER-BE', 'DNS-VALASZ', 'from source-port domain'), sz('SZERVER-BE', 'DNS-VALASZ', 'from destination-address ' + DNS + '/32'), sz('SZERVER-BE', 'DNS-VALASZ', 'then accept'),
+    sz('SZERVER-BE', 'PING-VALASZ', 'from protocol icmp'), sz('SZERVER-BE', 'PING-VALASZ', 'from icmp-type echo-reply'), sz('SZERVER-BE', 'PING-VALASZ', 'then accept'),
+    sz('SZERVER-BE', 'TILT', 'then count TILTOTT'), sz('SZERVER-BE', 'TILT', 'then discard'), ifsz('ge-0/0/2', 'output', 'SZERVER-BE')];
+  var KEZELES = [sz('KEZELES', 'ADMIN', 'from source-address 192.168.10.10/32'), sz('KEZELES', 'ADMIN', 'from protocol tcp'), sz('KEZELES', 'ADMIN', 'from destination-port [ telnet ssh ]'), sz('KEZELES', 'ADMIN', 'then accept'),
+    sz('KEZELES', 'TILT', 'from protocol tcp'), sz('KEZELES', 'TILT', 'from destination-port [ telnet ssh ]'), sz('KEZELES', 'TILT', 'then reject'),
+    sz('KEZELES', 'EGYEB', 'then accept'), ifsz('lo0', 'input', 'KEZELES')];
+
+  function SZ(forras, cel, proto, port, vart) {
+    var c = { tipus: 'szures', eszkoz: 'R1', forras: forras, cel: cel, proto: proto, vart: vart };
+    if (port) c.port = port;
+    return c;
+  }
+  function IF(port, irany, nev) { return { tipus: 'acl-interfesz', eszkoz: 'R1', port: port, irany: irany, nev: nev }; }
+  function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+  function L(eszkoz, cel, be, miert, kesz, tipp) {
+    var p = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + ': ' + p, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + p, miert: miert, be: be, kesz: kesz } };
+  }
+  var lepesek = [
+    L('R1', 'Nézd meg R1 interfészeit: most még nincs rajtuk szűrő', ['show interfaces terse'], 'ge-0/0/0 az IRODA, ge-0/0/1 a VENDEG, ge-0/0/2 a SZERVER, ge-0/0/3 a szolgáltató felé.', P('R1', 'show interfaces terse'), 'show interfaces terse'),
+    L('VENDEG-PC', 'Próbáld ki a vendéggépről a webszervert', ['telnet ' + WEB + ' 80'], 'Létrejön a TCP-kapcsolat: most még a vendég-wifi is eléri a szervereket.', P('VENDEG-PC', 'telnet ' + WEB), 'telnet <cím> 80'),
+    L('R1', 'Első szűrő: a VENDEG hálózat ne érje el a szervereket (SZERVER-KI, a ge-0/0/2 kimenetén)', ['configure'].concat(ELSO, ['commit']),
+      'A szűrő termekből áll, felülről lefelé az első egyező dönt. A végén rejtett discard van, ezért kell a MASOK term. A `reject` ICMP-üzenettel jelez, a `discard` csendben dob el.',
+      [IF('ge-0/0/2', 'out', 'SZERVER-KI'), SZ('192.168.20.{V}', WEB, 'tcp', 80, false), SZ('192.168.10.{I}', WEB, 'tcp', 80, true)], 'firewall family inet filter … term …, majd az interfészen filter output …'),
+    L('VENDEG-PC', 'Próbáld ki a vendéggépről a ping-et a szerverre', ['ping ' + WEB], 'A `reject` miatt „Destination net unreachable” jön vissza.', P('VENDEG-PC', 'ping ' + WEB), 'ping <cím>'),
+    L('R1', 'Nézd meg a számlálót', ['run show firewall'], 'A `then count` számolja, hány csomag esett a termre.', P('R1', 'show firewall'), 'run show firewall'),
+    L('R1', 'Pontosítunk: vedd le az első szűrőt, és tegyél a vendégek interfészére befelé egy VENDEG-BE szűrőt (DNS és az átjáró pingje szabad, a belső hálózatok tilosak, az internet szabad)',
+      ['delete interfaces ge-0/0/2 unit 0 family inet filter', 'delete firewall family inet filter SZERVER-KI'].concat(VENDEG, ['commit']),
+      'A forráshoz közel szűrünk. A két kivétel a tiltás ELŐTT van; az átjáró (192.168.20.1) is a 192.168.0.0/16-ban van.',
+      [{ tipus: 'acl-nincs', eszkoz: 'R1', port: 'ge-0/0/2', irany: 'out' }, IF('ge-0/0/1', 'in', 'VENDEG-BE'), SZ('192.168.20.{V}', DNS, 'udp', 53, true), SZ('192.168.20.{V}', WEB, 'tcp', 80, false), SZ('192.168.20.{V}', NET, 'icmp', null, true)],
+      'delete … filter, majd termek: DNS, ATJARO, BELSO, INTERNET'),
+    L('VENDEG-PC', 'A vendéggépen működik a névfeloldás?', ['nslookup web.ceg.lan ' + DNS], 'Igen: a DNS term engedi.', P('VENDEG-PC', 'nslookup web.ceg.lan'), 'nslookup <név> <szerver>'),
+    L('VENDEG-PC', 'És a webszerver?', ['telnet ' + WEB + ' 80'], 'Nem: a BELSO term elutasítja, már a ge-0/0/1-en.', P('VENDEG-PC', 'telnet ' + WEB), 'telnet <cím> 80'),
+    L('R1', 'Védd a SZERVER hálózatot mindenki ellen (SZERVER-BE, a ge-0/0/2 kimenetén): web mindenkinek, DNS belülről, az ADMIN-PC mindent, a válaszok jöhetnek, minden más tilos',
+      SZERVER.concat(['commit']),
+      'A szűrő nem emlékszik a kapcsolatokra, ezért a szerverek saját kapcsolatainak válaszait külön termek engedik (`tcp-established`, DNS-forrásport, echo-reply).',
+      [IF('ge-0/0/2', 'out', 'SZERVER-BE'), SZ('192.168.10.{I}', WEB, 'tcp', 80, true), SZ('192.168.10.{I}', WEB, 'icmp', null, false), SZ('192.168.10.10', WEB, 'icmp', null, true), SZ(NET, WEB, 'tcp', 80, true)],
+      'Termek: WEB, DNS, ADMIN, TCP-VALASZ, DNS-VALASZ, PING-VALASZ, TILT'),
+    L('IRODA-PC', 'Az irodai gépről pingeld meg a webszervert', ['ping ' + WEB], 'Tiltva: a TILT term csendben eldobja (discard), ezért „Request timed out”.', P('IRODA-PC', 'ping ' + WEB), 'ping <cím>'),
+    L('ADMIN-PC', 'Az ADMIN-PC-ről ugyanez', ['ping ' + WEB], 'Megy: az ADMIN term mindent enged.', P('ADMIN-PC', 'ping ' + WEB), 'ping <cím>'),
+    L('NET', 'Az internetes szerverről próbáld ki a céges weboldalt', ['telnet ' + WEB + ' 80'], 'Megy: a web közzétett szolgáltatás.', P('NET', 'telnet ' + WEB), 'telnet <cím> 80'),
+    L('R1', 'Végül a router kezelése: telnetet és SSH-t csak az ADMIN-PC kaphasson (KEZELES szűrő a lo0 bemenetén)', KEZELES.concat(['commit']),
+      'Junosban a lo0 bemeneti szűrője MINDEN, magának a routernek szóló csomagra hat, bármelyik porton érkezik. Ezért kell a végére az EGYEB term, különben a ping és minden más is elakadna.',
+      [SZ('192.168.10.{I}', '192.168.10.1', 'tcp', 23, false), SZ('192.168.10.10', '192.168.10.1', 'tcp', 23, true)], 'set interfaces lo0 unit 0 family inet filter input KEZELES'),
+    L('IRODA-PC', 'Próbáld ki az irodai gépről a router telnetjét', ['telnet 192.168.10.1'], 'Elutasítva. Az ADMIN-PC-ről működne.', P('IRODA-PC', 'telnet 192.168.10.1'), 'telnet <cím>'),
+    L('R1', 'Nézd meg a szűrőket a konfigurációban', ['run show configuration firewall'], 'A termek a létrehozás sorrendjében látszanak: ez a kiértékelés sorrendje.', P('R1', 'show configuration firewall'), 'run show configuration firewall'),
+  ];
+  var ELL = { hol: 'ellenorzes', szoveg: 'Kész! Kattints az Ellenőrzés gombra.', miert: 'Az ellenőrző valódi forgalommal is kipróbálja a szabályzatot.', kesz: { tipus: 'ellenorzes' } };
+  var probak = mt.celok.filter(function (c) { return c.tipus.indexOf('mt-') !== 0; });
+  function G(c, sz2) { c.szoveg = sz2; return c; }
+  f.gyartok.juniper = {
+    cim: 'Szűrés Juniperen: tűzfalszűrők és a router védelme',
+    leiras: [
+      'Egy cég routeréhez (R1, Juniper) négy hálózat csatlakozik: az IRODA (ge-0/0/0; benne az ADMIN-PC és egy irodai gép), a VENDEG (ge-0/0/1), a SZERVER (ge-0/0/2: webszerver és DNS-szerver) és a szolgáltató (ge-0/0/3), mögötte az internet egy szerverrel (NET).',
+      'Most a router mindent átenged. Tűzfalszűrőkkel (firewall filter) szabályozd a forgalmat, és védd a router kezelését.',
+      'A gépeken próbálgathatsz: ping, telnet <cím> <port> és nslookup <név> <szerver>.',
+    ],
+    lepesek: lepesek.map(function (x) { return x.teendo; }),
+    bemutato: lepesek.map(function (x) { return x.demo; }).concat([ELL]),
+    topologia: topo,
+    kiindulo: Object.assign({}, mt.kiindulo, { R1: { parancsok: R1 } }),
+    celok: [G(IF('ge-0/0/1', 'in', 'VENDEG-BE'), 'R1: VENDEG-BE szűrő a ge-0/0/1 bemenetén'), G(IF('ge-0/0/2', 'out', 'SZERVER-BE'), 'R1: SZERVER-BE szűrő a ge-0/0/2 kimenetén')].concat(probak),
+    magyarazat: [f.magyarazat[0],
+      { cim: 'Tűzfalszűrő Junosban', szoveg: [
+        'A szűrő `firewall family inet filter <név>` alatt van, termekből áll. Egy termben a `from` feltételeknek mind teljesülniük kell; a `then` mondja meg a teendőt: `accept`, `discard` (csendben eldob), `reject` (ICMP-t küld), `count`.',
+        'A termek sorrendben futnak, az első egyező dönt, a végén rejtett discard áll. Az interfészen `family inet filter input|output <név>` kapcsolja be.',
+        'Ellenőrzés: `show firewall`, `show configuration firewall`.'] },
+      { cim: 'A router védelme: lo0', szoveg: ['A Cisco `access-class` helyett Junosban a lo0 bemeneti szűrője védi magát a routert. Vigyázz: mindenre hat, amit a routernek küldenek (ping, DHCP, útválasztó protokollok), ezért ezeket engedni kell.'] },
+      { cim: 'Jelölt konfiguráció', szoveg: ['A `set` és `delete` sorok csak a jelölt konfigurációt írják, a `commit` érvényesíti. Ez tűzfalnál különösen hasznos: félkész szűrő soha nem lép életbe.'] },
+    ],
+  };
+}(typeof window !== 'undefined' ? window : globalThis));

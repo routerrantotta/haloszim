@@ -54,6 +54,7 @@ export const portNev = (n) => n.replace(/\.0$/, '');
 /** A motor portneve → Junos logikai interfésznév. */
 export const logikaiNev = (n) => (n.includes('.') ? n : `${n}.0`);
 
+const SZUROK = ['firewall', 'family', 'inet', 'filter'];
 const POOL = ['access', 'address-assignment', 'pool'];
 const RELAY = ['forwarding-options', 'dhcp-relay'];
 const DHCPSRV = ['system', 'services', 'dhcp-local-server', 'group'];
@@ -130,6 +131,14 @@ export function routerEllenorzes(c) {
     }
   }
   dhcpEllenorzes(c, hibak);
+  for (const n of nevek(c, 'interfaces')) {
+    for (const u of nevek(c, 'interfaces', n, 'unit')) {
+      for (const irany of ['input', 'output']) {
+        const sz = ertek(c, 'interfaces', n, 'unit', u, 'family', 'inet', 'filter', irany);
+        if (sz && !van(c, ...SZUROK, sz)) hibak.push(`[edit interfaces ${n} unit ${u} family inet filter]`, `  filter ${sz} referenced but not defined`);
+      }
+    }
+  }
   return hibak;
 }
 
@@ -457,6 +466,37 @@ function dhcpKliensek(r, c) {
   }
 }
 
+/** firewall family inet filter → a motor szűrői; az interfészeken az input / output hivatkozás. */
+function szurokBeallit(r, c) {
+  const regi = r.junosSzurok || {};
+  r.junosSzurok = {};
+  for (const nev of nevek(c, ...SZUROK)) {
+    r.junosSzurok[nev] = nevek(c, ...SZUROK, nev, 'term').map((t) => {
+      const ut = [...SZUROK, nev, 'term', t];
+      const f = (k) => ertekek(c, ...ut, 'from', k);
+      const elozo = (regi[nev] || []).find((x) => x.nev === t);
+      return {
+        nev: t,
+        from: {
+          forras: f('source-address'), cel: f('destination-address'), protokoll: f('protocol'), forrasPort: f('source-port'),
+          celPort: f('destination-port'), icmp: f('icmp-type'), established: van(c, ...ut, 'from', 'tcp-established'),
+        },
+        muvelet: van(c, ...ut, 'then', 'discard') ? 'discard' : van(c, ...ut, 'then', 'reject') ? 'reject' : 'accept',
+        count: ertek(c, ...ut, 'then', 'count') || '',
+        talalat: elozo ? elozo.talalat : 0,
+        bajt: elozo ? elozo.bajt : 0,
+      };
+    });
+  }
+  for (const p of r.portok) {
+    const [n, u] = p.al ? p.nev.split('.') : [p.nev, '0'];
+    const ut = ['interfaces', n, 'unit', u, 'family', 'inet', 'filter'];
+    p.aclBe = ertek(c, ...ut, 'input') || '';
+    p.aclKi = ertek(c, ...ut, 'output') || '';
+  }
+  r.junosSzolgaltatas = { telnet: van(c, 'system', 'services', 'telnet'), ssh: van(c, 'system', 'services', 'ssh') };
+}
+
 /** protocols bgp + routing-options autonomous-system → a motor BGP-beállítása. */
 function bgpBeallit(r, c) {
   const szomszedok = [];
@@ -496,6 +536,7 @@ export function routerAlkalmaz(r) {
   r.statikus.push(...dhcpUtak);
   dhcpKliensek(r, c);
   dhcpBeallit(r, c);
+  szurokBeallit(r, c);
   figyeles(r, c);
   ospfFolyamat(r, c, 4);
   ospfFolyamat(r, c, 6);

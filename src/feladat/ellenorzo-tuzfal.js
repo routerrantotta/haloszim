@@ -51,9 +51,13 @@ export const TUZFAL_ALLAPOT_CELOK = {
     const p = routerPort(r, c.port);
     const nev = c.irany === 'in' ? p.aclBe : p.aclKi;
     const irany = c.irany === 'in' ? 'bejövő' : 'kimenő';
-    if (!nev) return { ok: false, megjegyzes: `${rovid(c.port)}: nincs ${irany} ACL (ip access-group … ${c.irany}).` };
+    if (!nev) return { ok: false, megjegyzes: `${rovid(c.port)}: nincs ${irany} ACL (${r.gyarto === 'juniper' ? `family inet filter ${c.irany === 'in' ? 'input' : 'output'} …` : `ip access-group … ${c.irany}`}).` };
     if (c.nev && nev !== c.nev) return { ok: false, megjegyzes: `${rovid(c.port)} ${c.irany}: a(z) ${nev} ACL van fent (${c.nev} kellene).` };
-    const acl = (r.acl || {})[nev];
+    const acl = r.gyarto === 'juniper' ? (r.junosSzurok || {})[nev] : (r.acl || {})[nev];
+    if (r.gyarto === 'juniper') {
+      return acl ? { ok: true, megjegyzes: `${c.port} ${c.irany}: ${nev} (${acl.length} term).` }
+        : { ok: false, megjegyzes: `${c.port}: a(z) ${nev} szűrő nincs megadva.` };
+    }
     if (!acl) return { ok: false, megjegyzes: `${rovid(c.port)} ${c.irany}: a(z) ${nev} ACL-re hivatkozik, de ilyen lista nincs (így minden átmegy).` };
     if (c.aclTipus && acl.tipus !== c.aclTipus) {
       return { ok: false, megjegyzes: `${rovid(c.port)} ${c.irany}: a(z) ${nev} ${acl.tipus === 'standard' ? 'standard' : 'kiterjesztett'} lista (${c.aclTipus === 'standard' ? 'standard' : 'kiterjesztett'} kellene).` };

@@ -433,3 +433,15 @@ export function showDhcpKliens(r) {
   }
   return s;
 }
+
+export function showFirewall(r) {
+  const s = [];
+  for (const [nev, termek] of Object.entries(r.junosSzurok || {})) {
+    s.push('', `Filter: ${nev}`);
+    const sz = termek.filter((t) => t.count);
+    if (!sz.length) continue;
+    s.push('Counters:', 'Name                                                Bytes              Packets');
+    for (const t of sz) s.push(`${t.count.padEnd(40)}${String(t.bajt).padStart(17)}${String(t.talalat).padStart(21)}`);
+  }
+  return s.length ? s : ['[Szimulátor] Nincs beállított szűrő.'];
+}

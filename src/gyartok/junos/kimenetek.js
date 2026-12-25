@@ -9,7 +9,8 @@ const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'p
   'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
 
 /** Több értéknél: „members [ A B ];”. */
-const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server']);
+const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol', 'router', 'name-server',
+  'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type']);
 
 const szoveg = (s) => (/\s/.test(s) ? `"${s}"` : s);
 
@@ -21,7 +22,23 @@ const FELSO = ['system', 'chassis', 'services', 'interfaces', 'routing-options',
 
 function rendez(sorok) {
   const rang = (s) => (FELSO.indexOf(s[0]) + 1) || 99;
-  return [...sorok].sort((a, b) => rang(a) - rang(b) || a.join(' ').localeCompare(b.join(' '), 'en', { numeric: true }));
+  // A termek sorrendje számít (az első egyezés dönt), ezért ezek a létrehozás sorrendjében maradnak.
+  const termHely = new Map();
+  sorok.forEach((s, i) => {
+    const t = s.indexOf('term');
+    if (t < 0) return;
+    const k = s.slice(0, t + 2).join(' ');
+    if (!termHely.has(k)) termHely.set(k, i);
+  });
+  const hasonlit = (a, b) => {
+    for (let i = 0; i < Math.min(a.length, b.length); i++) {
+      if (a[i] === b[i]) continue;
+      if (i && a[i - 1] === 'term') return termHely.get(a.slice(0, i + 1).join(' ')) - termHely.get(b.slice(0, i + 1).join(' '));
+      return a[i].localeCompare(b[i], 'en', { numeric: true });
+    }
+    return a.length - b.length;
+  };
+  return [...sorok].sort((a, b) => rang(a) - rang(b) || hasonlit(a, b));
 }
 
 function fa(sorok) {
@@ -45,7 +62,8 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
   'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
   'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend',
-  'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group']);
+  'network', 'low', 'high', 'router', 'name-server', 'domain-name', 'maximum-lease-time', 'hardware-address', 'ip-address', 'active-server-group',
+  'source-address', 'destination-address', 'source-port', 'destination-port', 'icmp-type', 'input', 'output', 'count']);
 
 /** Egy csomópont kiírása (tagoló jelekkel). */
 function ir(k, gy, behuzas, jel, ki) {
