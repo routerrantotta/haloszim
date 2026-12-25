@@ -292,7 +292,7 @@ export class Topologia {
     };
     const h = HELYEK[hely] || HELYEK.lent;
     const nev = svg('text', { x: h.x, y: h.y, class: 'hsz-eszkoz__nev', 'text-anchor': h.igazit });
-    const tipus = svg('text', { x: h.x, y: h.y + h.d, class: 'hsz-eszkoz__tipus', 'text-anchor': h.igazit }, mt ? 'RB5009 jellegű router' : 'ISR 4331 jellegű router');
+    const tipus = svg('text', { x: h.x, y: h.y + h.d, class: 'hsz-eszkoz__tipus', 'text-anchor': h.igazit }, mt ? 'RB5009 jellegű router' : eszkoz.gyarto === 'juniper' ? 'SRX300 jellegű router' : 'ISR 4331 jellegű router');
     g.append(nev, tipus);
     this.eszkozReteg.append(g);
     const portok = new Map();

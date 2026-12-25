@@ -1,5 +1,5 @@
 /*
- * Haloszim feladat: IPv6 statikus, alapértelmezett és tartalék útvonal – Cisco és MikroTik.
+ * Haloszim feladat: IPv6 statikus, alapértelmezett és tartalék útvonal – Cisco, MikroTik és Juniper.
  */
 (function (g) {
   var M = '255.255.255.0';
@@ -152,6 +152,58 @@
   var alap = valtozat(CISCO, { leiras: LEIRAS, topologia: topologia(CP), kiindulo: CISCO_KI, celok: celok(false) });
   for (var k in alap) f[k] = alap[k];
   f.gyartok = { mikrotik: valtozat(MT, { leiras: LEIRAS, topologia: topologia(['ether1', 'ether2', 'ether3']), kiindulo: MT_KI, celok: celok(true) }) };
+
+
+  // ---- Juniper (Junos-szerű) változat -----------------------------------
+  // A beállítás „set” sorokkal készül, és csak a commit után él.
+  function C(eszkoz, cel, sorok, miert, kesz, tipp) { return L(eszkoz, cel, ['configure'].concat(sorok, ['commit and-quit']), miert, kesz, tipp); }
+  var JP = ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'];
+  function j6(port, cim, ll) { return ['set interfaces ' + port + ' unit 0 family inet6 address ' + cim].concat(ll ? ['set interfaces ' + port + ' unit 0 family inet6 address ' + ll + '/64'] : []); }
+  var R6 = 'set routing-options rib inet6.0 static route ';
+  var JN_KI = {
+    R1: { parancsok: [].concat(j6('ge-0/0/0', P6 + '1::1/64', 'FE80::1'), j6('ge-0/0/1', P6 + '12::1/64', 'FE80::1'), j6('ge-0/0/2', P6 + '13::1/64', 'FE80::1')) },
+    R2: { parancsok: [].concat(j6('ge-0/0/0', P6 + '12::2/64', 'FE80::2'), j6('ge-0/0/1', P6 + '23::1/64', 'FE80::2'),
+      [R6 + LANA + ' next-hop ' + P6 + '12::1', R6 + LANB + ' next-hop ' + P6 + '23::2']) },
+    R3: { parancsok: [].concat(j6('ge-0/0/0', P6 + '4::1/64', 'FE80::3'), j6('ge-0/0/1', P6 + '23::2/64', 'FE80::3'), j6('ge-0/0/2', P6 + '13::2/64', 'FE80::3')) },
+    PC1: PC.PC1, PC2: PC.PC2,
+  };
+  var JN = [
+    C('R3', 'Alapértelmezett útvonal R3-on, R2 link-local címével', [R6 + '::/0 qualified-next-hop FE80::2 interface ge-0/0/1.0'],
+      'Link-local következő ugrásnál a kimenő interfészt is meg kell adni, mert FE80::2 bármelyik linken lehet.', ST('R3', '::/0', 'FE80::2', { ad: 5 }), '… rib inet6.0 static route ::/0 qualified-next-hop FE80::2 interface ge-0/0/1.0'),
+    C('R1', 'R1-en útvonal a telephely LAN-jára, R2 globális címével', [R6 + LANB + ' next-hop ' + P6 + '12::2'],
+      'Globális következő ugrásnál nem kell interfész.', ST('R1', LANB, P6 + '12::2', { ad: 5 }), 'set routing-options rib inet6.0 static route <előtag> next-hop <cím>'),
+    ping('Próbáld ki PC1-ről', 'R2 útvonalai készen vannak.'),
+    C('R1', 'Tartalék útvonal R1-en a közvetlen linken, preferencia 7', [R6 + LANB + ' qualified-next-hop ' + P6 + '13::2 preference 7'],
+      'Ugyanaz az elv, mint IPv4-en.', ST('R1', LANB, P6 + '13::2', { ad: 7 }), '… qualified-next-hop … preference 7'),
+    C('R3', 'Tartalék alapértelmezett útvonal R3-on, preferencia 7', [R6 + '::/0 qualified-next-hop ' + P6 + '13::1 preference 7'],
+      'Visszafelé is kell tartalék.', ST('R3', '::/0', P6 + '13::1', { ad: 7 }), '… ::/0 qualified-next-hop … preference 7'),
+    L('R1', 'Nézd meg az IPv6 routing táblát', ['show route table inet6.0'], 'A telephely felé *[Static/5] az aktív, alatta a 7-es tartalék vár.', P('R1', 'show route table inet6.0'), 'show route table inet6.0'),
+    C('R2', 'Hiba: R2 mindkét portja leáll (mintha elment volna az áram)', ['set interfaces ge-0/0/0 disable', 'set interfaces ge-0/0/1 disable'],
+      'R1 és R3 is észreveszi, mert a saját portja megy le.', P('R2', 'commit and-quit'), 'set interfaces <port> disable mindkét portra'),
+    TR,
+  ];
+  var JN_CELOK = [
+    G(ST('R3', '::/0', 'FE80::2', { ad: 5 }), 'R3: alapértelmezett útvonal R2 felé'),
+    G(ST('R3', '::/0', P6 + '13::1', { ad: 7 }), 'R3: tartalék alapértelmezett útvonal (7)'),
+    G(ST('R1', LANB, P6 + '12::2', { ad: 5 }), 'R1: fő útvonal a telephelyre'),
+    G(ST('R1', LANB, P6 + '13::2', { ad: 7 }), 'R1: tartalék útvonal (7)'),
+    { tipus: 'ping', honnan: 'PC1', ip: P6 + '4::10', vart: true, db: 2, szoveg: 'PC1 eléri PC2-t IPv6-on' },
+  ];
+  f.gyartok.juniper = valtozat(JN, {
+    leiras: LEIRAS, topologia: topologia(JP), kiindulo: JN_KI, celok: JN_CELOK,
+    magyarazat: [
+    { cim: 'Junos röviden', szoveg: [
+      'A `configure` paranccsal lépsz a konfigurációs módba. A `set` és `delete` sorok egy jelölt konfigurációt írnak: csak a `commit` után lépnek életbe (`commit and-quit`: érvényesít és kilép).',
+      'Hasznos: `show route`, `show interfaces terse`, `show configuration`.',
+    ] },
+      { cim: 'IPv6 statikus útvonal Junosban', szoveg: [
+        'Az IPv6-útvonalak külön táblában vannak: `inet6.0`. Beállítás: `set routing-options rib inet6.0 static route …`, megjelenítés: `show route table inet6.0`.',
+        'IPv6-továbbítást nem kell külön bekapcsolni. Link-local (FE80::) következő ugrásnál a kimenő interfész kötelező.',
+        'A ::/0 az alapértelmezett útvonal. A tartalék nagyobb preferenciát kap.',
+      ] },
+      { cim: 'IPv6 röviden', szoveg: ['Az IPv6-cím 128 bites, a hálózat rész itt /64. Minden interfésznek van FE80:: kezdetű link-local címe is, ami csak az adott linken érvényes.'] },
+    ],
+  });
 
   g.HaloszimFeladatok = g.HaloszimFeladatok || [];
   g.HaloszimFeladatok.push(f);

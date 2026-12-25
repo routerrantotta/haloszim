@@ -138,13 +138,13 @@ export const egyezik = (a, b) => JSON.stringify(a.map((s) => s.join(' ')).sort()
 /** A jelölt konfiguráció érvényesítése. Visszaadja a hibákat (üres = sikerült). */
 export function commit(sw) {
   const j = sw.junos;
-  const hibak = ellenorzes(j.jelolt);
+  const hibak = (j.ellenoriz || ellenorzes)(j.jelolt);
   if (hibak.length) return hibak;
   if (!egyezik(j.ervenyes, j.jelolt)) {
     j.elozmeny.unshift(masol(j.ervenyes));
     if (j.elozmeny.length > 49) j.elozmeny.pop();
     j.ervenyes = masol(j.jelolt);
-    alkalmaz(sw);
+    (j.alkalmaz || alkalmaz)(sw);
   }
   return [];
 }

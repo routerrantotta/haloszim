@@ -468,4 +468,124 @@
       },
     ],
   });
+
+  // ---- Juniper (Junos-szerű) változat -----------------------------------
+  (function () {
+    var f = g.HaloszimFeladatok[g.HaloszimFeladatok.length - 1];
+    var lista = [];
+    function add(hol, eszkoz, cel, be, miert, kesz, tipp) {
+      var parancsok = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+      lista.push({
+        teendo: { cel: cel, parancsok: eszkoz + ': ' + parancsok, tippek: [tipp] },
+        demo: { hol: hol, eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + parancsok, miert: miert, be: be, kesz: kesz },
+      });
+    }
+    function L(eszkoz, cel, be, miert, kesz, tipp) { add('terminal', eszkoz, cel, be, miert, kesz, tipp); }
+    // Beállítás: a „set” sorok csak a commit után lépnek életbe.
+    function C(eszkoz, cel, sorok, miert, kesz, tipp) { L(eszkoz, cel, ['configure'].concat(sorok, ['commit and-quit']), miert, kesz, tipp); }
+    function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+    function ip(port, cim) { return 'set interfaces ' + port + ' unit 0 family inet address ' + cim; }
+    var JMAG = { cim: 'Junos röviden', szoveg: [
+      'A `configure` paranccsal lépsz a konfigurációs módba. A `set` és `delete` sorok egy jelölt konfigurációt írnak: csak a `commit` után lépnek életbe (`commit and-quit`: érvényesít és kilép).',
+      'Hasznos: `show route`, `show interfaces terse`, `show configuration`.',
+    ] };
+    var ELL = { hol: 'ellenorzes', szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés a beállításokat nézi, és valódi pingeket küld.', kesz: { tipus: 'ellenorzes' } };
+    function atir(x) {
+      return JSON.parse(JSON.stringify(x).replace(/GigabitEthernet0\/0\/|G0\/0\//g, 'ge-0/0/').replace(/FastEthernet0\/1"/g, 'ge-0/0/0"').replace(/FastEthernet0\/2"/g, 'ge-0/0/1"'));
+    }
+
+    var O = 'set protocols ospf3 ';
+    var OA = O + 'area 0 interface ';
+    var H = ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'];
+    var MIND = H.map(function (p) { return OA + p; });
+    function ospfC(e, rid) { return { tipus: 'ospf', csalad: 6, eszkoz: e, routerId: rid, interfeszek: H, terulet: 0 }; }
+    function sz(e, rid) { return { tipus: 'ospf-szomszed', csalad: 6, eszkoz: e, szomszed: rid, allapot: 'FULL' }; }
+    function ifc(e, p, tobbi) { return Object.assign({ tipus: 'ospf-interfesz', csalad: 6, eszkoz: e, port: p }, tobbi); }
+    function ut(e, halozat, tobbi) { return Object.assign({ tipus: 'utvonal', eszkoz: e, halozat: halozat, kod: 'O' }, tobbi || {}); }
+    var LAN2 = '2001:DB8:ACAD:{L2}::/64';
+
+    add('eszkoz', 'R1', 'Kezdjük R1-gyel: kattints rá', [], 'R1 a határrouter.', { tipus: 'kivalasztva', eszkoz: 'R1' }, 'Kattints R1-re.');
+    L('R1', 'Nézd meg a kiinduló állapotot', ['show interfaces terse', 'show route table inet6.0'],
+      'Minden interfésznek van link-local és globális címe, de csak Direct és Local útvonal van.', P('R1', 'show route table inet6.0'), 'show route table inet6.0');
+    L('R1', 'Vedd fel a három belső interfészt az OSPFv3-ba, majd nézd meg a szomszédokat', ['configure'].concat(MIND, ['commit and-quit', 'show ospf3 neighbor']),
+      '„OSPFv3 instance is not running”: a routernek nincs IPv4-címe, ezért nem tud magának router ID-t választani.', P('R1', 'show ospf3 neighbor'), 'set protocols ospf3 area 0 interface <port>');
+    C('R1', 'Add meg kézzel a router ID-t', ['set routing-options router-id 1.1.1.1'], 'A router ID OSPFv3-ban is IPv4-cím alakú szám.', ospfC('R1', '1.1.1.1'), 'set routing-options router-id 1.1.1.1');
+    C('R2', 'R2-n ugyanez, 2.2.2.2 router ID-vel', ['set routing-options router-id 2.2.2.2'].concat(MIND), 'Pár tíz másodperc múlva kész az R1–R2 szomszédság.', sz('R2', '1.1.1.1'), 'router-id és három interfész');
+    C('R3', 'R3-on is, 3.3.3.3 router ID-vel', ['set routing-options router-id 3.3.3.3'].concat(MIND), 'R1-gyel felépül a szomszédság, R2-vel viszont nem lesz Full.', sz('R3', '1.1.1.1'), 'router-id és három interfész');
+    L('R2', 'Nézd meg R2 szomszédait', ['show ospf3 neighbor'], 'A 3.3.3.3 nem Full állapotban ragadt: a Hellók rendben, az adatbázis-csere nem fejeződik be.', P('R2', 'show ospf3 neighbor'), 'show ospf3 neighbor');
+    L('R3', 'Nézd meg a másik oldalt: szomszédok és interfészek', ['show ospf3 neighbor', 'show ospf3 interface detail'],
+      'A ge-0/0/1-en az MTU 1400, a többin 1500. Ha a szomszéd MTU-ja nagyobb, a router eldobja az adatbázis-leíró csomagot.', P('R3', 'show ospf3 interface detail'), 'show ospf3 interface detail');
+    L('R3', 'Keresd meg a beállítást', ['show configuration interfaces'], 'A ge-0/0/1 alatt ott a hiba: family inet6 mtu 1400.', P('R3', 'show configuration interfaces'), 'show configuration interfaces');
+    C('R3', 'Javítsd: töröld a kisebb MTU-t', ['delete interfaces ge-0/0/1 unit 0 family inet6 mtu'], 'Visszaáll az 1500, a két oldal egyezik.', sz('R3', '2.2.2.2'), 'delete … family inet6 mtu');
+    L('R1', 'Nézd meg R1 OSPFv3-útvonalait', ['show route protocol ospf3'], 'A következő ugrás link-local cím (fe80::…).',
+      [ut('R1', '2001:DB8:ACAD:{L3}::/64'), P('R1', 'show route protocol ospf3')], 'show route protocol ospf3');
+    function passziv(e) {
+      C(e, e + ': a LAN legyen passzív, a referencia-sávszélesség 10 Gbit/s', [OA + 'ge-0/0/2 passive', O + 'reference-bandwidth 10g'],
+        'A LAN felé nincs Hello, a gigabites linkek költsége 10.', { tipus: 'ospf', csalad: 6, eszkoz: e, passziv: ['ge-0/0/2'], referencia: 10000 }, 'passive; reference-bandwidth 10g');
+    }
+    passziv('R1');
+    passziv('R2');
+    passziv('R3');
+    C('R1', 'IPv6 alapértelmezett útvonal az ISP felé, és hirdesd OSPFv3-mal', ['set routing-options rib inet6.0 static route ::/0 next-hop 2001:DB8:FEED:1::1',
+      'set policy-options policy-statement ALAP6 from protocol static', 'set policy-options policy-statement ALAP6 from route-filter ::/0 exact',
+      'set policy-options policy-statement ALAP6 then accept', O + 'export ALAP6'],
+      'A házirend csak a ::/0 statikus útvonalat engedi be az OSPFv3-ba.',
+      [{ tipus: 'utvonal', eszkoz: 'R1', halozat: '::/0', kod: 'S' }, { tipus: 'ospf', csalad: 6, eszkoz: 'R1', alapUtvonal: true }], 'rib inet6.0 static, policy-statement, ospf3 export');
+    L('R2', 'Nézd meg R2 IPv6 routing tábláját', ['show route table inet6.0'], 'A ::/0 [OSPF/150]: OSPFv3-ból tanult külső útvonal.',
+      [ut('R2', '::/0'), P('R2', 'show route table inet6.0')], 'show route table inet6.0');
+    C('R1', 'Az R1–R3 link legyen pont-pont (R1 oldalán)', [OA + 'ge-0/0/1 interface-type p2p'], 'A link mindkét végén be kell állítani.',
+      ifc('R1', 'ge-0/0/1', { halozatTipus: 'POINT_TO_POINT' }), '… interface-type p2p');
+    C('R3', 'Ugyanez R3 oldalán', [OA + 'ge-0/0/0 interface-type p2p'], 'Most nincs DR/BDR-választás ezen a linken.',
+      [ifc('R3', 'ge-0/0/0', { halozatTipus: 'POINT_TO_POINT' }), { tipus: 'ospf-szomszed', csalad: 6, eszkoz: 'R1', szomszed: '3.3.3.3', allapot: 'FULL', szerep: '-' }], '… interface-type p2p');
+    C('R3', 'Az R2–R3 szegmensen R3 legyen a DR: prioritás 200', [OA + 'ge-0/0/1 priority 200'], 'A választás nem preemptív: a meglévő DR a helyén marad.',
+      ifc('R3', 'ge-0/0/1', { prioritas: 200 }), '… priority 200');
+    L('R2', 'Indítsd újra R2-n az OSPFv3 szomszédságokat', ['clear ospf3 neighbor'], 'R2 kiesik, R3 lesz a DR.', ifc('R3', 'ge-0/0/1', { allapot: 'DR' }), 'clear ospf3 neighbor');
+    L('R1', 'Tedd drágábbá R1 felől a közvetlen R2-es linket', ['configure', OA + 'ge-0/0/0 metric 50', 'commit and-quit', 'show route protocol ospf3'],
+      'A LAN2 felé a közvetlen út most 60, R3-on át 30.', ut('R1', LAN2, { port: 'ge-0/0/1' }), '… interface ge-0/0/0 metric 50');
+    add('terminal', 'PC1', 'Nézd meg, merre megy a forgalom PC2 felé', ['tracert 2001:DB8:ACAD:{L2}::10'], 'R1 után R3, csak utána R2.', P('PC1', 'tracert'), 'tracert <cím>');
+
+    var eszkozLepes = function (d) { if (d.hol === 'eszkoz') { delete d.be; d.szoveg = d.szoveg.replace(/ – \w+: $/, '.'); } return d; };
+    var topo = atir(f.topologia);
+    topo.kabelek[0] = ['ISP', 'GigabitEthernet0/0/0', 'R1', 'ge-0/0/3'];
+    topo.eszkozok.forEach(function (e) { if (e.nev === 'ISP') e.gyarto = 'cisco'; });
+    function router(n, cimek, tobbi) {
+      var k = [];
+      cimek.forEach(function (c, i) {
+        k.push('set interfaces ge-0/0/' + i + ' unit 0 family inet6 address ' + c + '/64', 'set interfaces ge-0/0/' + i + ' unit 0 family inet6 address FE80::' + n + '/64');
+      });
+      return { parancsok: k.concat(tobbi || []) };
+    }
+    var celok = atir(f.celok).filter(function (c) { return c.tipus !== 'ipv6-routing'; });
+    celok.forEach(function (c) {
+      if (c.nemInterfeszek) c.nemInterfeszek = ['ge-0/0/3'];
+      if (c.prioritas === 100) { c.prioritas = 200; c.szoveg = 'R3 ge-0/0/1: prioritás 200, ő a DR'; }
+    });
+    var cimterv = atir(f.cimterv);
+    cimterv.forEach(function (s) { if (s.eszkoz === 'R1' && s.interfesz === 'S0/1/0') s.interfesz = 'ge-0/0/3'; if (s.eszkoz === 'ISP' && s.interfesz === 'S0/1/0') s.interfesz = 'G0/0/0'; if (s.hova === 'R1 S0/1/0') s.hova = 'R1 ge-0/0/3'; });
+    f.gyartok = f.gyartok || {};
+    f.gyartok.juniper = {
+      leiras: [
+        'Három telephely, három Juniper router, és ez a hálózat már csak IPv6-ot használ.',
+        'A címek ki vannak osztva (link-local: R1 = FE80::1, R2 = FE80::2, R3 = FE80::3). A feladat: OSPFv3 az Area 0-ban, router ID-k: R1 = 1.1.1.1, R2 = 2.2.2.2, R3 = 3.3.3.3, hogy minden LAN elérje a többit és az internetet (2001:DB8:FFFF::1).',
+        'Ha valamelyik szomszédság nem jut el a Full állapotig, derítsd ki, miért!',
+      ],
+      lepesek: lista.filter(function (x) { return x.demo.hol === 'terminal'; }).map(function (x) { return x.teendo; }),
+      bemutato: lista.map(function (x) { return eszkozLepes(x.demo); }).concat([ELL]),
+      cimterv: cimterv, topologia: topo, celok: celok,
+      kiindulo: {
+        ISP: { portok: { 'GigabitEthernet0/0/0': f.kiindulo.ISP.portok['Serial0/1/0'], Loopback0: f.kiindulo.ISP.portok.Loopback0 }, statikus6: f.kiindulo.ISP.statikus6, ipv6Routing: true },
+        R1: router(1, ['2001:DB8:ACAD:12::1', '2001:DB8:ACAD:13::1', '2001:DB8:ACAD:{L1}::1', '2001:DB8:FEED:1::2']),
+        R2: router(2, ['2001:DB8:ACAD:12::2', '2001:DB8:ACAD:23::1', '2001:DB8:ACAD:{L2}::1']),
+        // A beépített hiba: kisebb IPv6 MTU a ge-0/0/1 interfészen.
+        R3: router(3, ['2001:DB8:ACAD:13::2', '2001:DB8:ACAD:23::2', '2001:DB8:ACAD:{L3}::1'], ['set interfaces ge-0/0/1 unit 0 family inet6 mtu 1400']),
+        PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2, PC3: f.kiindulo.PC3,
+      },
+      magyarazat: [
+        { cim: 'OSPFv3 Junosban', szoveg: ['Az IPv6-os OSPF neve `ospf3`, a beállítása ugyanolyan, mint az OSPF-é. IPv6-továbbítást nem kell külön bekapcsolni. IPv4-cím nélkül a router ID-t kézzel kell megadni.',
+          ['Ellenőrzés: `show ospf3 neighbor`, `show ospf3 interface detail`, `show route protocol ospf3`.']] },
+        JMAG,
+        { cim: 'Az MTU-hiba', szoveg: ['Ha a link két végén eltér az MTU, a Hellók átmennek, de az adatbázis-csere elakad (ExStart / Exchange). A javítás: azonos MTU mindkét végén.'] },
+      ],
+    };
+  }());
 }(typeof window !== 'undefined' ? window : globalThis));

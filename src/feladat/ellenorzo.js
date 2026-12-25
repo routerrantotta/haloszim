@@ -499,6 +499,10 @@ const ALLAPOT_CELOK = {
     if (c.track && !(e.track && (r.trackek || {})[e.track] && r.trackek[e.track].tipus === 'sla')) {
       return { ok: false, megjegyzes: `${c.eszkoz}: az útvonalhoz nincs IP SLA-s track kötve.` };
     }
+    // Juniper: services rpm + ip-monitoring szabály adja a tartalék útvonalat.
+    if (c.monitor && !jok.some((x) => x.monitor && Object.keys(r.slak || {}).some((k) => r.trackek[x.track] && k.startsWith(`${r.trackek[x.track].probe}/`)))) {
+      return { ok: false, megjegyzes: `${c.eszkoz}: nincs RPM-méréshez kötött ip-monitoring útvonal ${c.kovetkezo} felé.` };
+    }
     if (c.figyeles && e.figyeles !== 'ping') return { ok: false, megjegyzes: `${c.eszkoz}: az útvonalon nincs check-gateway=ping.` };
     return { ok: true, megjegyzes: `${c.eszkoz}: ${c.halozat} → ${c.kovetkezo}, AD ${ad}${c.track || c.figyeles ? ', figyeléssel' : ''}.` };
   },

@@ -658,3 +658,15 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 - A konfiguráció kapcsos zárójeles és `display set` alakja; a hibaüzenetek szövege.
 - `show vlans`, `show ethernet-switching table`, `show interfaces terse` kimenetek.
 - Egyszerűsítés: valódi eszközön az első commit root-jelszót kér, itt nem.
+
+## v0.34, Junos-szerű router (emlékezet alapján, valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- Beállítás: `set interfaces … vlan-tagging / unit / vlan-id / family inet|inet6`, `routing-options static` és
+  `rib inet6.0 static` (next-hop, qualified-next-hop, preference), `protocols ospf|ospf3`, `policy-options`,
+  `services rpm` és `services ip-monitoring` (SRX).
+- Kimenetek formája: `show route`, `show interfaces terse`, `show ospf|ospf3 neighbor|interface|database`,
+  `show arp`, `show services rpm probe-results`, `show services ip-monitoring status`, `ping`, `traceroute`.
+- Alapértékek: statikus preferencia 5, OSPF 10 / külső 150, OSPF-prioritás 128, stub területben alapútvonal
+  csak `default-metric` megadásakor.
+- Ellenőrizendő egyszerűsítések: ECMP valódi eszközön `load-balance` házirendet kíván; `clear ospf neighbor`
+  a szimulátorban a teljes folyamatot újraindítja.

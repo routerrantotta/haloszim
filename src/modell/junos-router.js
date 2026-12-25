@@ -1,0 +1,335 @@
+/**
+ * Juniper (SRX300 jellegű) router: ge-0/0/0–0/0/7 portok és lo0.
+ *
+ * A Cisco-router objektumára épül (a gyártófüggetlen motor azt ismeri). A tanuló „set” sorokat ír
+ * a jelölt konfigurációba; a commit után ez a modul számolja ki belőlük a router állapotát.
+ */
+import { ujRouter4331, ujRouterPort, ujOspf, ujOspfPort, portBeszur } from './router.js';
+import { alatta } from './junos.js';
+import { ujAlinterfesz } from '../mag/alinterfesz.js';
+import { portValtozott } from '../mag/halozat.js';
+import { ospfValtozott, ospfTorol } from '../mag/ospf.js';
+import { utFigyeloIndit } from '../mag/utfigyelo.js';
+import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
+import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE } from '../mag/ipv6.js';
+
+/** A Junos alapértelmezett preferenciái. */
+export const JUNOS_STATIKUS = 5;
+
+function fizikaiPort(hostname, i) {
+  const nev = `ge-0/0/${i}`;
+  const p = ujRouterPort(hostname, 'GigabitEthernet', `0/0/${i}`, nev, nev);
+  p.leallitva = false; // a Junosban a port gyárilag be van kapcsolva
+  p.proxyArp = false;
+  return p;
+}
+
+export function ujJunosRouter(b = {}) {
+  const hostname = b.hostname || 'router';
+  const r = ujRouter4331({ hostname });
+  r.gyarto = 'juniper';
+  r.modell = 'srx300';
+  r.portok = [];
+  for (let i = 0; i < 8; i++) r.portok.push(fizikaiPort(hostname, i));
+  const alap = [['system', 'host-name', hostname]];
+  r.junos = {
+    ervenyes: alap, jelolt: alap.map((s) => [...s]), elozmeny: [], megerosites: null,
+    ellenoriz: routerEllenorzes, alkalmaz: routerAlkalmaz, // a commit ezeket használja
+  };
+  return r;
+}
+
+const ertek = (c, ...ut) => {
+  const s = alatta(c, ut).find((x) => x.length === ut.length + 1);
+  return s ? s[ut.length] : undefined;
+};
+const ertekek = (c, ...ut) => alatta(c, ut).filter((x) => x.length === ut.length + 1).map((x) => x[ut.length]);
+const nevek = (c, ...ut) => [...new Set(alatta(c, ut).filter((s) => s.length > ut.length).map((s) => s[ut.length]))];
+const van = (c, ...ut) => alatta(c, ut).length > 0;
+
+/** Interfésznév a konfigurációban („ge-0/0/0.10”) → a motor portneve. */
+export const portNev = (n) => n.replace(/\.0$/, '');
+/** A motor portneve → Junos logikai interfésznév. */
+export const logikaiNev = (n) => (n.includes('.') ? n : `${n}.0`);
+
+/** A commit ellenőrzése. */
+export function routerEllenorzes(c) {
+  const hibak = [];
+  for (const n of nevek(c, 'interfaces')) {
+    const tag = van(c, 'interfaces', n, 'vlan-tagging');
+    for (const u of nevek(c, 'interfaces', n, 'unit')) {
+      const hely = `[edit interfaces ${n} unit ${u}]`;
+      const vid = ertek(c, 'interfaces', n, 'unit', u, 'vlan-id');
+      const csalad = van(c, 'interfaces', n, 'unit', u, 'family');
+      if (!tag && u !== '0') hibak.push(hely, '  Only unit 0 is valid for this encapsulation');
+      if (!tag && vid !== undefined) hibak.push(hely, '  vlan-id can only be set on vlan-tagging interfaces');
+      if (tag && csalad && vid === undefined) hibak.push(hely, '  VLAN-ID must be specified on tagged ethernet interfaces');
+    }
+    const cimek = alatta(c, ['interfaces', n, 'unit']).filter((s) => s[4] === 'family' && s[5] === 'inet' && s[6] === 'address');
+    const egysegek = cimek.map((s) => s[3]);
+    if (new Set(egysegek).size !== egysegek.length) {
+      hibak.push(`[edit interfaces ${n}]`, '  [Szimulátor] Egy egységen egy IPv4-cím lehet: a régit töröld (delete … address).');
+    }
+  }
+  for (const cs of ['ospf', 'ospf3']) {
+    for (const nev of ertekek(c, 'protocols', cs, 'export')) {
+      if (!van(c, 'policy-options', 'policy-statement', nev)) hibak.push(`[edit protocols ${cs} export]`, `  Policy error: Policy ${nev} referenced but not defined`);
+    }
+  }
+  return hibak;
+}
+
+function portBeallit(r, p, c, ut) {
+  const inet = ertek(c, ...ut, 'family', 'inet', 'address');
+  if (inet) {
+    const [cim, h] = inet.split('/');
+    p.ip = cim;
+    p.maszk = maszkSzoveg(h === undefined ? 32 : Number(h));
+  } else {
+    p.ip = '';
+    p.maszk = '';
+  }
+  p.ipv6 = [];
+  p.linkLocal = '';
+  for (const x of ertekek(c, ...ut, 'family', 'inet6', 'address')) {
+    const [cim, h] = x.split('/');
+    const a = ipv6Elemez(cim);
+    if (linkLocalE(a)) p.linkLocal = ipv6Szoveg(a);
+    else p.ipv6.push({ cim: ipv6Szoveg(a), hossz: h === undefined ? 128 : Number(h) });
+  }
+  p.ipv6Be = van(c, ...ut, 'family', 'inet6');
+  const m6 = ertek(c, ...ut, 'family', 'inet6', 'mtu');
+  p.mtu6 = m6 ? Number(m6) : null;
+  const m4 = ertek(c, ...ut, 'family', 'inet', 'mtu');
+  p.mtu = m4 ? Number(m4) : null;
+}
+
+function interfeszek(r, c) {
+  const valtozott = [];
+  const kellAl = new Set();
+  for (const p of r.portok.filter((x) => !x.al && x.tipus !== 'Loopback')) {
+    const ut = ['interfaces', p.nev];
+    const tag = van(c, ...ut, 'vlan-tagging');
+    portBeallit(r, p, c, tag ? [...ut, 'unit', '-'] : [...ut, 'unit', '0']);
+    p.leiras = ertek(c, ...ut, 'description') || '';
+    const le = van(c, ...ut, 'disable');
+    if (p.leallitva !== le) {
+      p.leallitva = le;
+      valtozott.push(p);
+    }
+    if (!tag) continue;
+    for (const u of nevek(c, ...ut, 'unit')) {
+      const vid = ertek(c, ...ut, 'unit', u, 'vlan-id');
+      if (vid === undefined) continue;
+      const nev = `${p.nev}.${u}`;
+      let al = r.portok.find((x) => x.nev === nev);
+      if (!al) {
+        al = ujAlinterfesz(r, p, nev, nev);
+        al.proxyArp = false;
+        portBeszur(r, al);
+      }
+      al.vlan = Number(vid);
+      al.leallitva = van(c, ...ut, 'unit', u, 'disable');
+      portBeallit(r, al, c, [...ut, 'unit', u]);
+      kellAl.add(nev);
+    }
+  }
+  // lo0
+  let lo = r.portok.find((x) => x.nev === 'lo0');
+  if (van(c, 'interfaces', 'lo0')) {
+    if (!lo) {
+      lo = ujRouterPort(r.hostname, 'Loopback', '0', 'lo0', 'lo0');
+      lo.fent = true;
+      portBeszur(r, lo);
+    }
+    portBeallit(r, lo, c, ['interfaces', 'lo0', 'unit', '0']);
+  } else if (lo) {
+    lo.ip = '';
+    lo.ipv6 = [];
+    lo.ipv6Be = false;
+    ospfValtozott(r);
+    r.portok = r.portok.filter((x) => x !== lo);
+  }
+  const torlendo = r.portok.filter((x) => x.al && !kellAl.has(x.nev));
+  if (torlendo.length) {
+    for (const p of torlendo) {
+      p.ip = '';
+      p.ipv6 = [];
+      p.ipv6Be = false;
+      p.vlan = null;
+    }
+    ospfValtozott(r);
+    r.portok = r.portok.filter((x) => !torlendo.includes(x));
+  }
+  return valtozott;
+}
+
+function statikusUtak(r, c) {
+  r.statikus = [];
+  r.statikus6 = [];
+  const beolvas = (ut, v6) => {
+    for (const cel of nevek(c, ...ut)) {
+      const [cim, h] = cel.split('/');
+      const hossz = Number(h);
+      const alapPref = ertek(c, ...ut, cel, 'preference');
+      const uj = (kov, pref, ifesz) => {
+        const interfesz = ifesz ? portNev(ifesz) : undefined;
+        const ad = Number(pref ?? alapPref ?? JUNOS_STATIKUS);
+        if (v6) r.statikus6.push({ prefix: `${ipv6Szoveg(ipv6Halozat(ipv6Elemez(cim), hossz))}/${hossz}`, kovetkezo: kov ? ipv6Szoveg(ipv6Elemez(kov)) : undefined, interfesz, ad });
+        else r.statikus.push({ halozat: ipSzoveg(halozatSzam(ipSzam(cim), hossz)), maszk: maszkSzoveg(hossz), kovetkezo: kov, interfesz, ad });
+      };
+      const cimE = (x) => (v6 ? !!ipv6Elemez(x) : /^\d+\.\d+\.\d+\.\d+$/.test(x));
+      for (const nh of ertekek(c, ...ut, cel, 'next-hop')) {
+        if (cimE(nh)) uj(nh);
+        else uj(undefined, undefined, nh);
+      }
+      for (const nh of nevek(c, ...ut, cel, 'qualified-next-hop')) {
+        const q = [...ut, cel, 'qualified-next-hop', nh];
+        uj(nh, ertek(c, ...q, 'preference'), ertek(c, ...q, 'interface'));
+      }
+    }
+  };
+  beolvas(['routing-options', 'static', 'route'], false);
+  beolvas(['routing-options', 'rib', 'inet6.0', 'static', 'route'], true);
+}
+
+/** services rpm (próbaping) + services ip-monitoring (tartalék útvonal, ha a próba sikertelen). */
+function figyeles(r, c) {
+  const regi = r.slak || {};
+  r.slak = {};
+  r.trackek = {};
+  for (const probe of nevek(c, 'services', 'rpm', 'probe')) {
+    for (const test of nevek(c, 'services', 'rpm', 'probe', probe, 'test')) {
+      const ut = ['services', 'rpm', 'probe', probe, 'test', test];
+      const cel = ertek(c, ...ut, 'target', 'address');
+      if (!cel) continue;
+      const kulcs = `${probe}/${test}`;
+      const elozo = regi[kulcs] && regi[kulcs].cel === cel ? regi[kulcs] : { siker: 0, hiba: 0, kovetkezoIdo: 0 };
+      r.slak[kulcs] = Object.assign(elozo, {
+        cel, probe, forras: null, idozitett: true,
+        gyakorisag: Number(ertek(c, ...ut, 'test-interval') || 5),
+        tures: Number(ertek(c, ...ut, 'thresholds', 'successive-loss') || 3),
+      });
+    }
+  }
+  r.ipFigyeles = [];
+  for (const nev of nevek(c, 'services', 'ip-monitoring', 'policy')) {
+    const ut = ['services', 'ip-monitoring', 'policy', nev];
+    const probe = ertek(c, ...ut, 'match', 'rpm-probe');
+    const utak = [...ut, 'then', 'preferred-route', 'route'];
+    for (const cel of nevek(c, ...utak)) {
+      const nh = ertek(c, ...utak, cel, 'next-hop');
+      if (!nh || !probe) continue;
+      const [cim, h] = cel.split('/');
+      const kulcs = `${nev}|${probe}`;
+      r.trackek[kulcs] = { tipus: 'rpm-hiba', probe };
+      r.statikus.push({ halozat: ipSzoveg(halozatSzam(ipSzam(cim), Number(h))), maszk: maszkSzoveg(Number(h)), kovetkezo: nh, ad: 1, track: kulcs, monitor: true });
+      r.ipFigyeles.push({ nev, probe, cel, nh });
+    }
+  }
+  if (Object.keys(r.slak).length && r.halozat) utFigyeloIndit(r.halozat);
+}
+
+const teruletSzam = (a) => ipSzam(a) >>> 0;
+
+function ospfFolyamat(r, c, cs) {
+  const proto = cs === 4 ? 'ospf' : 'ospf3';
+  const kulcs = cs === 4 ? 'ospf' : 'ospf6';
+  for (const p of r.portok) p[kulcs] = Object.assign(ujOspfPort(), { prioritas: 128 });
+  const teruletek = nevek(c, 'protocols', proto, 'area');
+  if (!teruletek.length) {
+    r[kulcs] = null;
+    return;
+  }
+  const o = ujOspf(1);
+  o.routerId = ertek(c, 'routing-options', 'router-id') || '';
+  const ref = ertek(c, 'protocols', proto, 'reference-bandwidth');
+  if (ref) {
+    const m = /^(\d+)([kmg]?)$/i.exec(ref);
+    const szorzo = { '': 1e-6, k: 1e-3, m: 1, g: 1000 }[m[2].toLowerCase()];
+    o.referencia = Number(m[1]) * szorzo;
+  }
+  const irT = (T) => {
+    if (!o.teruletek[T]) o.teruletek[T] = { tipus: '', nincsOsszegzes: false, alapKoltseg: null, nssaAlap: false, tartomanyok: [], virtualLink: [] };
+    return o.teruletek[T];
+  };
+  for (const a of teruletek) {
+    const T = teruletSzam(a);
+    const ut = ['protocols', proto, 'area', a];
+    for (const tipus of ['stub', 'nssa']) {
+      if (!van(c, ...ut, tipus)) continue;
+      const t = irT(T);
+      t.tipus = tipus;
+      t.nincsOsszegzes = van(c, ...ut, tipus, 'no-summaries');
+      const m = tipus === 'stub' ? ertek(c, ...ut, 'stub', 'default-metric') : ertek(c, ...ut, 'nssa', 'default-lsa', 'default-metric');
+      t.alapKoltseg = m ? Number(m) : null;
+      if (tipus === 'nssa') t.nssaAlap = !!m && !t.nincsOsszegzes;
+    }
+    for (const prefix of nevek(c, ...ut, 'area-range')) {
+      const koltseg = ertek(c, ...ut, 'area-range', prefix, 'override-metric');
+      irT(T).tartomanyok.push({ prefix, nemHirdet: van(c, ...ut, 'area-range', prefix, 'restrict'), koltseg: koltseg ? Number(koltseg) : undefined });
+    }
+    for (const rid of nevek(c, ...ut, 'virtual-link', 'neighbor-id')) {
+      const at = ertek(c, ...ut, 'virtual-link', 'neighbor-id', rid, 'transit-area');
+      if (at) irT(teruletSzam(at)).virtualLink.push(rid);
+    }
+    for (const ifn of nevek(c, ...ut, 'interface')) {
+      const p = r.portok.find((x) => x.nev === portNev(ifn));
+      if (!p) continue;
+      const i = [...ut, 'interface', ifn];
+      const szam = (k) => (ertek(c, ...i, k) !== undefined ? Number(ertek(c, ...i, k)) : null);
+      const tipus = ertek(c, ...i, 'interface-type');
+      Object.assign(p[kulcs], {
+        folyamat: 1, terulet: T, koltseg: szam('metric'), prioritas: szam('priority') ?? 128,
+        hello: szam('hello-interval'), dead: szam('dead-interval'), halozatTipus: tipus === 'p2p' ? 'point-to-point' : '',
+      });
+      const kulcsId = nevek(c, ...i, 'authentication', 'md5')[0];
+      const egyszeru = ertek(c, ...i, 'authentication', 'simple-password');
+      if (kulcsId !== undefined) {
+        p[kulcs].hitelesites = 'md5';
+        for (const k of nevek(c, ...i, 'authentication', 'md5')) p[kulcs].kulcsok[k] = ertek(c, ...i, 'authentication', 'md5', k, 'key');
+      } else if (egyszeru !== undefined) {
+        p[kulcs].hitelesites = 'egyszeru';
+        p[kulcs].jelszo = egyszeru;
+      }
+      if (van(c, ...i, 'passive')) o.passziv.push(p.nev);
+    }
+  }
+  // export házirendek: ami a Ciscón redistribute, illetve default-information originate.
+  for (const nev of ertekek(c, 'protocols', proto, 'export')) {
+    const hu = ['policy-options', 'policy-statement', nev];
+    const agak = van(c, ...hu, 'term') ? nevek(c, ...hu, 'term').map((t) => [...hu, 'term', t]) : [hu];
+    for (const ag of agak) {
+      if (!van(c, ...ag, 'then', 'accept')) continue;
+      const protok = ertekek(c, ...ag, 'from', 'protocol');
+      const szuro = nevek(c, ...ag, 'from', 'route-filter');
+      const csakAlap = szuro.length > 0 && szuro.every((s) => s === '0.0.0.0/0' || s === '::/0');
+      if (protok.includes('static')) {
+        o.alapUtvonal = 'originate';
+        if (!csakAlap) o.ujraeloszt.static = { metrika: null };
+      }
+      if (protok.includes('direct') && !csakAlap) o.ujraeloszt.connected = { metrika: null };
+    }
+  }
+  r[kulcs] = o;
+}
+
+/** Az érvényes konfiguráció alkalmazása a routerre. */
+export function routerAlkalmaz(r) {
+  const c = r.junos.ervenyes;
+  r.hostname = ertek(c, 'system', 'host-name') || 'router';
+  const elozoId = [r.ospf && r.ospf.routerId, r.ospf6 && r.ospf6.routerId];
+  const valtozott = interfeszek(r, c);
+  r.ipv6Routing = r.portok.some((p) => p.ipv6Be);
+  statikusUtak(r, c);
+  figyeles(r, c);
+  ospfFolyamat(r, c, 4);
+  ospfFolyamat(r, c, 6);
+  if (!r.halozat) return;
+  for (const p of valtozott) portValtozott(r, p);
+  ospfValtozott(r);
+  [[4, r.ospf, elozoId[0]], [6, r.ospf6, elozoId[1]]].forEach(([cs, o, elozo]) => {
+    if (o && elozo !== null && elozo !== undefined && elozo !== o.routerId) ospfTorol(r, cs);
+  });
+  r.halozat.esemeny({ tipus: 'allapot' });
+}

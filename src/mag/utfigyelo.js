@@ -32,9 +32,14 @@ function slaLep(h, r, s) {
   s.kovetkezoIdo = h.ora.ido + s.gyakorisag * 1000;
   routerPing(h, r, s.cel, (v) => {
     s.fut = false;
-    const jo = v.fajta === 'valasz';
+    let jo = v.fajta === 'valasz';
     if (jo) s.siker++;
     else s.hiba++;
+    // Juniper RPM: csak „successive-loss” egymás utáni veszteség után számít hibásnak.
+    if (s.tures) {
+      s.sorban = jo ? 0 : (s.sorban || 0) + 1;
+      if (!jo && s.sorban < s.tures) return;
+    }
     if (s.elerheto !== jo) {
       s.elerheto = jo;
       s.valtozas = h.ora.ido;

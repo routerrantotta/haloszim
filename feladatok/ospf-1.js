@@ -555,4 +555,128 @@
       },
     ],
   });
+
+  // ---- Juniper (Junos-szerű) változat -----------------------------------
+  (function () {
+    var f = g.HaloszimFeladatok[g.HaloszimFeladatok.length - 1];
+    var lista = [];
+    function add(hol, eszkoz, cel, be, miert, kesz, tipp) {
+      var parancsok = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+      lista.push({
+        teendo: { cel: cel, parancsok: eszkoz + ': ' + parancsok, tippek: [tipp] },
+        demo: { hol: hol, eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + parancsok, miert: miert, be: be, kesz: kesz },
+      });
+    }
+    function L(eszkoz, cel, be, miert, kesz, tipp) { add('terminal', eszkoz, cel, be, miert, kesz, tipp); }
+    // Beállítás: a „set” sorok csak a commit után lépnek életbe.
+    function C(eszkoz, cel, sorok, miert, kesz, tipp) { L(eszkoz, cel, ['configure'].concat(sorok, ['commit and-quit']), miert, kesz, tipp); }
+    function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+    function ip(port, cim) { return 'set interfaces ' + port + ' unit 0 family inet address ' + cim; }
+    var JMAG = { cim: 'Junos röviden', szoveg: [
+      'A `configure` paranccsal lépsz a konfigurációs módba. A `set` és `delete` sorok egy jelölt konfigurációt írnak: csak a `commit` után lépnek életbe (`commit and-quit`: érvényesít és kilép).',
+      'Hasznos: `show route`, `show interfaces terse`, `show configuration`.',
+    ] };
+    var ELL = { hol: 'ellenorzes', szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés a beállításokat nézi, és valódi pingeket küld.', kesz: { tipus: 'ellenorzes' } };
+    function atir(x) {
+      return JSON.parse(JSON.stringify(x).replace(/GigabitEthernet0\/0\/|G0\/0\//g, 'ge-0/0/').replace(/FastEthernet0\/1"/g, 'ge-0/0/0"').replace(/FastEthernet0\/2"/g, 'ge-0/0/1"'));
+    }
+
+    var O = 'set protocols ospf ';
+    var OA = O + 'area 0 interface ';
+    function halo(rid, portok) { return ['set routing-options router-id ' + rid].concat(portok.map(function (p) { return OA + p; })); }
+    var H = ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'];
+    function ospfC(e, rid) { return { tipus: 'ospf', eszkoz: e, routerId: rid, interfeszek: H, terulet: 0 }; }
+    function sz(e, rid) { return { tipus: 'ospf-szomszed', eszkoz: e, szomszed: rid, allapot: 'FULL' }; }
+    function ifc(e, p, tobbi) { return Object.assign({ tipus: 'ospf-interfesz', eszkoz: e, port: p }, tobbi); }
+    function ut(e, halozat, tobbi) { return Object.assign({ tipus: 'utvonal', eszkoz: e, halozat: halozat, kod: 'O' }, tobbi || {}); }
+    var LAN3 = '192.168.{L3}.0/24';
+
+    add('eszkoz', 'R1', 'Kezdjük R1-gyel: kattints rá', [], 'R1 a határrouter: a LAN1, a két belső link és az internet felé néző port mind rajta van.', { tipus: 'kivalasztva', eszkoz: 'R1' }, 'Kattints R1-re.');
+    L('R1', 'Nézd meg a kiinduló állapotot', ['show interfaces terse', 'show route'],
+      'A címek megvannak, de a routing táblában csak Direct és Local sorok vannak.', P('R1', 'show route'), 'show interfaces terse, show route');
+    add('terminal', 'PC1', 'Próbáld ki PC1-ről', ['ping 192.168.{L2}.10'], 'Nem megy: R1 nem ismeri a célhálózatot.', P('PC1', 'ping'), 'ping <PC2 címe>');
+    C('R1', 'Indítsd el az OSPF-et R1-en: router ID és a három belső interfész az Area 0-ban', halo('1.1.1.1', H),
+      'Junosban nincs network parancs: interfészenként adod meg, melyik területben van. A router ID a routing-options alatt van.', ospfC('R1', '1.1.1.1'), 'set routing-options router-id …, set protocols ospf area 0 interface <port>');
+    L('R1', 'Ellenőrizd a beállítást', ['show configuration protocols'], 'Itt látod, mely interfészek vannak az OSPF-ben.', P('R1', 'show configuration protocols'), 'show configuration protocols');
+    C('R2', 'R2-n ugyanez, 2.2.2.2 router ID-vel', halo('2.2.2.2', H), 'Commit után pár tíz másodperccel kész az R1–R2 szomszédság.', sz('R2', '1.1.1.1'), 'router-id 2.2.2.2 és három interfész');
+    C('R3', 'R3-on is, 3.3.3.3 router ID-vel', halo('3.3.3.3', H), 'R2-vel felépül a szomszédság, R1-gyel viszont nem! Valami nincs rendben az R1–R3 linken.', sz('R3', '2.2.2.2'), 'router-id 3.3.3.3 és három interfész');
+    L('R1', 'Nézd meg R1 szomszédait', ['show ospf neighbor'], 'Csak 2.2.2.2 van a listában: R3 felé nincs szomszéd.', P('R1', 'show ospf neighbor'), 'show ospf neighbor');
+    L('R1', 'Nézd meg R1 OSPF-interfészeit részletesen', ['show ospf interface detail'], 'A ge-0/0/1-en (R3 felé) Hello: 10, Dead: 40.', P('R1', 'show ospf interface detail'), 'show ospf interface detail');
+    L('R3', 'Hasonlítsd össze a másik oldallal', ['show ospf interface detail'], 'A ge-0/0/0-n Hello: 5, Dead: 20. Az időzítőknek egyezniük kell, különben nincs szomszédság.', P('R3', 'show ospf interface detail'), 'show ospf interface detail');
+    C('R3', 'Javítsd a hibát: állítsd vissza az alap Hello-időt', ['delete protocols ospf area 0 interface ge-0/0/0 hello-interval'],
+      'A delete visszaállítja az alapértéket (10 mp, a Dead 40).', sz('R3', '1.1.1.1'), 'delete protocols ospf area 0 interface ge-0/0/0 hello-interval');
+    L('R1', 'Nézd meg R1 OSPF-útvonalait', ['show route protocol ospf'], 'Az [OSPF/10] az OSPF preferenciája, a metric a költség.',
+      [ut('R1', LAN3), P('R1', 'show route protocol ospf')], 'show route protocol ospf');
+    function passziv(e) {
+      C(e, e + ': a LAN legyen passzív, a referencia-sávszélesség 10 Gbit/s', [OA + 'ge-0/0/2 passive', O + 'reference-bandwidth 10g'],
+        'A passzív interfész nem küld Hellót, de a hálózatát hirdeti. 10g referenciával a gigabites link költsége 10.',
+        { tipus: 'ospf', eszkoz: e, passziv: ['ge-0/0/2'], referencia: 10000 }, 'interface ge-0/0/2 passive; reference-bandwidth 10g');
+    }
+    passziv('R1');
+    passziv('R2');
+    passziv('R3');
+    L('R1', 'Nézd meg az interfészeket', ['show ospf interface'], 'Minden gigabites link költsége most 10.', P('R1', 'show ospf interface'), 'show ospf interface');
+    C('R1', 'Alapértelmezett útvonal az ISP felé, és hirdesd OSPF-fel', ['set routing-options static route 0.0.0.0/0 next-hop 203.0.113.1',
+      'set policy-options policy-statement ALAP from protocol static', 'set policy-options policy-statement ALAP from route-filter 0.0.0.0/0 exact',
+      'set policy-options policy-statement ALAP then accept', O + 'export ALAP'],
+      'Junosban egy házirend (policy) mondja meg, mit hirdessen be az OSPF: itt csak a statikus alapértelmezett útvonalat.',
+      [{ tipus: 'utvonal', eszkoz: 'R1', halozat: '0.0.0.0/0', kod: 'S' }, { tipus: 'ospf', eszkoz: 'R1', alapUtvonal: true }], 'static route 0.0.0.0/0, policy-statement, protocols ospf export');
+    L('R2', 'Nézd meg R2 routing tábláját', ['show route'], 'A 0.0.0.0/0 [OSPF/150]: OSPF-ből tanult külső útvonal.', [ut('R2', '0.0.0.0/0'), P('R2', 'show route')], 'show route');
+    C('R2', 'Az R2–R3 link legyen pont-pont (R2 oldalán)', [OA + 'ge-0/0/1 interface-type p2p'], 'Két router között nincs értelme DR/BDR-választásnak. A link mindkét végén be kell állítani.',
+      ifc('R2', 'ge-0/0/1', { halozatTipus: 'POINT_TO_POINT' }), '… interface ge-0/0/1 interface-type p2p');
+    L('R3', 'Ugyanez R3-on, majd nézd meg a szomszédokat', ['configure', OA + 'ge-0/0/1 interface-type p2p', 'commit and-quit', 'show ospf neighbor'],
+      'Most mindkét vég pont-pont, a szomszédság Full.', [ifc('R3', 'ge-0/0/1', { halozatTipus: 'POINT_TO_POINT' }), sz('R3', '2.2.2.2')], 'interface-type p2p');
+    C('R2', 'Az R1–R2 szegmensen R2 legyen a DR: prioritás 200', [OA + 'ge-0/0/0 priority 200'],
+      'Junosban a prioritás alapértéke 128. A választás nem preemptív: a meglévő DR a helyén marad.', ifc('R2', 'ge-0/0/0', { prioritas: 200 }), '… priority 200');
+    L('R1', 'Indítsd újra R1-en a szomszédságokat', ['clear ospf neighbor'], 'R1 kiesik, R2 lesz a DR. Éles hálózatban ez minden szomszédságot bont egy pillanatra!',
+      ifc('R2', 'ge-0/0/0', { allapot: 'DR' }), 'clear ospf neighbor');
+    L('R1', 'Tedd drágábbá R1 felől a közvetlen R3-as linket', ['configure', OA + 'ge-0/0/1 metric 50', 'commit and-quit', 'show route protocol ospf'],
+      'A LAN3 felé a közvetlen út most 50 + 10 = 60, R2-n át viszont 30.', ut('R1', LAN3, { port: 'ge-0/0/0' }), '… interface ge-0/0/1 metric 50');
+    add('terminal', 'PC1', 'Nézd meg, merre megy a forgalom PC3 felé', ['tracert 192.168.{L3}.10'], 'R1 után R2, majd R3 következik.', P('PC1', 'tracert'), 'tracert <cím>');
+    C('R1', 'MD5-hitelesítés az R1–R2 linken', [OA + 'ge-0/0/0 authentication md5 1 key {KULCS}'],
+      'Amíg csak R1-en van beállítva, a szomszédság a Dead-idő (40 mp) után megszakad.', ifc('R1', 'ge-0/0/0', { hitelesites: 'md5' }), '… authentication md5 1 key <jelszó>');
+    C('R2', 'Ugyanaz a kulcs R2-n is', [OA + 'ge-0/0/0 authentication md5 1 key {KULCS}'], 'Ugyanaz a kulcsszám és jelszó kell mindkét végén.',
+      [ifc('R2', 'ge-0/0/0', { hitelesites: 'md5' }), sz('R2', '1.1.1.1')], '… authentication md5 1 key <jelszó>');
+
+    var eszkozLepes = function (d) { if (d.hol === 'eszkoz') { delete d.be; d.szoveg = d.szoveg.replace(/ – \w+: $/, '.'); } return d; };
+    var topo = atir(f.topologia);
+    topo.kabelek[0] = ['ISP', 'GigabitEthernet0/0/0', 'R1', 'ge-0/0/3'];
+    topo.eszkozok.forEach(function (e) { if (e.nev === 'ISP') e.gyarto = 'cisco'; });
+    function router(a, tobbi) { return { parancsok: a.concat(tobbi || []) }; }
+    var celok = atir(f.celok);
+    celok.forEach(function (c) {
+      if (c.nemInterfeszek) c.nemInterfeszek = ['ge-0/0/3'];
+      if (c.prioritas === 100) { c.prioritas = 200; c.szoveg = 'Az R1–R2 szegmensen R2 a DR (prioritás 200)'; }
+    });
+    var cimterv = atir(f.cimterv);
+    cimterv.forEach(function (s) { if (s.eszkoz === 'R1' && s.interfesz === 'S0/1/0') s.interfesz = 'ge-0/0/3'; if (s.eszkoz === 'ISP' && s.interfesz === 'S0/1/0') { s.interfesz = 'G0/0/0'; s.hova = 'R1 ge-0/0/3'; } if (s.hova === 'R1 S0/1/0') s.hova = 'R1 ge-0/0/3'; });
+    f.gyartok = f.gyartok || {};
+    f.gyartok.juniper = {
+      leiras: [
+        'Egy cégnek három telephelye van, mindegyikben egy Juniper router (R1, R2, R3) és mögötte egy LAN. A routereket gigabites linkek kötik össze háromszögben, R1 az internetszolgáltatóhoz (ISP) is kapcsolódik.',
+        'A címek ki vannak osztva. A feladat: egyterületű OSPF (Area 0) mindhárom routeren, kézi router ID-vel (R1 = 1.1.1.1, R2 = 2.2.2.2, R3 = 3.3.3.3), hogy minden LAN elérje a többit és az internetet (198.51.100.1).',
+        'Figyelem: egy korábbi kolléga az egyik routeren már „belenyúlt” egy interfész OSPF-beállításába.',
+      ],
+      lepesek: lista.filter(function (x) { return x.demo.hol === 'terminal'; }).map(function (x) { return x.teendo; }),
+      bemutato: lista.map(function (x) { return eszkozLepes(x.demo); }).concat([ELL]),
+      cimterv: cimterv, topologia: topo, celok: celok,
+      kiindulo: {
+        ISP: {
+          portok: { 'GigabitEthernet0/0/0': f.kiindulo.ISP.portok['Serial0/1/0'], Loopback0: f.kiindulo.ISP.portok.Loopback0 },
+          statikus: f.kiindulo.ISP.statikus,
+        },
+        R1: router([ip('ge-0/0/0', '10.0.12.1/30'), ip('ge-0/0/1', '10.0.13.1/30'), ip('ge-0/0/2', '192.168.{L1}.1/24'), ip('ge-0/0/3', '203.0.113.2/30')]),
+        R2: router([ip('ge-0/0/0', '10.0.12.2/30'), ip('ge-0/0/1', '10.0.23.1/30'), ip('ge-0/0/2', '192.168.{L2}.1/24')]),
+        // A beépített hiba: ezen az interfészen 5 mp a Hello-idő.
+        R3: router([ip('ge-0/0/0', '10.0.13.2/30'), ip('ge-0/0/1', '10.0.23.2/30'), ip('ge-0/0/2', '192.168.{L3}.1/24'), OA + 'ge-0/0/0 hello-interval 5']),
+        PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2, PC3: f.kiindulo.PC3,
+      },
+      magyarazat: [
+        { cim: 'OSPF Junosban', szoveg: ['Az OSPF a `protocols ospf area …` alatt interfészenként kapcsolható be. A router ID a `routing-options router-id`. A preferencia 10 (külső útvonalnál 150), a Cisco AD megfelelője.',
+          ['Ellenőrzés: `show ospf neighbor`, `show ospf interface detail`, `show route protocol ospf`.', 'Kívülről hirdetni házirenddel (`policy-options` + `export`) lehet.']] },
+        JMAG,
+        { cim: 'Szomszédság feltételei', szoveg: ['Egyeznie kell a területnek, a Hello- és Dead-időnek, az alhálózatnak és a hitelesítésnek; a router ID-k különbözzenek.'] },
+      ],
+    };
+  }());
 }(typeof window !== 'undefined' ? window : globalThis));

@@ -892,7 +892,10 @@ function abrLsak(r, csalad, teruletek, tesz, vanNormal) {
     const tb = teruletBeall(o, cel);
     const tipus = cel === 0 ? '' : tb.tipus;
     const osszegzo = (prefix, metrika) => tesz({ tipus: 'osszegzo', lsId: prefix, terulet: cel, torzs: { prefix, metrika } });
-    if (tipus === 'stub' || (tipus === 'nssa' && tb.nincsOsszegzes)) osszegzo(alapPrefix, tb.alapKoltseg);
+    if (tipus === 'stub' || (tipus === 'nssa' && tb.nincsOsszegzes)) {
+      // Junosban alapútvonal csak megadott default-metric esetén megy be a területbe (null: nincs).
+      if (tb.alapKoltseg !== null) osszegzo(alapPrefix, tb.alapKoltseg);
+    }
     else if (tipus === 'nssa' && tb.nssaAlap) {
       tesz({ tipus: 'nssa', lsId: csalad === 4 ? '0.0.0.0' : alapPrefix, terulet: cel, torzs: { prefix: alapPrefix, metrika: 1, e2: true, tag: 0, alap: true } });
     }

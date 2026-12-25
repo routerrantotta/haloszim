@@ -350,4 +350,89 @@
       },
     },
   });
+
+  // ---- Juniper (Junos-szerű) változat -----------------------------------
+  (function () {
+    var f = g.HaloszimFeladatok[g.HaloszimFeladatok.length - 1];
+    var lista = [];
+    function add(hol, eszkoz, cel, be, miert, kesz, tipp) {
+      var parancsok = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+      lista.push({
+        teendo: { cel: cel, parancsok: eszkoz + ': ' + parancsok, tippek: [tipp] },
+        demo: { hol: hol, eszkoz: eszkoz, szoveg: cel + ' – ' + eszkoz + ': ' + parancsok, miert: miert, be: be, kesz: kesz },
+      });
+    }
+    function L(eszkoz, cel, be, miert, kesz, tipp) { add('terminal', eszkoz, cel, be, miert, kesz, tipp); }
+    // Beállítás: a „set” sorok csak a commit után lépnek életbe.
+    function C(eszkoz, cel, sorok, miert, kesz, tipp) { L(eszkoz, cel, ['configure'].concat(sorok, ['commit and-quit']), miert, kesz, tipp); }
+    function P(eszkoz, parancs) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: parancs.split(' ') }; }
+    function ip(port, cim) { return 'set interfaces ' + port + ' unit 0 family inet address ' + cim; }
+    var JMAG = { cim: 'Junos röviden', szoveg: [
+      'A `configure` paranccsal lépsz a konfigurációs módba. A `set` és `delete` sorok egy jelölt konfigurációt írnak: csak a `commit` után lépnek életbe (`commit and-quit`: érvényesít és kilép).',
+      'Hasznos: `show route`, `show interfaces terse`, `show configuration`.',
+    ] };
+    var ELL = { hol: 'ellenorzes', szoveg: 'Kész! Nyomd meg az Ellenőrzés gombot.', miert: 'Az ellenőrzés a beállításokat nézi, és valódi pingeket küld.', kesz: { tipus: 'ellenorzes' } };
+    function atir(x) {
+      return JSON.parse(JSON.stringify(x).replace(/GigabitEthernet0\/0\/|G0\/0\//g, 'ge-0/0/').replace(/FastEthernet0\/1"/g, 'ge-0/0/0"').replace(/FastEthernet0\/2"/g, 'ge-0/0/1"'));
+    }
+
+    var SWP = function (p, vlan) {
+      return ['set interfaces ' + p + ' unit 0 family ethernet-switching interface-mode access',
+        'set interfaces ' + p + ' unit 0 family ethernet-switching vlan members ' + vlan];
+    };
+    function alif(vlan) {
+      return ['set interfaces ge-0/0/0 unit ' + vlan + ' vlan-id ' + vlan,
+        'set interfaces ge-0/0/0 unit ' + vlan + ' family inet address 192.168.' + vlan + '.1/24'];
+    }
+    function alCel(vlan) { return { tipus: 'alinterfesz', eszkoz: 'R1', port: 'ge-0/0/0', vlan: vlan, ip: '192.168.' + vlan + '.1', maszk: M }; }
+    add('eszkoz', 'SW1', 'Kezdjük a switchcsel: kattints SW1-re', [], 'Előbb a VLAN-oknak és a portoknak kell a helyükre kerülniük.', { tipus: 'kivalasztva', eszkoz: 'SW1' }, 'Kattints SW1-re.');
+    C('SW1', 'Hozd létre a két VLAN-t', ['set vlans {NEV1} vlan-id {VLAN1}', 'set vlans {NEV2} vlan-id {VLAN2}'],
+      'Junosban a VLAN-nak neve van, a száma a vlan-id.',
+      [{ tipus: 'vlan', eszkoz: 'SW1', vlan: '{VLAN1}', nev: '{NEV1}' }, { tipus: 'vlan', eszkoz: 'SW1', vlan: '{VLAN2}', nev: '{NEV2}' }], 'set vlans <név> vlan-id <szám>');
+    C('SW1', 'A PC-k portjai legyenek access portok', SWP('ge-0/0/0', '{NEV1}').concat(SWP('ge-0/0/1', '{NEV2}')),
+      'Az access port egyetlen VLAN-hoz tartozik, és a PC felé címke nélkül küld.',
+      [{ tipus: 'access-port', eszkoz: 'SW1', port: 'ge-0/0/0', vlan: '{VLAN1}' }, { tipus: 'access-port', eszkoz: 'SW1', port: 'ge-0/0/1', vlan: '{VLAN2}' }], '… family ethernet-switching interface-mode access, vlan members <név>');
+    C('SW1', 'A router felé néző port legyen trunk mindkét VLAN-nal', ['set interfaces ge-0/0/23 unit 0 family ethernet-switching interface-mode trunk',
+      'set interfaces ge-0/0/23 unit 0 family ethernet-switching vlan members [ {NEV1} {NEV2} ]'],
+      'Egy kábelen mindkét VLAN forgalma megy, 802.1Q-címkével megjelölve.', { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/23' }, 'interface-mode trunk, vlan members [ … ]');
+    add('eszkoz', 'R1', 'Most a router: kattints R1-re', [], 'A két VLAN között a router fogja átvinni a csomagokat.', { tipus: 'kivalasztva', eszkoz: 'R1' }, 'Kattints R1-re.');
+    C('R1', 'Kapcsold be a VLAN-címkék kezelését, és vedd fel az első logikai egységet', ['set interfaces ge-0/0/0 vlan-tagging'].concat(alif('{VLAN1}')),
+      'Junosban a Cisco al-interfészének a „unit” felel meg. A vlan-tagging engedélyezi a címkéket a porton, a vlan-id mondja meg, melyik VLAN tartozik az egységhez.',
+      alCel('{VLAN1}'), 'set interfaces ge-0/0/0 vlan-tagging, unit <n> vlan-id <n>, family inet address …');
+    C('R1', 'A második logikai egység', alif('{VLAN2}'), 'Ugyanaz a fizikai port, másik VLAN-címke, másik hálózat.', alCel('{VLAN2}'), 'unit <n> vlan-id <n> és cím');
+    L('R1', 'Ellenőrizz a routing táblában', ['show route'], 'Mindkét hálózat Direct útvonalként jelenik meg, a logikai interfész nevével (ge-0/0/0.szám).', P('R1', 'show route'), 'show route');
+
+    var sajat = lista.map(function (x) { return x.demo; });
+    // Az „eszköz” lépésekhez nem tartozik parancs.
+    sajat.forEach(function (d) { if (d.hol === 'eszkoz') { delete d.be; d.szoveg = d.szoveg.replace(/ – \w+: $/, '.'); } });
+    var lepesek = lista.filter(function (x) { return x.demo.hol === 'terminal'; }).map(function (x) { return x.teendo; });
+    var alapMt = f.gyartok.mikrotik;
+    f.gyartok.juniper = {
+      leiras: [
+        'PC1 {VLAN1|aes} VLAN-ban ({NEV1}), PC2 {VLAN2|aes} VLAN-ban ({NEV2}) legyen. SW1 és R1 is Juniper.',
+        'SW1 ge-0/0/23 portja megy R1 ge-0/0/0 portjára. Ezen mindkét VLAN címkével megy, a routeren pedig VLAN-onként egy logikai egység (unit) kapja meg az átjáró címét (192.168.VLAN.1).',
+      ],
+      lepesek: lepesek.concat(alapMt.lepesek.slice(-2).map(function (l, i) {
+        return i ? { cel: l.cel, parancsok: 'R1-en: `show route`; PC1-en: `ping 192.168.{VLAN2}.{H2}`. Végül: Ellenőrzés.', tippek: ['Ha nem megy: VLAN-ok, portok, trunk, majd a router egységei.'] }
+          : { cel: l.cel, parancsok: l.parancsok, tippek: ['Az átjáró a router logikai egységének címe.'] };
+      })),
+      bemutato: sajat.concat(pcBemutato),
+      cimterv: [Object.assign({}, cimterv[0], { hova: 'SW1 ge-0/0/0' }), Object.assign({}, cimterv[1], { hova: 'SW1 ge-0/0/1' })],
+      topologia: topologia('ge-0/0/0', 'ge-0/0/1', 'ge-0/0/23', 'ge-0/0/0'),
+      celok: [
+        { tipus: 'vlan', eszkoz: 'SW1', vlan: '{VLAN1}', nev: '{NEV1}', szoveg: 'SW1: van {VLAN1|es} VLAN, a neve {NEV1}' },
+        { tipus: 'vlan', eszkoz: 'SW1', vlan: '{VLAN2}', nev: '{NEV2}', szoveg: 'SW1: van {VLAN2|es} VLAN, a neve {NEV2}' },
+        { tipus: 'access-port', eszkoz: 'SW1', port: 'ge-0/0/0', vlan: '{VLAN1}', szoveg: 'SW1 ge-0/0/0 (PC1): access port, VLAN {VLAN1}' },
+        { tipus: 'access-port', eszkoz: 'SW1', port: 'ge-0/0/1', vlan: '{VLAN2}', szoveg: 'SW1 ge-0/0/1 (PC2): access port, VLAN {VLAN2}' },
+        { tipus: 'trunk', eszkoz: 'SW1', port: 'ge-0/0/23', szoveg: 'SW1 ge-0/0/23 (a router felé): trunk' },
+        Object.assign(alCel('{VLAN1}'), { szoveg: 'R1: logikai egység a {VLAN1|es} VLAN-hoz, címe 192.168.{VLAN1}.1' }),
+        Object.assign(alCel('{VLAN2}'), { szoveg: 'R1: logikai egység a {VLAN2|es} VLAN-hoz, címe 192.168.{VLAN2}.1' }),
+      ].concat(pcCelok),
+      magyarazat: [
+        { cim: 'Router-on-a-stick Junosban', szoveg: ['A fizikai porton `vlan-tagging` kell, és VLAN-onként egy logikai egység (`unit`), saját `vlan-id` értékkel és IP-címmel. A switch oldalán a port trunk.'] },
+        JMAG,
+        { cim: 'Hibakeresési sorrend', szoveg: [['`show vlans` (SW1) – melyik port melyik VLAN-ban van.', '`show configuration interfaces` – trunk-e a router felé néző port, jó-e a vlan-id.', '`show interfaces terse` (R1) – up/up-e a port és az egységek.', 'PC: helyes-e az átjáró.']] },
+      ],
+    };
+  }());
 })(typeof window !== 'undefined' ? window : globalThis);

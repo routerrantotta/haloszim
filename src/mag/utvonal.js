@@ -108,6 +108,8 @@ function figyelesEngedi(r, s) {
   if (s.track === undefined) return true;
   const t = (r.trackek || {})[s.track];
   if (!t) return true;
+  // Juniper ip-monitoring: a tartalék útvonal csak sikertelen próba esetén él.
+  if (t.tipus === 'rpm-hiba') return Object.entries(r.slak || {}).some(([k, x]) => k.startsWith(`${t.probe}/`) && x.elerheto === false);
   if (t.tipus === 'sla') return !!((r.slak || {})[t.sla] || {}).elerheto;
   if (t.tipus === 'vonal' || t.tipus === 'ip-routing') {
     const p = r.portok.find((x) => x.nev === t.interfesz);

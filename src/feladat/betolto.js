@@ -12,6 +12,7 @@ import { Halozat } from '../mag/halozat.js';
 import { ujSwitch2960, ujSwitch3560 } from '../modell/switch.js';
 import { ujCrs326, mtUtSzinkron } from '../modell/mikrotik.js';
 import { ujEx2300 } from '../modell/junos.js';
+import { ujJunosRouter } from '../modell/junos-router.js';
 import { sviLetrehoz } from '../mag/l3.js';
 import { ujPc } from '../modell/pc.js';
 import { ipBeallit, pcForgalom } from '../mag/vegpont.js';
@@ -85,7 +86,7 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     const gyarto = e.gyarto || feladat.gyarto || 'cisco';
     if (e.tipus === 'switch' && gyarto === 'mikrotik') eszkoz = ujCrs326({ hostname: e.nev });
     else if (e.tipus === 'switch' && gyarto === 'juniper') eszkoz = ujEx2300({ hostname: e.nev });
-    else if (gyarto === 'juniper' && e.tipus === 'router') throw new Error('Juniper router még nincs.');
+    else if (gyarto === 'juniper' && e.tipus === 'router') eszkoz = ujJunosRouter({ hostname: e.nev });
     else if (e.tipus === 'switch' && e.modell === '3560') eszkoz = ujSwitch3560({ hostname: e.nev });
     else if (e.tipus === 'switch') eszkoz = ujSwitch2960({ hostname: e.nev });
     else if (e.tipus === 'pc') eszkoz = ujPc({ nev: e.nev, modell: e.modell === 'szerver' ? 'szerver' : 'pc' });
@@ -123,7 +124,7 @@ export function feladatBetolt(feladat, beallitasok = {}) {
       mtRouterBeallit(eszkoz, beall);
       continue;
     }
-    if (eszkoz.tipus === 'router') {
+    if (eszkoz.tipus === 'router' && eszkoz.gyarto !== 'juniper') {
       routerBeallit(eszkoz, beall);
       continue;
     }
@@ -175,7 +176,7 @@ export function feladatBetolt(feladat, beallitasok = {}) {
     ospfValtozott(e);
     eigrpValtozott(e);
     bgpValtozott(e);
-    if (e.gyarto !== 'mikrotik') {
+    if (e.gyarto !== 'mikrotik' && e.gyarto !== 'juniper') {
       // Mentés nélküli „reload” ide tér vissza; sshSzigoru: RSA-kulcs nélkül nincs SSH.
       if (feladat.sshSzigoru) e.sshSzigoru = true;
       rejtettMezo(e, 'indulo', pillanatkep(e));

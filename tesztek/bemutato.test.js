@@ -189,7 +189,7 @@ for (const gyarto of ['cisco', 'mikrotik']) {
 }
 
 for (const azon of ['statikus-1', 'statikus-2', 'statikus-3', 'statikus-gyak']) {
-  for (const gyarto of ['cisco', 'mikrotik']) {
+  for (const gyarto of ['cisco', 'mikrotik', 'juniper']) {
     test(`${azon} (${gyarto}): a bemutató végigjátszható (alapadatok és véletlen változatok)`, () => {
       for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, gyarto) >= 8);
     });
@@ -230,7 +230,7 @@ for (const azon of ['snoop-1', 'dai-1', 'snoop-gyak']) {
 }
 
 for (const azon of ['ospf-ter-1', 'ospf-ter-2', 'ospf-ter-gyak']) {
-  for (const gy of ['cisco', 'mikrotik', 'vegyes']) {
+  for (const gy of ['cisco', 'mikrotik', 'vegyes', 'juniper']) {
     test(`${azon} (${gy}): a bemutató végigjátszható`, () => {
       assert.ok(vegigjatszik(azon, null, gy) >= 8);
     });
@@ -256,3 +256,9 @@ for (const azon of ['span-1', 'netflow-1', 'forgalom-gyak']) {
 test('bemutató: vlan-1 Juniperen végigjátszható, alap és véletlen adatokkal', () => {
   for (const mag of [null, 7, 4242]) vegigjatszik('vlan-1', mag, 'juniper');
 });
+
+for (const azon of ['roas-1', 'ospf-1', 'ospf-2']) {
+  test(`bemutató: ${azon} Juniperen végigjátszható, alap és véletlen adatokkal`, () => {
+    for (const mag of [null, 5, 777, 31337]) assert.ok(vegigjatszik(azon, mag, 'juniper') > 10);
+  });
+}

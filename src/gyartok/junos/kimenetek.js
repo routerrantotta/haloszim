@@ -4,7 +4,11 @@
  */
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
-const NEVES = new Set(['unit', 'family']);
+const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'probe', 'test', 'policy',
+  'area-range', 'qualified-next-hop', 'neighbor-id', 'md5']);
+
+/** Több értéknél: „members [ A B ];”. */
+const LISTAS = new Set(['members', 'next-hop', 'export', 'protocol']);
 
 const szoveg = (s) => (/\s/.test(s) ? `"${s}"` : s);
 
@@ -12,7 +16,7 @@ export function setSorok(sorok) {
   return rendez(sorok).map((s) => `set ${s.map(szoveg).join(' ')}`);
 }
 
-const FELSO = ['system', 'interfaces', 'vlans'];
+const FELSO = ['system', 'services', 'interfaces', 'routing-options', 'protocols', 'policy-options', 'vlans'];
 
 function rendez(sorok) {
   const rang = (s) => (FELSO.indexOf(s[0]) + 1) || 99;
@@ -34,18 +38,25 @@ function fa(sorok) {
 }
 
 /** Ezeknél a kulcsszavaknál a következő szó az érték, nem egy alág. */
-const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id']);
+const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'description', 'native-vlan-id', 'router-id', 'next-hop',
+  'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
+  'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
+  'then', 'route-filter']);
 
 /** Egy csomópont kiírása (tagoló jelekkel). */
 function ir(k, gy, behuzas, jel, ki) {
   const be = jel + ' '.repeat(behuzas);
   if (!gy.size) {
-    ki.push(`${be}${szoveg(k)};`);
+    const [elsoSzo, ...maradek] = k.split(' ');
+    ki.push(`${be}${maradek.length === 1 && NEVES.has(elsoSzo) ? k : szoveg(k)};`);
     return;
   }
   const [[egy, alatta]] = gy;
-  if (k === 'members' && gy.size > 1) {
-    ki.push(`${be}members [ ${[...gy.keys()].join(' ')} ];`);
+  const levelek = [...gy.values()].every((x) => !x.size);
+  if (LISTAS.has(k) && gy.size > 1 && levelek) {
+    ki.push(`${be}${k} [ ${[...gy.keys()].join(' ')} ];`);
+  } else if (k === 'address' && levelek) {
+    for (const cim of gy.keys()) ki.push(`${be}address ${cim};`);
   } else if (gy.size === 1 && !alatta.size && ERTEKES.has(k)) {
     ki.push(`${be}${k} ${szoveg(egy)};`);
   } else {

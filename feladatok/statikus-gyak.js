@@ -1,5 +1,5 @@
 /*
- * Haloszim feladat: statikus routing összefoglaló hibakeresés – Cisco és MikroTik.
+ * Haloszim feladat: statikus routing összefoglaló hibakeresés – Cisco, MikroTik és Juniper.
  */
 (function (g) {
   var M = '255.255.255.0';
@@ -150,6 +150,63 @@
   var alap = valtozat(CISCO, { leiras: LEIRAS, topologia: topologia(CP), kiindulo: CISCO_KI, celok: CELOK });
   for (var k in alap) f[k] = alap[k];
   f.gyartok = { mikrotik: valtozat(MT, { leiras: LEIRAS, topologia: topologia(['ether1', 'ether2', 'ether3']), kiindulo: MT_KI, celok: CELOK }) };
+
+
+  // ---- Juniper (Junos-szerű) változat -----------------------------------
+  // A beállítás „set” sorokkal készül, és csak a commit után él.
+  function C(eszkoz, cel, sorok, miert, kesz, tipp) { return L(eszkoz, cel, ['configure'].concat(sorok, ['commit and-quit']), miert, kesz, tipp); }
+  var JP = ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'];
+  function jip(port, ip) { return 'set interfaces ' + port + ' unit 0 family inet address ' + ip; }
+  var SR = 'set routing-options static route ';
+  function jut(cel, gw) { return SR + cel + ' next-hop ' + gw; }
+  var LA = LANA + '/24', LB = LANB + '/24';
+  var JN_KI = {
+    R1: { parancsok: [jip('ge-0/0/0', '192.168.{A}.1/24'), jip('ge-0/0/1', '10.0.12.1/30'), jip('ge-0/0/2', '10.0.13.1/30'), jut(LB, '10.0.12.2'), jut(LB, '10.0.13.2')] },
+    R2: { parancsok: [jip('ge-0/0/0', '10.0.12.2/30'), jip('ge-0/0/1', '10.0.23.1/30'), jut(LB, '10.0.23.2')] },
+    R3: { parancsok: [jip('ge-0/0/0', '192.168.{B}.1/24'), jip('ge-0/0/1', '10.0.23.2/30'), jip('ge-0/0/2', '10.0.13.2/30'),
+      jut('0.0.0.0/0', '10.0.23.{X}'), SR + '0.0.0.0/0 qualified-next-hop 10.0.13.1 preference 7'] },
+    PC1: PC.PC1, PC2: PC.PC2,
+  };
+  var JN = [
+    PANASZ,
+    L('R1', 'Nézd meg R1 routing tábláját', ['show route'], 'A telephely felé egy útvonalnak két „to” sora van, pedig a második csak tartalék lenne.', P('R1', 'show route'), 'show route'),
+    C('R1', 'Javítsd: a 10.0.13.2 legyen tartalék 7-es preferenciával', ['delete routing-options static route ' + LB + ' next-hop 10.0.13.2', SR + LB + ' qualified-next-hop 10.0.13.2 preference 7'],
+      'A sima next-hop helyett qualified-next-hop kell, saját preferenciával.', ST('R1', LB, '10.0.13.2', { ad: 7 }), 'delete … next-hop 10.0.13.2, majd set … qualified-next-hop 10.0.13.2 preference 7'),
+    L('R2', 'Nézd meg R2 tábláját: ismeri-e mindkét LAN-t?', ['show route'], 'A központi LAN (192.168.{A}.0/24) hiányzik: ha R3 a fő úton válaszolna, a válasz itt elakadna.', P('R2', 'show route'), 'show route'),
+    C('R2', 'Pótold a hiányzó útvonalat R1 felé', [jut(LA, '10.0.12.1')],
+      'A ping kétirányú: visszaút nélkül nincs válasz.', ST('R2', LA, '10.0.12.1', { ad: 5 }), 'set routing-options static route <központi LAN> next-hop 10.0.12.1'),
+    L('R3', 'Nézd meg R3 útvonal-beállításait', ['show configuration routing-options'], 'Az egyik alapértelmezett útvonal következő ugrása nem létező cím.', P('R3', 'show configuration routing-options'), 'show configuration routing-options'),
+    C('R3', 'Javítsd a fő alapértelmezett útvonalat (R2: 10.0.23.1)', ['delete routing-options static route 0.0.0.0/0 next-hop 10.0.23.{X}', jut('0.0.0.0/0', '10.0.23.1')],
+      'A rossz sort törölni kell: a táblába nem kerül be, de a konfigurációban ott marad, és félrevezet.', [ST('R3', '0.0.0.0/0', '10.0.23.1', { ad: 5 }), { tipus: 'statikus-nincs', eszkoz: 'R3', kovetkezo: '10.0.23.{X}' }], 'delete … rossz next-hop, majd set … jó next-hop'),
+    VEGE,
+  ];
+  var JN_CELOK = [
+    G(ST('R1', LB, '10.0.12.2', { ad: 5 }), 'R1: fő útvonal R2 felé'),
+    G(ST('R1', LB, '10.0.13.2', { ad: 7 }), 'R1: a tartalék útvonal preferenciája 7'),
+    G(ST('R2', LA, '10.0.12.1', { ad: 5 }), 'R2: van visszaút a központi LAN-ba'),
+    G(ST('R3', '0.0.0.0/0', '10.0.23.1', { ad: 5 }), 'R3: jó alapértelmezett útvonal'),
+    CELOK[4],
+    CELOK[5],
+  ];
+  f.gyartok.juniper = valtozat(JN, {
+    leiras: [
+      'A háromszög (R1, R2, R3) beállítását valaki elrontotta. A fő út R2-n át vezet, a közvetlen R1–R3 link csak tartalék (preferencia 7).',
+      'Keresd meg és javítsd a három hibát.',
+    ],
+    topologia: topologia(JP), kiindulo: JN_KI, celok: JN_CELOK,
+    magyarazat: [
+    { cim: 'Junos röviden', szoveg: [
+      'A `configure` paranccsal lépsz a konfigurációs módba. A `set` és `delete` sorok egy jelölt konfigurációt írnak: csak a `commit` után lépnek életbe (`commit and-quit`: érvényesít és kilép).',
+      'Hasznos: `show route`, `show interfaces terse`, `show configuration`.',
+    ] },
+      { cim: 'Merre keresd?', szoveg: [[
+        'Minden routeren: a célhálózat benne van-e a táblában, és jó irányba mutat-e?',
+        'Visszaút: a válasz is eltalál-e a feladóhoz?',
+        'Tartalék útvonal: nagyobb-e a preferenciája, mint a fő útvonalé?',
+      ]] },
+      { cim: 'A cél', szoveg: ['PC1 és PC2 minden csomagja a fő úton (R2-n át) menjen, a közvetlen link csak tartalék legyen.'] },
+    ],
+  });
 
   g.HaloszimFeladatok = g.HaloszimFeladatok || [];
   g.HaloszimFeladatok.push(f);

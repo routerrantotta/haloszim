@@ -2,6 +2,20 @@
 
 A legújabb van felül.
 
+## v0.34 – 2026-12-25 – Juniper router: statikus útvonalak és OSPF
+
+- **Juniper változat tíz feladatban** (Gyártó választó, vagy `?feladat=ospf-1&gyarto=juniper`), bemutatóval:
+  `roas-1`, `statikus-1`, `statikus-2`, `statikus-3`, `statikus-gyak`, `ospf-1`, `ospf-2`, `ospf-ter-1`, `ospf-ter-2`, `ospf-ter-gyak`.
+- **Új eszköz:** SRX300 jellegű router (ge-0/0/0–7 és lo0, VLAN-címkés logikai egységek).
+- **Beállítás:** interfaces (inet, inet6, mtu, vlan-tagging), routing-options (router-id, statikus és tartalék útvonal),
+  protocols ospf / ospf3 (terület, költség, prioritás, időzítők, passive, p2p, MD5, stub, NSSA, area-range,
+  virtual-link), policy-options (mit hirdessen az OSPF), services rpm és ip-monitoring (útvonalfigyelés).
+- **Parancsok:** `show route`, `show interfaces terse`, `show arp`, `show ospf|ospf3 neighbor|interface|database`,
+  `show services …`, `ping`, `traceroute`, `clear ospf|ospf3 neighbor`.
+- A motorban: a Junos stub / NSSA ABR csak `default-metric` mellett küld alapértelmezett útvonalat.
+- Egyszerűsítések: egy egységen egy IPv4-cím, nincsenek biztonsági zónák (security zones), OSPF-hibakereső napló
+  (traceoptions) helyett a `show ospf interface detail` segít; a kimenetek valódi eszközön nem ellenőrzöttek.
+
 ## v0.33 – 2026-12-25 – Juniper: első lépés (VLAN és trunk)
 
 - **Új gyártó: Juniper** a „VLAN-ok két switchen, trunkkel” feladatban (Gyártó választó, vagy `?feladat=vlan-1&gyarto=juniper`), bemutatóval.

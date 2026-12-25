@@ -1,5 +1,5 @@
 /*
- * Haloszim feladat: alapértelmezett és tartalék (floating) útvonal, IP SLA / check-gateway – Cisco és MikroTik.
+ * Haloszim feladat: alapértelmezett és tartalék (floating) útvonal, IP SLA / check-gateway – Cisco, MikroTik és Juniper.
  */
 (function (g) {
   var M = '255.255.255.0';
@@ -177,6 +177,83 @@
   var alap = valtozat(CISCO, { leiras: LEIRAS, topologia: topologia(CP), kiindulo: CISCO_KI, celok: celok(false) });
   for (var k in alap) f[k] = alap[k];
   f.gyartok = { mikrotik: valtozat(MT, { leiras: LEIRAS, topologia: topologia(['ether1', 'ether2', 'ether3']), kiindulo: MT_KI, celok: celok(true) }) };
+
+
+  // ---- Juniper (Junos-szerű) változat -----------------------------------
+  // A beállítás „set” sorokkal készül, és csak a commit után él.
+  function C(eszkoz, cel, sorok, miert, kesz, tipp) { return L(eszkoz, cel, ['configure'].concat(sorok, ['commit and-quit']), miert, kesz, tipp); }
+  var JP = ['ge-0/0/0', 'ge-0/0/1', 'ge-0/0/2'];
+  function jip(port, ip) { return 'set interfaces ' + port + ' unit 0 family inet address ' + ip; }
+  function jut(cel, gw) { return 'set routing-options static route ' + cel + ' next-hop ' + gw; }
+  var JN_KI = {
+    R1: { parancsok: [jip('ge-0/0/0', '192.168.{A}.1/24'), jip('ge-0/0/1', '10.0.12.1/30'), jip('ge-0/0/2', '10.0.13.1/30')] },
+    R2: { parancsok: [jip('ge-0/0/0', '10.0.12.2/30'), jip('ge-0/0/1', '10.0.23.1/30'), jut(LANA + '/24', '10.0.12.1'), jut(LANB + '/24', '10.0.23.2')] },
+    R3: { parancsok: [jip('ge-0/0/0', '192.168.{B}.1/24'), jip('ge-0/0/1', '10.0.23.2/30'), jip('ge-0/0/2', '10.0.13.2/30')] },
+    PC1: PC.PC1, PC2: PC.PC2,
+  };
+  var LB = LANB + '/24';
+  var JN = [
+    L('R1', 'Nézd meg R1 routing tábláját', ['show route'],
+      'Csak a kapcsolt (Direct) és a saját (Local) sorok látszanak: a telephely LAN-ját R1 még nem ismeri.', P('R1', 'show route'), 'show route'),
+    C('R3', 'A telephely routerén vegyél fel alapértelmezett útvonalat R2 felé', [jut('0.0.0.0/0', '10.0.23.1')],
+      'A 0.0.0.0/0 minden címre illik. A Junos statikus útvonalának preferenciája alapból 5.', ST('R3', '0.0.0.0/0', '10.0.23.1', { ad: 5 }), 'set routing-options static route 0.0.0.0/0 next-hop <cím>, majd commit'),
+    C('R1', 'A központban vedd fel a telephely LAN-ját R2 felé', [jut(LB, '10.0.12.2')],
+      'Ez a fő út.', ST('R1', LB, '10.0.12.2', { ad: 5 }), 'set routing-options static route <hálózat/hossz> next-hop 10.0.12.2'),
+    ping('Próbáld ki a kapcsolatot PC1-ről', 'R2 útvonalai már előre be vannak állítva. Az első pingek elveszhetnek az ARP miatt: ilyenkor futtasd újra.'),
+    TRACERT,
+    C('R1', 'Adj tartalék útvonalat a közvetlen linken, 7-es preferenciával', ['set routing-options static route ' + LB + ' qualified-next-hop 10.0.13.2 preference 7'],
+      'A qualified-next-hop saját preferenciát kaphat. A kisebb nyer, ezért amíg az 5-ös fő út él, ez csak várakozik.', ST('R1', LB, '10.0.13.2', { ad: 7 }), '… static route <hálózat> qualified-next-hop 10.0.13.2 preference 7'),
+    C('R3', 'A tartalék mindkét irányban kell: alapértelmezett útvonal R1 felé, preferencia 7', ['set routing-options static route 0.0.0.0/0 qualified-next-hop 10.0.13.1 preference 7'],
+      'Ha csak az egyik oldalon van tartalék, a válasz a rossz úton indulna vissza.', ST('R3', '0.0.0.0/0', '10.0.13.1', { ad: 7 }), '… qualified-next-hop 10.0.13.1 preference 7'),
+    L('R2', 'Hiba a távolban: kapcsold le R2-n az R3 felé menő portot', ['configure', 'set interfaces ge-0/0/1 disable', 'commit'],
+      'R3 ezt észreveszi (az ő portja is lemegy), R1 viszont nem: az ő portja fent marad.', P('R2', 'commit'), 'set interfaces ge-0/0/1 disable, majd commit'),
+    ping('Pingeld újra PC2-t', 'Nem megy! R1 még mindig R2-nek küld, pedig R2 már nem éri el a telephelyet. A statikus útvonal nem veszi észre a távoli hibát.'),
+    C('R1', 'Rögzítsd a mérés célját a fő útra (hosztútvonal R3 túloldali címére)', [jut('10.0.23.2/32', '10.0.12.2')],
+      'Így a próbaping mindig R2-n át megy. Enélkül átállás után a tartalékon érné el a célt, és az útvonal ide-oda ugrálna.', ST('R1', '10.0.23.2/32', '10.0.12.2', { ad: 5 }), 'set routing-options static route 10.0.23.2/32 next-hop 10.0.12.2'),
+    C('R1', 'Állíts be RPM-mérést: 5 másodpercenként ping 10.0.23.2-re, 2 veszteség után hiba', [
+      'set services rpm probe FOUT test PING target address 10.0.23.2', 'set services rpm probe FOUT test PING test-interval 5',
+      'set services rpm probe FOUT test PING thresholds successive-loss 2'],
+      'Az RPM a router saját próbapingje (a Cisco IP SLA megfelelője).', { tipus: 'sla', eszkoz: 'R1', cel: '10.0.23.2' }, 'set services rpm probe <név> test <név> target address …'),
+    C('R1', 'Ha a mérés sikertelen, a router tegye be a tartalék útvonalat (ip-monitoring)', [
+      'set services ip-monitoring policy TARTALEK match rpm-probe FOUT',
+      'set services ip-monitoring policy TARTALEK then preferred-route route ' + LB + ' next-hop 10.0.13.2'],
+      'Hiba esetén egy 1-es preferenciájú útvonal kerül a táblába, ami megelőzi a fő utat. Ha a mérés újra jó, eltűnik.', ST('R1', LB, '10.0.13.2', { monitor: true }), 'services ip-monitoring policy … match rpm-probe, then preferred-route'),
+    L('R1', 'Nézd meg a szabály állapotát (kb. 10 másodperc kell a méréshez)', ['show services ip-monitoring status'],
+      'Status: FAIL, Route-Action: APPLIED – a tartalék útvonal él.', P('R1', 'show services ip-monitoring status'), 'show services ip-monitoring status'),
+    L('R1', 'Nézd meg a routing táblát', ['show route'],
+      'A telephely felé *[Static/1] 10.0.13.2 az aktív, alatta várakozik a másik két útvonal.', P('R1', 'show route'), 'show route'),
+    L('PC1', 'Most nézd meg, merre megy a forgalom', ['tracert 192.168.{B}.10'],
+      'Megint elérhető PC2, a második ugrás már 10.0.13.2: a tartalék linken megy.', P('PC1', 'tracert 192.168.{B}.10'), 'tracert <cím>'),
+    C('R2', 'Javítsd meg a hibát: kapcsold vissza a portot', ['delete interfaces ge-0/0/1 disable'],
+      'A mérés újra sikeres lesz, és a fő út magától visszatér.', P('R2', 'commit and-quit'), 'delete interfaces ge-0/0/1 disable, majd commit'),
+    L('R1', 'Ellenőrizd: visszaállt-e a fő út', ['show services ip-monitoring status'],
+      'Status: PASS – a tartalék útvonal kikerült.', P('R1', 'show services ip-monitoring status'), 'show services ip-monitoring status'),
+  ];
+  var JN_CELOK = [
+    G(ST('R3', '0.0.0.0/0', '10.0.23.1', { ad: 5 }), 'R3: alapértelmezett útvonal R2 felé'),
+    G(ST('R3', '0.0.0.0/0', '10.0.13.1', { ad: 7 }), 'R3: tartalék alapértelmezett útvonal (7)'),
+    G(ST('R1', LB, '10.0.12.2', { ad: 5 }), 'R1: fő útvonal a telephely felé'),
+    G(ST('R1', LB, '10.0.13.2', { ad: 7 }), 'R1: tartalék útvonal (7)'),
+    G(ST('R1', LB, '10.0.13.2', { monitor: true }), 'R1: figyelés (RPM + ip-monitoring)'),
+    { tipus: 'ping', honnan: 'PC1', ip: '192.168.{B}.10', vart: true, db: 2, szoveg: 'PC1 eléri PC2-t' },
+  ];
+  f.gyartok.juniper = valtozat(JN, {
+    leiras: LEIRAS, topologia: topologia(JP), kiindulo: JN_KI, celok: JN_CELOK,
+    magyarazat: [
+    { cim: 'Junos röviden', szoveg: [
+      'A `configure` paranccsal lépsz a konfigurációs módba. A `set` és `delete` sorok egy jelölt konfigurációt írnak: csak a `commit` után lépnek életbe (`commit and-quit`: érvényesít és kilép).',
+      'Hasznos: `show route`, `show interfaces terse`, `show configuration`.',
+    ] },
+      { cim: 'Alapértelmezett és tartalék útvonal', szoveg: [
+        'A 0.0.0.0/0 útvonal minden címre illik, de csak akkor nyer, ha nincs pontosabb sor.',
+        'Junosban az útvonal „preferenciája” a Cisco AD megfelelője: a kisebb nyer. A statikus alapértéke 5; a tartalékot a `qualified-next-hop … preference 7` adja.',
+      ] },
+      { cim: 'A távoli hiba', szoveg: [
+        'A statikus útvonal csak a saját portot és a következő ugrást látja. A `services rpm` rendszeresen pingel, a `services ip-monitoring` pedig sikertelen mérésnél beteszi a tartalék útvonalat.',
+        'A valódi eszközön ez a két szolgáltatás az SRX típusú routereken érhető el.',
+      ] },
+    ],
+  });
 
   g.HaloszimFeladatok = g.HaloszimFeladatok || [];
   g.HaloszimFeladatok.push(f);

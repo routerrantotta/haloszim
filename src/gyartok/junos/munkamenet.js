@@ -6,6 +6,7 @@
  */
 
 import { alatta, commit, ellenorzes, rollback, alkalmaz, egyezik } from '../../modell/junos.js';
+import { routerSema, ROUTER_EXEC, routerParancs } from './router.js';
 import { macTabla, macTorolDinamikus } from '../../mag/kapcsolas.js';
 import { macPontos, konfigSzoveg, setSorok, osszevetes, showVlans, showMacTabla, showInterfacesTerse } from './kimenetek.js';
 
@@ -18,6 +19,7 @@ const nevJo = (s) => /^[A-Za-z_][\w-]{0,63}$/.test(s);
 const tagJo = (s) => nevJo(s) || vlanId(s);
 
 function sema(sw) {
+  if (sw.tipus === 'router') return routerSema(sw);
   const portJo = (s) => sw.portok.some((p) => p.nev === s);
   return K('', {
     system: K('Rendszerbeállítások', { 'host-name': K('Az eszköz neve', { '*': V('<name>', 'Gépnév', nevJo, {}, { vege: true }) }, { egyErtek: true }) }),
@@ -78,8 +80,9 @@ function bejar(sorok, sw, szavak, elozmeny = []) {
       szo = f.szo;
       kov = cs.gyerekek[szo];
     } else if (cs.gyerekek['*'] && cs.gyerekek['*'].valtozo.jo(mind[i])) {
-      szo = mind[i];
       kov = cs.gyerekek['*'];
+      // egységes alak (pl. terület 1 → 0.0.0.1, ge-0/0/0 → ge-0/0/0.0)
+      szo = kov.valtozo.alak ? kov.valtozo.alak(mind[i]) : mind[i];
     } else {
       return { hiba: i - elozmeny.length };
     }
@@ -169,7 +172,8 @@ export class JunosMunkamenet {
       while (this.tortenetLista.length > 20) this.tortenetLista.shift();
       kimenet = this.futtat(sor);
     }
-    if (this.mod === 'konfig' && !this.varakozas) kimenet = [...kimenet, '', this.editSor()];
+    // Futó parancs (ping) után nem írunk [edit] sort, mert az a kimenet elé kerülne.
+    if (this.mod === 'konfig' && !this.varakozas && !kimenet.some((e) => e && e.folyamat)) kimenet = [...kimenet, '', this.editSor()];
     this.ertesit();
     return { kimenet, lapozhato: kimenet.length > 23 };
   }
@@ -195,26 +199,44 @@ export class JunosMunkamenet {
       const [mit, ...tobbi] = cs.split(/\s+/);
       if (mit && 'match'.startsWith(mit)) {
         const minta = tobbi.join(' ').replace(/"/g, '');
-        kimenet = kimenet.filter((s) => s.includes(minta));
+        kimenet = kimenet.filter((s) => typeof s !== 'string' || s.includes(minta));
       }
     }
     return kimenet;
   }
 
   operacios(sor, szavak, csovek, eloreSzo = '') {
-    let cs = { gyerekek: EXEC };
+    const router = this.eszkoz.tipus === 'router';
+    let cs = { gyerekek: router ? ROUTER_EXEC : EXEC };
     const ut = [];
+    const ertekek = [];
+    const set = csovek.some((c) => /^d\S*\s+s/.test(c));
     for (let i = 0; i < szavak.length; i++) {
-      const f = felold(szavak[i], Object.keys(cs.gyerekek));
-      if (!f.szo) return this.hiba(sor, szavak, i, f.tobb ? `'${szavak[i]}' is ambiguous.` : i ? 'syntax error, expecting <command>.' : 'unknown command.');
-      cs = cs.gyerekek[f.szo];
-      ut.push(f.szo);
+      // show configuration <útvonal>: a konfiguráció egy részlete
+      if (ut.join(' ') === 'show configuration') {
+        const b = bejar([], this.eszkoz, szavak.slice(i));
+        if (b.hiba !== undefined) return this.hiba(sor, szavak, i + b.hiba);
+        this.utolsoKanonikus = `${eloreSzo}show configuration ${b.ut.join(' ')}`;
+        const sorok = alatta(this.eszkoz.junos.ervenyes, b.ut);
+        return set ? setSorok(sorok) : konfigSzoveg(sorok.map((x) => x.slice(b.ut.length)));
+      }
+      const f = felold(szavak[i], Object.keys(cs.gyerekek).filter((k) => k !== '*'));
+      const valtozo = cs.gyerekek['*'];
+      if (f.szo) {
+        cs = cs.gyerekek[f.szo];
+        ut.push(f.szo);
+      } else if (!f.tobb && valtozo && valtozo.valtozo.jo(szavak[i])) {
+        cs = valtozo;
+        ut.push(szavak[i]);
+        ertekek.push(szavak[i]);
+      } else {
+        return this.hiba(sor, szavak, i, f.tobb ? `'${szavak[i]}' is ambiguous.` : i ? 'syntax error, expecting <command>.' : 'unknown command.');
+      }
     }
     if (!cs.vege) return this.hiba(sor, szavak, szavak.length, 'syntax error, expecting <command>.');
     const k = ut.join(' ');
     this.utolsoKanonikus = eloreSzo + k;
     const sw = this.eszkoz;
-    const set = csovek.some((c) => /^d\S*\s+s/.test(c));
     switch (k) {
       case 'configure':
         this.mod = 'konfig';
@@ -222,6 +244,14 @@ export class JunosMunkamenet {
         return ['Entering configuration mode'];
       case 'show configuration':
         return set ? setSorok(sw.junos.ervenyes) : konfigSzoveg(sw.junos.ervenyes);
+      case 'quit':
+      case 'exit':
+        return ['[Szimulátor] Innen nincs hova kilépni: ez a konzol.'];
+      default:
+        break;
+    }
+    if (router) return routerParancs(sw, ut);
+    switch (k) {
       case 'show vlans':
         return showVlans(sw);
       case 'show ethernet-switching table':
@@ -232,7 +262,7 @@ export class JunosMunkamenet {
         macTorolDinamikus(sw);
         return [];
       default:
-        return ['[Szimulátor] Innen nincs hova kilépni: ez a konzol.'];
+        return [];
     }
   }
 
@@ -327,7 +357,7 @@ export class JunosMunkamenet {
       const b = bejar(j.jelolt, sw, teljes, this.szint);
       if (b.hiba !== undefined) return this.hiba(sor, szavak, b.hiba + 1);
       // Teljes utasítás: érték vagy kapcsoló a végén, illetve egy nevesített objektum (pl. set vlans X).
-      const kesz = b.cs.vege || (b.cs.valtozo && b.ut[0] !== 'system');
+      const kesz = b.cs.vege || (b.cs.valtozo && b.ut[0] !== 'system' && !b.cs.hianyos);
       if (!kesz) return this.hiba(sor, szavak, szavak.length, 'syntax error, expecting <statement>.');
       // Egyértékű utasítás (pl. vlan-id): az új érték a régi helyére kerül.
       if (b.egyErtek !== null) {
@@ -362,7 +392,7 @@ export class JunosMunkamenet {
     this.utolsoKanonikus = mit ? `commit ${mit}` : 'commit';
     const hibas = (h) => ['error: configuration check-out failed', ...h];
     if (mit === 'check') {
-      const h = ellenorzes(j.jelolt);
+      const h = (j.ellenoriz || ellenorzes)(j.jelolt);
       return h.length ? hibas(h) : ['configuration check succeeds'];
     }
     let perc = 0;
@@ -385,7 +415,7 @@ export class JunosMunkamenet {
         j.megerosites = null;
         j.ervenyes = vissza.map((s) => [...s]);
         j.jelolt = vissza.map((s) => [...s]);
-        alkalmaz(sw);
+        (j.alkalmaz || alkalmaz)(sw);
         this.ertesit();
         if (sw.halozat) sw.halozat.esemeny({ tipus: 'naplo', eszkoz: sw, sor: '[Szimulátor] Nem jött megerősítő commit: az előző konfiguráció visszaállt.' });
       });
@@ -406,13 +436,14 @@ export class JunosMunkamenet {
     const felkesz = sor === '' || /\s$/.test(sor) ? '' : szavak.pop();
     let lista = [];
     const exec = (lanc) => {
-      let cs = { gyerekek: EXEC };
+      let cs = { gyerekek: this.eszkoz.tipus === 'router' ? ROUTER_EXEC : EXEC };
       for (const sz of lanc) {
-        const f = felold(sz, Object.keys(cs.gyerekek));
-        if (!f.szo) return [];
-        cs = cs.gyerekek[f.szo];
+        const f = felold(sz, Object.keys(cs.gyerekek).filter((k) => k !== '*'));
+        if (f.szo) cs = cs.gyerekek[f.szo];
+        else if (cs.gyerekek['*'] && cs.gyerekek['*'].valtozo.jo(sz)) cs = cs.gyerekek['*'];
+        else return [];
       }
-      return Object.entries(cs.gyerekek).map(([k, v]) => [k, v.sugo]);
+      return Object.entries(cs.gyerekek).map(([k, v]) => [k === '*' ? v.valtozo.nev : k, v.sugo]);
     };
     if (this.mod !== 'konfig') {
       lista = exec(szavak);
@@ -434,7 +465,7 @@ export class JunosMunkamenet {
             lista.push([v.valtozo.nev, v.sugo]);
             // A már meglévő nevek (VLAN-ok, beállított portok) és a VLAN-tagok is felajánlhatók.
             let meglevo = alatta(sw.junos.jelolt, b.ut).filter((s) => s.length > b.ut.length).map((s) => s[b.ut.length]);
-            if (b.ut.length === 1 && b.ut[0] === 'interfaces') meglevo = sw.portok.map((x) => x.nev);
+            if (b.ut.length === 1 && b.ut[0] === 'interfaces') meglevo = sw.portok.filter((x) => !x.al).map((x) => x.nev);
             if (b.ut[b.ut.length - 1] === 'members') meglevo = alatta(sw.junos.jelolt, ['vlans']).map((s) => s[1]);
             for (const n of new Set(meglevo)) lista.push([n, '']);
           }

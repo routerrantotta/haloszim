@@ -51,7 +51,8 @@ function atmeneti(lepes) {
 /** A beírt szavak illenek-e a várt parancsra (szavanként elég az előtag, elöl „do” lehet). */
 export function parancsIllik(sor, szavak) {
   let t = String(sor || '').trim().toLowerCase().split(/\s+/).filter(Boolean);
-  if (t[0] === 'do' && szavak[0] !== 'do') t = t.slice(1);
+  // „do” (IOS) és „run” (Junos): operációs parancs a konfigurációs módból.
+  if ((t[0] === 'do' || t[0] === 'run') && szavak[0] !== t[0]) t = t.slice(1);
   if (t.length < szavak.length) return false;
   return szavak.every((sz, i) => sz.toLowerCase().startsWith(t[i]) || t[i] === sz.toLowerCase());
 }
