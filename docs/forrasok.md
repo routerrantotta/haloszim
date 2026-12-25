@@ -680,3 +680,7 @@ A `mac-csere` és `mac-arasztas` a szimulátor saját segédparancsai. A feladat
 - Kimenetek (`show spanning-tree bridge|interface`, `show lacp interfaces`, `show interfaces terse` irb / ae / aenet
   sorai, `show ethernet-switching interface`): emlékezetből.
 - Alapértékek: RSTP gyárilag be, költség 1G = 20000, 10G = 2000, prioritás 32768.
+
+## v0.36, Junos-szerű: Juniper: BGP (valódi eszközön NEM ellenőrizve – ellenőrizendő)
+
+- A parancsok, a kimenetek és az alapértékek emlékezetből készültek; a súgó és a magyarázat saját megfogalmazás.

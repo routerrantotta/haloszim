@@ -103,6 +103,16 @@ export function bgpKonfig(r) {
   }
   const b = r.bgp;
   if (!b) return null;
+  if (r.gyarto === 'juniper') {
+    return {
+      as: b.as, routerId: b.routerId, naplo: false, ros: true, junos: true,
+      szomszedok: b.szomszedok.map((n) => ({
+        kulcs: n.cim, cim: n.cim, remoteAs: n.remoteAs, helyiAs: b.as, leallitva: false, halozatok: [],
+        nev: n.cim, leiras: n.leiras || '', csoport: n.csoport, helyiCimBeall: n.helyiCim || '',
+        nextHopSelf: false, beSzuro: n.import || '', kiSzuro: n.export || '',
+      })),
+    };
+  }
   const halozatok = b.halozatok.map((n) => ({ halozat: halozatSzam(ipSzam(n.cim), n.hossz), hossz: n.hossz }));
   return {
     as: b.as,
@@ -470,6 +480,14 @@ function osszehasonlit(a, b, ros) {
 /** A saját, hirdethető hálózatok: csak ha pontosan ilyen (nem BGP-) útvonal van a táblában. */
 function sajatHalozatok(r, cfg, igp) {
   const ki = new Map();
+  if (cfg.junos) {
+    for (const n of cfg.szomszedok) {
+      for (const e of nemBgpUtak(igp)) {
+        if (bgpSzur(r, n.kiSzuro, e)) ki.set(bgpKulcs(e.halozat, e.hossz), { halozat: e.halozat, hossz: e.hossz, med: 0 });
+      }
+    }
+    return ki;
+  }
   for (const n of cfg.szomszedok) {
     for (const x of n.halozatok) {
       const k = bgpKulcs(x.halozat, x.hossz);
@@ -479,6 +497,13 @@ function sajatHalozatok(r, cfg, igp) {
     }
   }
   return ki;
+}
+
+/** A nem BGP-útvonalak a Junos-házirendek számára. */
+const JUNOS_PROTOKOLL = { C: 'direct', S: 'static', O: 'ospf' };
+function nemBgpUtak(igp) {
+  return igp.filter((t) => JUNOS_PROTOKOLL[t.kod] && !t.lehetLe)
+    .map((t) => ({ halozat: t.halozat, hossz: t.hossz, asPath: [], protokoll: JUNOS_PROTOKOLL[t.kod] }));
 }
 
 /** Újraszámolja a BGP-táblát és a routing táblába kerülő útvonalakat. */
@@ -521,7 +546,8 @@ function tablaSzamol(r, cfg) {
     if (!regiLegjobb || regiLegjobb.honnan !== legjobb.honnan || regiLegjobb.asPath.join() !== legjobb.asPath.join()
       || regiLegjobb.localPref !== legjobb.localPref || regiLegjobb.med !== legjobb.med || regiLegjobb.ervenyes !== legjobb.ervenyes) valtozott = true;
     // RIB-failure: ugyanerre a hálózatra jobb (kisebb AD-jű) útvonal van a táblában.
-    const ad = BGP_AD[legjobb.fajta === 'ibgp' ? 'ibgp' : 'ebgp'];
+    // Junosban minden BGP-útvonal preferenciája 170.
+    const ad = cfg.junos ? 170 : BGP_AD[legjobb.fajta === 'ibgp' ? 'ibgp' : 'ebgp'];
     const igpBej = igp.find((t) => t.halozat === legjobb.halozat && t.hossz === legjobb.hossz && t.kod !== 'L');
     legjobb.ribHiba = legjobb.honnan !== null && !!igpBej && igpBej.ad <= ad;
     if (legjobb.ervenyes && legjobb.honnan !== null && !legjobb.ribHiba) {
@@ -558,14 +584,14 @@ function kimeno(r, N, cfg) {
     const sajatAs = eb ? Array(Math.max(1, sz.prependDb || 1)).fill(N.b.helyiAs) : [];
     // MED: AS-en belül (iBGP) végig megy; a szomszéd AS felé csak a saját hálózaté, vagy amit a szűrő beállít.
     // RouterOS-ben eBGP felé a bgp-out-med, iBGP felé a bgp-med számít.
-    const beallitott = cfg.ros ? (eb ? sz.outMed : sz.med) : sz.med;
+    const beallitott = cfg.ros && !cfg.junos ? (eb ? sz.outMed : sz.med) : sz.med;
     const med = beallitott ?? (!eb || u.honnan === null ? u.med : undefined);
     const helyiPref = sz.localPref ?? u.localPref ?? ALAP_LOCAL_PREF;
     ki.set(k, {
       halozat: u.halozat,
       hossz: u.hossz,
       asPath: [...sajatAs, ...sz.prepend, ...u.asPath],
-      kovetkezo: eb || u.honnan === null || (N.b.nextHopSelf && u.fajta === 'ebgp') ? sajatCim : u.kovetkezo,
+      kovetkezo: eb || u.honnan === null || sz.nextHopSelf || (N.b.nextHopSelf && u.fajta === 'ebgp') ? sajatCim : u.kovetkezo,
       // A LOCAL_PREF csak AS-en belül (iBGP) utazik.
       localPref: eb ? undefined : helyiPref,
       origin: u.origin,
@@ -574,6 +600,9 @@ function kimeno(r, N, cfg) {
   };
   // A saját hálózatok (ezen a kapcsolaton hirdetendők).
   const igp = igpTabla(r);
+  if (cfg.junos) {
+    for (const e of nemBgpUtak(igp)) hozzaad(bgpKulcs(e.halozat, e.hossz), { ...e, origin: 'i', honnan: null });
+  }
   for (const x of N.b.halozatok) {
     const k = bgpKulcs(x.halozat, x.hossz);
     if (!a.sajatok.has(k)) continue;

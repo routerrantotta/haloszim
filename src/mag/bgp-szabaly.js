@@ -5,6 +5,7 @@
  * Az eredmény: null = eldobva, egyébként a módosítások.
  */
 import { ipSzam, halozatSzam } from './ip.js';
+import { junosSzur } from './junos-hazirend.js';
 
 /** 'A.B.C.D/n' → { halozat, hossz }, vagy null. */
 export function prefixBont(s) {
@@ -167,6 +168,8 @@ function mtSzur(r, lanc, u) {
 
 /** A szűrő alkalmazása egy útra. Szűrő nélkül minden átmegy, változtatás nélkül. */
 export function bgpSzur(r, nev, u) {
+  // Junosban házirend nélkül is van alapértelmezés (nem-BGP útvonal nem megy ki).
+  if (r.gyarto === 'juniper') return junosSzur(r, nev, u);
   if (!nev) return { localPref: null, med: null, prepend: [] };
   return r.gyarto === 'mikrotik' ? mtSzur(r, nev, u) : ciscoSzur(r, nev, u);
 }

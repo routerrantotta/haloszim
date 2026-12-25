@@ -7,6 +7,7 @@ import { ospfAllapot, ospfAdatbazis, ospfVlinkek, szomszedSzerep, halozatTipus, 
 import { ipSzam, ipSzoveg, halozatSzam, prefixHossz } from '../../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from '../../mag/ipv6.js';
 import { logikaiNev } from '../../modell/junos-router.js';
+import { bgpBejegyzes, bgpSzomszedok, bgpTabla, bgpHirdetett, bgpKapott, bgpAllapot } from '../../mag/bgp.js';
 
 const v6Sz = (c) => ipv6Szoveg(c).toLowerCase();
 
@@ -17,6 +18,7 @@ const v6Sz = (c) => ipv6Szoveg(c).toLowerCase();
 function preferencia(e) {
   if (e.kod === 'C' || e.kod === 'L') return ['Direct', 0];
   if (e.kod === 'S') return ['Static', e.ad];
+  if (e.kod === 'B') return ['BGP', 170];
   const nev = e.kod === 'O' ? 'OSPF' : e.kod;
   if (e.kod === 'L') return ['Local', 0];
   return [nev, e.alKod === 'E2' || e.alKod === 'N2' ? 150 : 10];
@@ -80,7 +82,7 @@ function bejegyzesek(r, cs) {
 
 function tablaSorok(r, cs, { protokoll, cim }) {
   let lista = bejegyzesek(r, cs);
-  const nevek = { static: 'Static', ospf: 'OSPF', ospf3: 'OSPF', direct: 'Direct' };
+  const nevek = { static: 'Static', ospf: 'OSPF', ospf3: 'OSPF', bgp: 'BGP', direct: 'Direct' };
   if (protokoll) lista = lista.map(([k, c]) => [k, { ...c, utak: c.utak.filter((u) => u.nev === nevek[protokoll]) }]).filter(([, c]) => c.utak.length);
   if (cim !== undefined) {
     const x = cs === 4 ? ipSzam(cim) : ipv6Elemez(cim);
@@ -95,7 +97,12 @@ function tablaSorok(r, cs, { protokoll, cim }) {
     c.utak.sort((a, b) => b.aktiv - a.aktiv || a.pref - b.pref);
     c.utak.forEach((u, i) => {
       const cimke = `${u.aktiv ? '*' : ' '}[${u.nev}/${u.pref}]`;
-      const metrika = u.nev === 'OSPF' ? `, metric ${u.e.metrika}` : '';
+      let metrika = u.nev === 'OSPF' ? `, metric ${u.e.metrika}` : '';
+      if (u.nev === 'BGP') {
+        const b = bgpBejegyzes(r, `${ipSzoveg(c.halozat)}/${c.hossz}`);
+        const j = b && b.utak.find((x) => x.legjobb);
+        if (j) metrika = `${j.med !== undefined ? `, MED ${j.med}` : ''}, localpref ${j.localPref ?? 100}, AS path: ${[...j.asPath, 'I'].join(' ')}`;
+      }
       ki.push(`${(i === 0 ? k : '').padEnd(19)}${cimke}${metrika}`);
       ki.push(...ugrasSorok(u.e, cs, u.aktiv));
     });
@@ -105,7 +112,7 @@ function tablaSorok(r, cs, { protokoll, cim }) {
 
 export function showRoute(r, { protokoll, tabla, cim } = {}) {
   const csaladok = tabla ? [tabla === 'inet.0' ? 4 : 6]
-    : protokoll === 'ospf' ? [4] : protokoll === 'ospf3' ? [6]
+    : protokoll === 'ospf' || protokoll === 'bgp' ? [4] : protokoll === 'ospf3' ? [6]
       : cim !== undefined ? [cim.includes(':') ? 6 : 4]
         : r.ipv6Routing ? [4, 6] : [4];
   return csaladok.flatMap((cs) => tablaSorok(r, cs, { protokoll, cim }));
@@ -322,4 +329,75 @@ export function traceFolyamat(r, routerPing, cel) {
       ugras();
     },
   };
+}
+
+// ---------------------------------------------------------------------------
+// BGP
+// ---------------------------------------------------------------------------
+
+const nemFutBgp = ['BGP is not running'];
+const ido = (mp) => {
+  const p = Math.floor(mp / 60);
+  return p ? `${p}:${String(mp % 60).padStart(2, '0')}` : String(mp);
+};
+
+export function showBgpSummary(r) {
+  if (!bgpAllapot(r).fut) return nemFutBgp;
+  const lista = bgpSzomszedok(r);
+  const tabla = bgpTabla(r);
+  const osszes = tabla.reduce((n, t) => n + t.utak.filter((u) => u.honnan !== null).length, 0);
+  const aktiv = tabla.filter((t) => t.utak[0].legjobb && t.utak[0].honnan !== null).length;
+  const csoportok = new Set((r.bgp.szomszedok || []).map((n) => n.csoport));
+  const le = lista.filter((n) => n.allapot !== 'Established').length;
+  const ki = [`Threading mode: BGP I/O`, `Groups: ${csoportok.size} Peers: ${lista.length} Down peers: ${le}`,
+    'Table          Tot Paths  Act Paths Suppressed    History Damp State    Pending',
+    `inet.0 ${String(osszes).padStart(17)}${String(aktiv).padStart(11)}          0          0          0          0`,
+    'Peer                     AS      InPkt     OutPkt    OutQ   Flaps Last Up/Dwn State|#Active/Received/Accepted/Damped...'];
+  for (const n of lista) {
+    const elfogadott = tabla.reduce((db, t) => db + t.utak.filter((u) => u.honnan === n.kulcs).length, 0);
+    const act = tabla.filter((t) => t.utak[0].honnan === n.kulcs && t.utak[0].legjobb).length;
+    const mp = Math.floor((n.ido - (n.fel ?? n.le ?? 0)) / 1000);
+    const allapot = n.allapot === 'Established' ? 'Establ' : n.allapot;
+    ki.push(`${n.cim.padEnd(20)}${String(n.remoteAs ?? '-').padStart(7)}${String(n.kapottDb).padStart(11)}${String(n.kuldott).padStart(11)}${'0'.padStart(8)}${String(n.flapok).padStart(8)}${ido(mp).padStart(12)} ${allapot}`);
+    if (n.allapot === 'Established') ki.push(`  inet.0: ${act}/${n.elotag}/${elfogadott}/0`);
+  }
+  return ki;
+}
+
+export function showBgpNeighbor(r, cim) {
+  if (!bgpAllapot(r).fut) return nemFutBgp;
+  const lista = bgpSzomszedok(r).filter((n) => !cim || n.cim === cim);
+  if (!lista.length) return ['[Szimulátor] Nincs ilyen BGP-szomszéd.'];
+  return lista.flatMap((n) => {
+    const b = r.bgp.szomszedok.find((x) => x.cim === n.cim) || {};
+    const ki = [`Peer: ${n.cim} AS ${n.remoteAs}   Local: ${n.helyiCim} AS ${n.helyiAs}`,
+      `  Group: ${b.csoport}             Routing-Instance: master`,
+      `  Type: ${n.fajta === 'ibgp' ? 'Internal' : 'External'}    State: ${n.allapot}`];
+    if (b.import) ki.push(`  Import: [ ${b.import} ]`);
+    if (b.export) ki.push(`  Export: [ ${b.export} ]`);
+    if (n.allapot === 'Established') ki.push(`  Peer ID: ${n.remoteRid}       Local ID: ${n.routerId}`, `  Active prefixes: ${n.elotag}  Advertised prefixes: ${n.hirdetettDb}`);
+    ki.push(`  Number of flaps: ${n.flapok}`, '');
+    return ki;
+  });
+}
+
+function bgpLista(utak, cim) {
+  if (!utak.length) return [];
+  const ki = ['', 'inet.0:', '  Prefix                  Nexthop              MED     Lclpref    AS path'];
+  for (const u of utak) {
+    const prefix = `${ipSzoveg(u.halozat)}/${u.hossz}`;
+    ki.push(`* ${prefix.padEnd(24)}${cim(u).padEnd(21)}${String(u.med ?? '').padEnd(8)}${String(u.localPref ?? '').padEnd(11)}${[...u.asPath, 'I'].join(' ')}`);
+  }
+  return ki;
+}
+
+export function showBgpHirdetett(r, cim) {
+  const n = bgpSzomszedok(r).find((x) => x.cim === cim);
+  if (!n) return [];
+  return bgpLista(bgpHirdetett(r, n.kulcs), (u) => (u.kovetkezo === n.helyiCim ? 'Self' : u.kovetkezo));
+}
+
+export function showBgpKapott(r, cim) {
+  const n = bgpSzomszedok(r).find((x) => x.cim === cim);
+  return n ? bgpLista(bgpKapott(r, n.kulcs), (u) => u.kovetkezo) : [];
 }

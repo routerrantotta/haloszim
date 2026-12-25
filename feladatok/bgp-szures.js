@@ -367,3 +367,118 @@
     },
   });
 })(globalThis);
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'bgp-szures'; })[0];
+  function ip(p, c) { return 'set interfaces ' + p + ' unit 0 family inet address ' + c; }
+  function nev(p) { return p.replace('GigabitEthernet', 'ge-'); }
+  // Egy lépés: [teendő célja, eszköz, parancsok, tipp, magyarázat, kész-feltétel]
+  function L(cel, eszkoz, be, tipp, miert, kesz) {
+    var p = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + '-en: ' + p, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: eszkoz + ': ' + p + '.', miert: miert, be: be, kesz: kesz } };
+  }
+  function P(eszkoz) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: Array.prototype.slice.call(arguments, 1) }; }
+  function valtozat(elso, lepesek, tobbi) {
+    tobbi.lepesek = lepesek.map(function (x) { return x.teendo; });
+    tobbi.bemutato = [{ hol: 'eszkoz', eszkoz: elso, szoveg: 'Kattints ' + elso + '-re.', miert: 'Juniper router: a beállítás a `configure` módban készül, és a `commit` után lép életbe.', kesz: { tipus: 'kivalasztva', eszkoz: elso } }]
+      .concat(lepesek.map(function (x) { return x.demo; }))
+      .concat([{ hol: 'ellenorzes', szoveg: 'Kész! Kattints az Ellenőrzés gombra.', miert: 'Az ellenőrző az eredményt nézi: szomszédságok, BGP-utak, próbák.', kesz: { tipus: 'ellenorzes' } }]);
+    return tobbi;
+  }
+  var JUNOS = { cim: 'BGP Junosban', szoveg: [
+    'A saját AS-szám és a router ID a `routing-options` alatt van (`autonomous-system`, `router-id`). A szomszédok csoportokban vannak: `protocols bgp group <név>`, `type external` (eBGP) vagy `type internal` (iBGP).',
+    'Nincs `network` parancs: amit a router hirdet, azt házirend (`policy-options policy-statement`) és `export` dönti el. A tanult BGP-utak maguktól továbbmennek, a kapcsolt és statikus hálózatok csak akkor, ha egy házirend elfogadja őket.',
+    ['Ellenőrzés: `show bgp summary`, `show route protocol bgp`, `show route advertising-protocol bgp <szomszéd>`, `show route receive-protocol bgp <szomszéd>`.',
+      'A BGP-útvonal preferenciája 170 (a Cisco 20 / 200 helyett).'],
+  ] };
+  var COMMIT = { cim: 'Jelölt konfiguráció', szoveg: ['A `set` és `delete` sorok csak a jelölt konfigurációt írják. `show | compare` mutatja a változást, `commit` érvényesíti, `commit and-quit` ki is lép.'] };
+
+  var G = function (n) { return 'ge-0/0/' + n; };
+  // A Juniper routerek portjai és címei az eredeti feladatból; a szolgáltatói routerek Ciscók maradnak.
+  function juniper(k) {
+    var p = f.kiindulo[k].portok, ki = [];
+    Object.keys(p).forEach(function (n) {
+      var h = p[n].maszk === '255.255.255.0' ? 24 : p[n].maszk === '255.255.255.255' ? 32 : 30;
+      ki.push(ip(n === 'Loopback0' ? 'lo0' : nev(n), p[n].ip + '/' + h));
+    });
+    (f.kiindulo[k].statikus || []).forEach(function (s) {
+      var h = s.maszk === '255.255.255.255' ? 32 : s.maszk === '255.255.255.0' ? 24 : 30;
+      ki.push('set routing-options static route ' + s.halozat + '/' + h + ' next-hop ' + s.kovetkezo);
+    });
+    return ki;
+  }
+  function kiindulas(sajat, extra) {
+    var ki = {};
+    Object.keys(f.kiindulo).forEach(function (k) {
+      ki[k] = sajat.indexOf(k) >= 0 ? { parancsok: juniper(k).concat((extra || {})[k] || []) } : f.kiindulo[k];
+    });
+    return ki;
+  }
+  function topo(sajat) {
+    return { meret: f.topologia.meret, feliratok: f.topologia.feliratok,
+      eszkozok: f.topologia.eszkozok.map(function (e) { return Object.assign({}, e, { gyarto: sajat.indexOf(e.nev) >= 0 ? 'juniper' : 'cisco' }); }),
+      kabelek: f.topologia.kabelek.map(function (k) {
+        return [k[0], sajat.indexOf(k[0]) >= 0 ? nev(k[1]) : k[1], k[2], sajat.indexOf(k[2]) >= 0 ? nev(k[3]) : k[3]];
+      }) };
+  }
+  function cimterv(sajat) {
+    return f.cimterv.map(function (s) {
+      var t = Object.assign({}, s);
+      if (sajat.indexOf(t.eszkoz) >= 0) t.interfesz = t.interfesz.replace('G0/0/', 'ge-0/0/').replace('Loopback0', 'lo0');
+      return t;
+    });
+  }
+  var ISPMEGJ = { cim: 'Vegyes hálózat', szoveg: ['A szolgáltatók routerei Cisco (IOS-szerű) eszközök: a BGP szabványos protokoll, a két gyártó gond nélkül beszélget.'] };
+  function asz(as, rid) { return ['set routing-options autonomous-system ' + as, 'set routing-options router-id ' + rid]; }
+  function ebgp(cim, as) { return ['set protocols bgp group ISP type external', 'set protocols bgp group ISP neighbor ' + cim + ' peer-as ' + as]; }
+  function ibgp(helyi, tarsak) {
+    return ['set protocols bgp group BELSO type internal', 'set protocols bgp group BELSO local-address ' + helyi]
+      .concat(tarsak.map(function (c) { return 'set protocols bgp group BELSO neighbor ' + c; }));
+  }
+  function pol(n, s) { return 'set policy-options policy-statement ' + n + ' ' + s; }
+  var NHS = [pol('NHS', 'term 1 from protocol bgp'), pol('NHS', 'term 1 then next-hop self'), 'set protocols bgp group BELSO export NHS'];
+  function lan(halo) {
+    return [pol('LAN', 'term 1 from protocol direct'), pol('LAN', 'term 1 from route-filter ' + halo + ' exact'), pol('LAN', 'term 1 then accept'), 'set protocols bgp group ISP export LAN', 'set protocols bgp group BELSO export LAN'];
+  }
+  function sz(e, c) { return { tipus: 'bgp-szomszed', eszkoz: e, cim: c }; }
+
+  var R = ['R1', 'R2'], LAN = '192.168.{L}.0/24';
+  // Kész BGP (mint a Cisco-változat kiindulása): eBGP, iBGP, LAN-hirdetés, ISP2 a fő kijárat.
+  var LP = [pol('LP', 'then local-preference 200'), 'set protocols bgp group ISP import LP'];
+  var KESZ = {
+    R1: asz(65000, '1.1.1.1').concat(ebgp('203.0.113.1', 65100), ibgp('1.1.1.1', ['2.2.2.2']), lan(LAN), NHS),
+    R2: asz(65000, '2.2.2.2').concat(ebgp('203.0.113.5', 65200), ibgp('2.2.2.2', ['1.1.1.1']), lan(LAN), NHS, LP),
+  };
+  // A szűrő házirend az „export” sorban a LAN elé kerül, ezért a régi sort újra kell írni.
+  function szuro(n) { return ['delete protocols bgp group ISP export', 'set protocols bgp group ISP export [ ' + n + ' LAN ]']; }
+  var TRANZIT = [pol('TRANZIT', 'term 1 from protocol bgp'), pol('TRANZIT', 'term 1 from route-filter 198.51.100.0/24 exact'), pol('TRANZIT', 'term 1 then reject')];
+  var lepesek = [
+    L('Nézd meg R1-en, mit hirdetsz most az első szolgáltatónak.', 'R1', ['show route advertising-protocol bgp 203.0.113.1'],
+      'A saját LAN-on kívül más is kimegy?', 'A tanult internetes hálózat is kimegy: a céged átmenő (tranzit) AS lett.', P('R1', 'show', 'route', 'advertising-protocol')),
+    L('Tiltsd meg R1-en, hogy az internetes hálózatot visszahirdesse az első szolgáltatónak.', 'R1', ['configure'].concat(TRANZIT, szuro('TRANZIT'), ['commit']),
+      'Házirend reject teendővel, a külső csoport export listájának elején.', 'A lánc első döntése számít.', { tipus: 'bgp-nem-hirdet', eszkoz: 'R1', cim: '203.0.113.1', halozat: '198.51.100.0/24' }),
+    L('Ugyanezt állítsd be R2-n is.', 'R2', ['configure'].concat(TRANZIT, szuro('TRANZIT'), ['commit']),
+      'Ugyanaz a házirend R2-n.', 'Most R2 amúgy sem küldi vissza ISP2-nek, amit tőle tanult, de ha az a link kiesne, az ISP1-től tanult utat már hirdetné neki. A szűrő ezt előzi meg.', P('R2', 'commit')),
+    L('R1-en hosszabbítsd meg az AS_PATH-t az első szolgáltató felé, hogy a bejövő forgalom a másik úton jöjjön.', 'R1',
+      [pol('PREPEND', 'term 1 from protocol direct'), pol('PREPEND', 'term 1 from route-filter ' + LAN + ' exact'), pol('PREPEND', 'term 1 then as-path-prepend "65000 65000 65000"'), pol('PREPEND', 'term 1 then accept')].concat(szuro('TRANZIT PREPEND'), ['commit']),
+      'Külön házirendet írj, és csak a külső csoportban használd, különben a belső szomszéd is a hosszabbított utat kapja.', 'A hosszabb AS_PATH-ot a távoli routerek kerülik.', { tipus: 'bgp-ut', eszkoz: 'NET', halozat: LAN, asPath: '65200 65000' }),
+    L('R2-n adj 50-es MED-et a saját LAN-nak a második szolgáltató felé.', 'R2',
+      [pol('MED', 'term 1 from protocol bgp'), pol('MED', 'term 1 from route-filter ' + LAN + ' exact'), pol('MED', 'term 1 then metric 50'), pol('MED', 'term 1 then accept')].concat(szuro('TRANZIT MED'), ['commit and-quit']),
+      'A MED a metric teendő; a házirend az export listában a LAN elé kerüljön.', 'A MED a szomszéd AS-nek szóló kérés: merre küldje a forgalmat.', { tipus: 'bgp-ut', eszkoz: 'ISP2', halozat: LAN, asPath: '65000', med: 50 }),
+    L('Nézd meg R2-n, mi megy most a második szolgáltatónak.', 'R2', ['show route advertising-protocol bgp 203.0.113.5'],
+      'A MED oszlopot figyeld.', 'Csak a saját LAN, 50-es MED-del.', P('R2', 'show', 'route', 'advertising-protocol')),
+    L('Ellenőrizd PC1-ről az internetes gépet.', 'PC1', ['ping 198.51.100.10'],
+      'Az első csomag elveszhet.', 'A szűrés után is működik az internet.', P('PC1', 'ping', '198.51.100.10')),
+  ];
+  f.gyartok.juniper = valtozat('R1', lepesek, {
+    leiras: [
+      'A BGP már működik a két Juniper routeren (R2 a fő kijárat). Most a hirdetéseket kell szűrni.',
+      'Elvárás: ne legyél tranzit AS, a bejövő forgalom a második szolgáltatón jöjjön, és az ő felé küldött LAN-hirdetés MED-je 50 legyen.',
+    ],
+    cimterv: cimterv(R), topologia: topo(R), kiindulo: kiindulas(R, KESZ), celok: f.celok,
+    magyarazat: [JUNOS, { cim: 'Házirendláncok', szoveg: ['Az `export [ A B ]` házirendjei sorban futnak; az első `accept` vagy `reject` dönt. A `set` a listához hozzáfűz, ezért ha a sorrend számít, előbb töröld az `export` sort.',
+      'AS_PATH-feltétel is írható: `policy-options as-path SAJAT "()"` (üres út = saját hálózat), majd `from as-path SAJAT`.'] }, COMMIT, ISPMEGJ],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

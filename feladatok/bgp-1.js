@@ -901,3 +901,89 @@
     },
   });
 }(typeof window !== 'undefined' ? window : globalThis));
+
+/* Juniper (Junos-szerű) változat. */
+(function (g) {
+  var f = g.HaloszimFeladatok.filter(function (x) { return x.azon === 'bgp-1'; })[0];
+  function ip(p, c) { return 'set interfaces ' + p + ' unit 0 family inet address ' + c; }
+  function nev(p) { return p.replace('GigabitEthernet', 'ge-'); }
+  // Egy lépés: [teendő célja, eszköz, parancsok, tipp, magyarázat, kész-feltétel]
+  function L(cel, eszkoz, be, tipp, miert, kesz) {
+    var p = be.map(function (s) { return '`' + s + '`'; }).join(', ');
+    return { teendo: { cel: cel, parancsok: eszkoz + '-en: ' + p, tippek: [tipp] },
+      demo: { hol: 'terminal', eszkoz: eszkoz, szoveg: eszkoz + ': ' + p + '.', miert: miert, be: be, kesz: kesz } };
+  }
+  function P(eszkoz) { return { tipus: 'parancs', eszkoz: eszkoz, szavak: Array.prototype.slice.call(arguments, 1) }; }
+  function valtozat(elso, lepesek, tobbi) {
+    tobbi.lepesek = lepesek.map(function (x) { return x.teendo; });
+    tobbi.bemutato = [{ hol: 'eszkoz', eszkoz: elso, szoveg: 'Kattints ' + elso + '-re.', miert: 'Juniper router: a beállítás a `configure` módban készül, és a `commit` után lép életbe.', kesz: { tipus: 'kivalasztva', eszkoz: elso } }]
+      .concat(lepesek.map(function (x) { return x.demo; }))
+      .concat([{ hol: 'ellenorzes', szoveg: 'Kész! Kattints az Ellenőrzés gombra.', miert: 'Az ellenőrző az eredményt nézi: szomszédságok, BGP-utak, próbák.', kesz: { tipus: 'ellenorzes' } }]);
+    return tobbi;
+  }
+  var JUNOS = { cim: 'BGP Junosban', szoveg: [
+    'A saját AS-szám és a router ID a `routing-options` alatt van (`autonomous-system`, `router-id`). A szomszédok csoportokban vannak: `protocols bgp group <név>`, `type external` (eBGP) vagy `type internal` (iBGP).',
+    'Nincs `network` parancs: amit a router hirdet, azt házirend (`policy-options policy-statement`) és `export` dönti el. A tanult BGP-utak maguktól továbbmennek, a kapcsolt és statikus hálózatok csak akkor, ha egy házirend elfogadja őket.',
+    ['Ellenőrzés: `show bgp summary`, `show route protocol bgp`, `show route advertising-protocol bgp <szomszéd>`, `show route receive-protocol bgp <szomszéd>`.',
+      'A BGP-útvonal preferenciája 170 (a Cisco 20 / 200 helyett).'],
+  ] };
+  var COMMIT = { cim: 'Jelölt konfiguráció', szoveg: ['A `set` és `delete` sorok csak a jelölt konfigurációt írják. `show | compare` mutatja a változást, `commit` érvényesíti, `commit and-quit` ki is lép.'] };
+
+  var EX = function (n) { return 'set policy-options policy-statement LAN term 1 ' + n; };
+  function lanHirdet(halo) {
+    return [EX('from protocol direct'), EX('from route-filter ' + halo + ' exact'), EX('then accept'), 'set protocols bgp group EBGP export LAN'];
+  }
+  function alap(as, rid, sz) {
+    return ['set routing-options autonomous-system ' + as, 'set routing-options router-id ' + rid, 'set protocols bgp group EBGP type external']
+      .concat(sz.map(function (x) { return 'set protocols bgp group EBGP neighbor ' + x[0] + ' peer-as ' + x[1]; }));
+  }
+  var L1 = '192.168.{L1}', L2 = '192.168.{L2}', L3 = '192.168.{L3}';
+  var lepesek = [
+    L('Vizsgáld meg R1 kiinduló állapotát: a címeit és az útvonaltábláját.', 'R1', ['show interfaces terse', 'show route'],
+      'Most csak Direct és Local sorok vannak: a router csak a saját hálózatait ismeri.', 'BGP még nincs: R1 nem tud a másik két LAN-ról.', P('R1', 'show', 'route')),
+    L('Nézd meg R3 meglévő BGP-beállítását és a szomszédai állapotát.', 'R3', ['show configuration protocols bgp', 'show configuration policy-options', 'show bgp summary'],
+      'Figyeld meg a házirend route-filter sorát.', 'R3-on már van BGP, de a másik oldalon még nincs, ezért a szomszédok nem Establ állapotúak.', P('R3', 'show', 'bgp', 'summary')),
+    L('Indítsd el a BGP-t R1-en a 65001-es AS-ben, 1.1.1.1 router ID-vel, a két külső szomszéddal.', 'R1',
+      ['configure'].concat(alap(65001, '1.1.1.1', [['10.0.12.2', 65002], ['10.0.13.2', 65003]]), ['commit']),
+      'A szomszéd címe a túloldali router címe a közös linken, a peer-as az ő AS-száma.', 'A commit után R3-mal rögtön felépül a kapcsolat.', { tipus: 'bgp-szomszed', eszkoz: 'R1', cim: '10.0.13.2' }),
+    L('Állítsd be R2-t is: 65002-es AS, 2.2.2.2 router ID, szomszédok R1 és R3.', 'R2',
+      ['configure'].concat(alap(65002, '2.2.2.2', [['10.0.12.1', 65001], ['10.0.23.2', 65003]]), ['commit']),
+      'Ha rossz a peer-as, a szomszédság nem épül fel.', 'Most mindhárom szomszédság él, de hálózatot még senki nem hirdet helyesen.',
+      [{ tipus: 'bgp-szomszed', eszkoz: 'R2', cim: '10.0.12.1' }, { tipus: 'bgp-szomszed', eszkoz: 'R2', cim: '10.0.23.2' }]),
+    L('Hirdesd meg R1-en a LAN1-et egy házirenddel.', 'R1', lanHirdet(L1 + '.0/24').concat(['commit']),
+      'A házirend a közvetlenül kapcsolt LAN-t fogadja el, és a csoport export sora alkalmazza.', 'Junosban a hirdetést házirend vezérli, nem `network` parancs.', { tipus: 'bgp', eszkoz: 'R1', halozatok: [L1 + '.0/24'] }),
+    L('Hirdesd meg R2-n a LAN2-t ugyanígy.', 'R2', lanHirdet(L2 + '.0/24').concat(['commit and-quit']),
+      'Ugyanaz a házirend, a LAN2 előtagjával.', 'R2 a saját AS-számával hirdeti a LAN2-t mindkét szomszédnak.', { tipus: 'bgp', eszkoz: 'R2', halozatok: [L2 + '.0/24'] }),
+    L('Derítsd ki, miért nem látja senki a LAN3-at, és javítsd ki R3 házirendjét.', 'R3',
+      ['configure', 'delete policy-options policy-statement LAN term 1 from route-filter 192.168.0.0/16', EX('from route-filter ' + L3 + '.0/24 exact'), 'commit and-quit'],
+      'Az exact csak pontosan egyező előtagot fogad el. Mekkora a LAN3 az útvonaltáblában?', 'A /16-os szűrő semmire nem illett: a táblában /24 van.', { tipus: 'bgp', eszkoz: 'R3', halozatok: [L3 + '.0/24'] }),
+    L('Figyeld meg R1-en, melyik út a legjobb a LAN2 felé, és mekkora az AS_PATH-ja.', 'R1', ['run show route protocol bgp'],
+      'A *[BGP/170] sor a legjobb út; az AS path végén az I az eredetet jelzi.', 'A rövidebb AS_PATH nyer: a közvetlen út egy AS, a kerülő kettő.', P('R1', 'show', 'route', 'protocol', 'bgp')),
+    L('Próbáld ki a hibatűrést: kapcsold le R1-en az R2 felé néző portot.', 'R1', ['set interfaces ge-0/0/1 disable', 'commit'],
+      'A port lekapcsolása is konfigurációs sor.', 'A közvetlen szomszédság azonnal bomlik, a forgalom R3-on át megy.', { tipus: 'utvonal', eszkoz: 'R1', halozat: L2 + '.0/24', kod: 'B', kovetkezo: '10.0.13.2' }),
+    L('Ellenőrizd PC1-ről, hogy a LAN2 most is elérhető.', 'PC1', ['ping ' + L2 + '.10'],
+      'Ha az első csomag elvész, próbáld újra.', 'A tartalék út már a táblában volt.', P('PC1', 'ping', L2 + '.10')),
+    L('Kapcsold vissza a portot R1-en.', 'R1', ['delete interfaces ge-0/0/1 disable', 'commit and-quit'],
+      'A delete törli a disable sort.', 'A link feljön, és újra a rövidebb út lesz a legjobb.', [{ tipus: 'bgp-szomszed', eszkoz: 'R1', cim: '10.0.12.2' }, { tipus: 'utvonal', eszkoz: 'R1', halozat: L2 + '.0/24', kod: 'B', kovetkezo: '10.0.12.2' }]),
+  ];
+  function router(k) {
+    var p = f.kiindulo[k].portok;
+    return Object.keys(p).map(function (n) { return ip(nev(n), p[n].ip + '/' + (p[n].maszk === '255.255.255.0' ? 24 : 30)); });
+  }
+  f.gyartok.juniper = valtozat('R1', lepesek, {
+    leiras: [
+      'Három autonóm rendszer Juniper routere van háromszögben: R1 az AS 65001, R2 az AS 65002, R3 az AS 65003 routere. Mindegyik mögött egy LAN van egy PC-vel.',
+      'A címek ki vannak osztva. R3-at egy kolléga már beállította, R1 és R2 még semmit nem tud a BGP-ről. Építsd fel a szomszédságokat, hirdesd a LAN-okat, és derítsd ki, miért nem látja senki a LAN3-at.',
+    ],
+    cimterv: f.cimterv.map(function (s) { var t = Object.assign({}, s); t.interfesz = t.interfesz.replace('G0/0/', 'ge-0/0/'); return t; }),
+    topologia: { meret: f.topologia.meret, eszkozok: f.topologia.eszkozok, feliratok: f.topologia.feliratok,
+      kabelek: f.topologia.kabelek.map(function (k) { return [k[0], nev(k[1]), k[2], nev(k[3])]; }) },
+    kiindulo: {
+      R1: { parancsok: router('R1') }, R2: { parancsok: router('R2') },
+      R3: { parancsok: router('R3').concat(alap(65003, '3.3.3.3', [['10.0.13.1', 65001], ['10.0.23.1', 65002]]), lanHirdet('192.168.0.0/16')) },
+      PC1: f.kiindulo.PC1, PC2: f.kiindulo.PC2, PC3: f.kiindulo.PC3,
+    },
+    celok: f.celok,
+    magyarazat: [JUNOS, COMMIT, { cim: 'Az AS_PATH', szoveg: ['Minden AS a saját számát az út elejére teszi. A rövidebb út nyer, és ha egy router a saját AS-ét látja az útban, eldobja (hurokvédelem).'] }],
+  });
+}(typeof window !== 'undefined' ? window : globalThis));

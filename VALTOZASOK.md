@@ -2,6 +2,13 @@
 
 A legújabb van felül.
 
+## v0.36 (2026-12-25) – Juniper: BGP
+
+- **Juniper változat a négy BGP-feladatban**, bemutatóval: `bgp-1`, `ibgp-1`, `bgp-gyak`, `bgp-szures`.
+- Új Junos-parancsok: `routing-options autonomous-system`, `protocols bgp group`, házirendek (`prefix-list`, `as-path`,
+  `local-preference`, `metric`, `as-path-prepend`, `next-hop self`), `show bgp summary | neighbor`,
+  `show route protocol | advertising-protocol | receive-protocol bgp`, `clear bgp neighbor`.
+
 ## v0.35 – 2026-12-25 – Juniper: IRB, routolt port, RSTP és LACP
 
 - **Juniper változat hét további feladatban** (Gyártó választó), bemutatóval:

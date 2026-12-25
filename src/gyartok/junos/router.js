@@ -8,8 +8,10 @@ import { ipSzam, ipSzoveg, halozatSzam } from '../../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat } from '../../mag/ipv6.js';
 import {
   showRoute, showTerse, showOspfSzomszed, showOspfInterfesz, showOspfAdatbazis, showArp, showRpm, showIpMonitoring,
-  pingFolyamat, traceFolyamat,
+  pingFolyamat, traceFolyamat, showBgpSummary, showBgpNeighbor, showBgpHirdetett, showBgpKapott,
 } from './kimenetek-router.js';
+import { bgpTorol } from '../../mag/bgp.js';
+import { junosRegex } from '../../mag/junos-hazirend.js';
 
 export const K = (sugo, gyerekek = {}, egyeb = {}) => ({ sugo, gyerekek, ...egyeb });
 export const V = (nev, sugo, jo, gyerekek = {}, egyeb = {}) => {
@@ -127,6 +129,26 @@ export function routerSema(r) {
     area: teruletAg(v6),
   });
 
+  const hazirendLista = (sugo) => K(sugo, { '*': V('<policy-name>', 'A policy neve', nevJo, {}, { vege: true }) }, { lista: true });
+  const asSzam = szam(1, 4294967295);
+  /** Amit a csoportban és a szomszédnál is meg lehet adni. */
+  const bgpKozos = () => ({
+    'peer-as': E('A szomszéd AS-száma', '<as>', asSzam),
+    'local-address': E('A kapcsolat helyi címe (iBGP-nél a loopback)', '<cím>', ip4),
+    import: hazirendLista('Házirend a bejövő útvonalakra'),
+    export: hazirendLista('Házirend a kimenő útvonalakra'),
+    description: E('Leírás', '<text>', (x) => x.length > 0),
+  });
+  const bgp = K('BGP', {
+    group: K('Szomszédcsoport', {
+      '*': V('<group-name>', 'A csoport neve', nevJo, {
+        type: K('A csoport fajtája', { internal: F('iBGP: a saját AS-en belül'), external: F('eBGP: másik AS felé') }, { egyErtek: true }),
+        neighbor: K('Szomszéd', { '*': V('<cím>', 'A szomszéd IP-címe', ip4, bgpKozos()) }),
+        ...bgpKozos(),
+      }, { hianyos: true }),
+    }),
+  });
+
   return K('', {
     system: K('Rendszerbeállítások', { 'host-name': E('Az eszköz neve', '<name>', nevJo) }),
     services: K('Szolgáltatások', {
@@ -174,11 +196,18 @@ export function routerSema(r) {
     }),
     'routing-options': K('Útválasztási alapbeállítások', {
       'router-id': E('A router azonosítója', '<cím>', ip4),
+      'autonomous-system': E('A saját AS-szám (BGP)', '<as>', asSzam),
       static: statikus(elotag4, halozat4, ip4),
       rib: K('Másik útvonaltábla', { 'inet6.0': K('IPv6 tábla', { static: statikus(elotag6, halozat6, ip6) }) }),
     }),
-    protocols: K('Útválasztó protokollok', { ospf: ospf(false), ospf3: ospf(true) }),
+    protocols: K('Útválasztó protokollok', { ospf: ospf(false), ospf3: ospf(true), bgp }),
     'policy-options': K('Házirendek', {
+      'prefix-list': K('Előtaglista', {
+        '*': V('<list-name>', 'A lista neve', nevJo, { '*': V('<előtag>', 'pl. 192.168.1.0/24', elotag4, {}, { vege: true, alak: halozat4 }) }, { hianyos: true }),
+      }),
+      'as-path': K('AS_PATH-kifejezés', {
+        '*': V('<név>', 'A kifejezés neve', nevJo, { '*': V('<regex>', 'pl. "()" = üres AS_PATH (saját útvonal)', (x) => !!junosRegex(x), {}, { vege: true }) }, { hianyos: true }),
+      }),
       'policy-statement': K('Házirend', {
         '*': V('<policy-name>', 'A policy neve', nevJo, {
           term: K('Szabály', { '*': V('<term-név>', 'A szabály neve', (s) => /^[\w-]{1,63}$/.test(s), hazirendAg(), { hianyos: true }) }),
@@ -190,14 +219,29 @@ export function routerSema(r) {
 }
 
 function hazirendAg() {
+  const lista = (sugo, nev) => K(sugo, { '*': V(nev, sugo, nevJo, {}, { vege: true }) }, { lista: true });
   return {
     from: K('Feltétel', {
-      protocol: K('Honnan jön az útvonal', { static: F('Statikus'), direct: F('Közvetlenül kapcsolt') }, { lista: true }),
+      protocol: K('Honnan jön az útvonal', { static: F('Statikus'), direct: F('Közvetlenül kapcsolt'), ospf: F('OSPF'), bgp: F('BGP') }, { lista: true }),
       'route-filter': K('Előtagszűrő', {
-        '*': V('<előtag>', 'pl. 0.0.0.0/0', (s) => elotag4(s) || elotag6(s), { exact: F('Pontosan ez az előtag') }),
+        '*': V('<előtag>', 'pl. 0.0.0.0/0', (s) => elotag4(s) || elotag6(s), {
+          exact: F('Pontosan ez az előtag'),
+          orlonger: F('Ez vagy hosszabb (szűkebb) előtag'),
+          longer: F('Csak a hosszabb előtagok'),
+          upto: E('Ez, legfeljebb ilyen hosszig', '</hossz>', (x) => /^\/\d{1,2}$/.test(x)),
+        }),
       }),
+      'prefix-list': lista('Előtaglista', '<list-name>'),
+      'as-path': lista('AS_PATH-kifejezés', '<név>'),
     }),
-    then: K('Teendő', { accept: F('Elfogadás'), reject: F('Elutasítás') }, { egyErtek: true }),
+    then: K('Teendő', {
+      accept: F('Elfogadás'),
+      reject: F('Elutasítás'),
+      'local-preference': E('LOCAL_PREF beállítása (nagyobb = jobb)', '<szám>', szam(0, 4294967295)),
+      metric: E('MED beállítása (kisebb = jobb)', '<szám>', szam(0, 4294967295)),
+      'as-path-prepend': E('AS-számok az út elejére, idézőjelben', '"<as as …>"', (x) => /^\d+( \d+)*$/.test(x)),
+      'next-hop': K('Következő ugrás', { self: F('A router saját címe (iBGP felé)') }, { egyErtek: true }),
+    }),
   };
 }
 
@@ -229,12 +273,18 @@ export const ROUTER_EXEC = {
     configuration: K('Az érvényes konfiguráció', {}, { vege: true }),
     interfaces: K('Interfészek', { terse: F('Rövid összefoglaló') }),
     route: K('Útvonaltábla', {
-      protocol: K('Csak egy forrásból', { static: F('Statikus'), ospf: F('OSPF (IPv4)'), ospf3: F('OSPFv3'), direct: F('Közvetlen') }),
+      protocol: K('Csak egy forrásból', { static: F('Statikus'), ospf: F('OSPF (IPv4)'), ospf3: F('OSPFv3'), bgp: F('BGP'), direct: F('Közvetlen') }),
+      'advertising-protocol': K('Amit egy szomszédnak küldünk', { bgp: K('BGP', { '*': V('<cím>', 'A szomszéd címe', ip4, {}, { vege: true }) }) }),
+      'receive-protocol': K('Amit egy szomszédtól kaptunk', { bgp: K('BGP', { '*': V('<cím>', 'A szomszéd címe', ip4, {}, { vege: true }) }) }),
       table: K('Melyik tábla', { 'inet.0': F('IPv4'), 'inet6.0': F('IPv6') }),
       '*': V('<cím>', 'Merre menne ez a cím?', cimJo, {}, { vege: true }),
     }, { vege: true }),
     ospf: ospfExec('OSPF'),
     ospf3: ospfExec('OSPFv3'),
+    bgp: K('BGP', {
+      summary: F('A szomszédok rövid állapota'),
+      neighbor: K('Szomszédok részletesen', { '*': V('<cím>', 'Egy szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }),
+    }),
     arp: K('ARP-tábla', {}, { vege: true }),
     services: K('Szolgáltatások', {
       rpm: K('Próbamérés', { 'probe-results': F('Eredmények') }),
@@ -244,6 +294,7 @@ export const ROUTER_EXEC = {
   ping: K('Elérhetőség vizsgálata', { '*': V('<cím>', 'Célcím', cimJo, pingOpciok(), { vege: true }) }),
   traceroute: K('Útvonal követése', { '*': V('<cím>', 'Célcím', cimJo, {}, { vege: true }) }),
   clear: K('Törlés', {
+    bgp: K('BGP', { neighbor: K('Kapcsolatok újraindítása', { all: F('Minden szomszéd'), '*': V('<cím>', 'Szomszéd címe', ip4, {}, { vege: true }) }, { vege: true }) }),
     ospf: K('OSPF', { neighbor: F('Szomszédságok újraépítése (újraindítja az OSPF-et)') }),
     ospf3: K('OSPFv3', { neighbor: F('Szomszédságok újraépítése (újraindítja az OSPFv3-at)') }),
   }),
@@ -260,7 +311,16 @@ export function routerParancs(r, ut) {
     return [pingFolyamat(r, routerPing, ut[1], Number(opc('count') || 5), opc('source'))];
   }
   if (ut[0] === 'traceroute') return [traceFolyamat(r, routerPing, ut[1])];
+  if (ut[1] === 'bgp') {
+    if (ut[0] === 'clear') {
+      bgpTorol(r, ut[3] && ut[3] !== 'all' ? ut[3] : null);
+      return [];
+    }
+    return ut[2] === 'summary' ? showBgpSummary(r) : showBgpNeighbor(r, ut[3]);
+  }
   if (ut[0] === 'show' && ut[1] === 'route') {
+    if (ut[2] === 'advertising-protocol') return showBgpHirdetett(r, ut[4]);
+    if (ut[2] === 'receive-protocol') return showBgpKapott(r, ut[4]);
     if (ut[2] === 'protocol') return showRoute(r, { protokoll: ut[3] });
     if (ut[2] === 'table') return showRoute(r, { tabla: ut[3] });
     return showRoute(r, { cim: ut[2] });

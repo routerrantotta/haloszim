@@ -441,6 +441,12 @@ export class JunosMunkamenet {
         const elotag = b.ut.slice(0, b.egyErtek);
         j.jelolt = j.jelolt.filter((s) => !alatta([s], elotag).length);
       }
+      // accept és reject kizárja egymást
+      const veg = b.ut[b.ut.length - 1];
+      if (b.ut[b.ut.length - 2] === 'then' && (veg === 'accept' || veg === 'reject')) {
+        const masik = [...b.ut.slice(0, -1), veg === 'accept' ? 'reject' : 'accept'].join(' ');
+        j.jelolt = j.jelolt.filter((s) => s.join(' ') !== masik);
+      }
       const uj = b.ut.join(' ');
       if (!j.jelolt.some((s) => s.join(' ') === uj)) j.jelolt.push(b.ut);
     }

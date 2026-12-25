@@ -10,6 +10,7 @@ import { ujAlinterfesz } from '../mag/alinterfesz.js';
 import { portValtozott } from '../mag/halozat.js';
 import { ospfValtozott, ospfTorol } from '../mag/ospf.js';
 import { utFigyeloIndit } from '../mag/utfigyelo.js';
+import { bgpValtozott } from '../mag/bgp.js';
 import { ipSzam, ipSzoveg, maszkSzoveg, halozatSzam } from '../mag/ip.js';
 import { ipv6Elemez, ipv6Szoveg, ipv6Halozat, linkLocalE } from '../mag/ipv6.js';
 
@@ -74,6 +75,32 @@ export function routerEllenorzes(c) {
   for (const cs of ['ospf', 'ospf3']) {
     for (const nev of ertekek(c, 'protocols', cs, 'export')) {
       if (!van(c, 'policy-options', 'policy-statement', nev)) hibak.push(`[edit protocols ${cs} export]`, `  Policy error: Policy ${nev} referenced but not defined`);
+    }
+  }
+  const bgp = ['protocols', 'bgp'];
+  if (van(c, ...bgp)) {
+    if (!van(c, 'routing-options', 'autonomous-system')) hibak.push('[edit protocols bgp]', '  Error in neighbor configuration: autonomous-system must be configured (routing-options)');
+    for (const g of nevek(c, ...bgp, 'group')) {
+      const gu = [...bgp, 'group', g];
+      const tipus = ertek(c, ...gu, 'type');
+      if (!tipus) hibak.push(`[edit protocols bgp group ${g}]`, '  [Szimulátor] Add meg a csoport típusát: type internal vagy type external.');
+      if (tipus === 'external') {
+        for (const n of nevek(c, ...gu, 'neighbor')) {
+          if (!van(c, ...gu, 'peer-as') && !van(c, ...gu, 'neighbor', n, 'peer-as')) hibak.push(`[edit protocols bgp group ${g} neighbor ${n}]`, '  Peer AS number must be configured for an external peer');
+        }
+      }
+      const hivatkozott = [...['import', 'export'].flatMap((m) => [...ertekek(c, ...gu, m), ...nevek(c, ...gu, 'neighbor').flatMap((n) => ertekek(c, ...gu, 'neighbor', n, m))])];
+      for (const nev of hivatkozott) {
+        if (!van(c, 'policy-options', 'policy-statement', nev)) hibak.push(`[edit protocols bgp group ${g}]`, `  Policy error: Policy ${nev} referenced but not defined`);
+      }
+    }
+  }
+  for (const nev of nevek(c, 'policy-options', 'policy-statement')) {
+    for (const s of alatta(c, ['policy-options', 'policy-statement', nev])) {
+      const i = s.indexOf('from') + 1;
+      if (i && (s[i] === 'prefix-list' || s[i] === 'as-path') && !van(c, 'policy-options', s[i], s[i + 1])) {
+        hibak.push(`[edit policy-options policy-statement ${nev}]`, `  Policy error: ${s[i]} ${s[i + 1]} referenced but not defined`);
+      }
     }
   }
   return hibak;
@@ -314,6 +341,71 @@ function ospfFolyamat(r, c, cs) {
   r[kulcs] = o;
 }
 
+/** policy-options → a motor házirendjei (mag/junos-hazirend.js). */
+function hazirendek(r, c) {
+  const h = { szabalyok: {}, prefixListak: {}, asPathok: {} };
+  const po = ['policy-options'];
+  for (const n of nevek(c, ...po, 'prefix-list')) h.prefixListak[n] = nevek(c, ...po, 'prefix-list', n);
+  for (const n of nevek(c, ...po, 'as-path')) h.asPathok[n] = ertek(c, ...po, 'as-path', n);
+  for (const nev of nevek(c, ...po, 'policy-statement')) {
+    const hu = [...po, 'policy-statement', nev];
+    const agak = nevek(c, ...hu, 'term').map((t) => [...hu, 'term', t]);
+    agak.push(hu); // a term nélküli from / then a termek után fut
+    h.szabalyok[nev] = agak.filter((ag) => van(c, ...ag, 'then') || van(c, ...ag, 'from')).map((ag) => {
+      const t = [...ag, 'then'];
+      const lp = ertek(c, ...t, 'local-preference');
+      const med = ertek(c, ...t, 'metric');
+      const pre = ertek(c, ...t, 'as-path-prepend');
+      return {
+        from: {
+          protokollok: ertekek(c, ...ag, 'from', 'protocol'),
+          szurok: alatta(c, [...ag, 'from', 'route-filter']).map((s) => {
+            const [elotag, mod, hossz] = s.slice(ag.length + 2);
+            return { elotag, mod: mod || 'exact', hossz: hossz ? Number(hossz.replace('/', '')) : undefined };
+          }),
+          prefixListak: ertekek(c, ...ag, 'from', 'prefix-list'),
+          asPathok: ertekek(c, ...ag, 'from', 'as-path'),
+        },
+        then: {
+          localPref: lp === undefined ? undefined : Number(lp),
+          med: med === undefined ? undefined : Number(med),
+          prepend: pre === undefined ? undefined : pre.split(' ').map(Number),
+          nextHopSelf: van(c, ...t, 'next-hop', 'self'),
+          dontes: van(c, ...t, 'reject') ? 'reject' : van(c, ...t, 'accept') ? 'accept' : undefined,
+        },
+      };
+    });
+  }
+  r.junosHazirend = h;
+}
+
+/** protocols bgp + routing-options autonomous-system → a motor BGP-beállítása. */
+function bgpBeallit(r, c) {
+  const szomszedok = [];
+  for (const g of nevek(c, 'protocols', 'bgp', 'group')) {
+    const gu = ['protocols', 'bgp', 'group', g];
+    const belso = ertek(c, ...gu, 'type') === 'internal';
+    for (const cim of nevek(c, ...gu, 'neighbor')) {
+      const nu = [...gu, 'neighbor', cim];
+      const lista = (mit) => {
+        const sajat = ertekek(c, ...nu, mit);
+        return (sajat.length ? sajat : ertekek(c, ...gu, mit)).join(' ');
+      };
+      const as = ertek(c, ...nu, 'peer-as') ?? ertek(c, ...gu, 'peer-as');
+      szomszedok.push({
+        cim, csoport: g,
+        remoteAs: belso ? Number(ertek(c, 'routing-options', 'autonomous-system')) : as === undefined ? null : Number(as),
+        helyiCim: ertek(c, ...nu, 'local-address') ?? ertek(c, ...gu, 'local-address') ?? '',
+        leiras: ertek(c, ...nu, 'description') ?? '',
+        import: lista('import'), export: lista('export'),
+      });
+    }
+  }
+  const as = ertek(c, 'routing-options', 'autonomous-system');
+  r.bgp = van(c, 'protocols', 'bgp') && as !== undefined
+    ? { as: Number(as), routerId: ertek(c, 'routing-options', 'router-id') || '', szomszedok, halozatok: [] } : null;
+}
+
 /** Az érvényes konfiguráció alkalmazása a routerre. */
 export function routerAlkalmaz(r) {
   const c = r.junos.ervenyes;
@@ -325,9 +417,12 @@ export function routerAlkalmaz(r) {
   figyeles(r, c);
   ospfFolyamat(r, c, 4);
   ospfFolyamat(r, c, 6);
+  hazirendek(r, c);
+  bgpBeallit(r, c);
   if (!r.halozat) return;
   for (const p of valtozott) portValtozott(r, p);
   ospfValtozott(r);
+  bgpValtozott(r);
   [[4, r.ospf, elozoId[0]], [6, r.ospf6, elozoId[1]]].forEach(([cs, o, elozo]) => {
     if (o && elozo !== null && elozo !== undefined && elozo !== o.routerId) ospfTorol(r, cs);
   });

@@ -6,10 +6,10 @@ import { prefixHossz } from '../../mag/ip.js';
 
 /** Ezek alatt a kulcsszavak alatt a következő szó egy objektum neve: egy sorban írjuk („unit 0 {”). */
 const NEVES = new Set(['unit', 'family', 'area', 'route', 'rib', 'interface', 'policy-statement', 'term', 'probe', 'test', 'policy',
-  'area-range', 'qualified-next-hop', 'neighbor-id', 'md5']);
+  'area-range', 'qualified-next-hop', 'neighbor-id', 'md5', 'group', 'neighbor', 'prefix-list', 'as-path']);
 
 /** Több értéknél: „members [ A B ];”. */
-const LISTAS = new Set(['members', 'next-hop', 'export', 'protocol']);
+const LISTAS = new Set(['members', 'next-hop', 'export', 'import', 'protocol']);
 
 const szoveg = (s) => (/\s/.test(s) ? `"${s}"` : s);
 
@@ -43,7 +43,8 @@ const ERTEKES = new Set(['host-name', 'vlan-id', 'members', 'interface-mode', 'd
   'export', 'protocol', 'reference-bandwidth', 'metric', 'priority', 'hello-interval', 'dead-interval', 'interface-type', 'preference',
   'default-metric', 'override-metric', 'transit-area', 'test-interval', 'successive-loss', 'rpm-probe', 'mtu', 'key', 'simple-password',
   'then', 'route-filter', 'l3-interface', 'bridge-priority', 'force-version', 'cost', 'mode', 'bpdu-timeout-action',
-  'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp']);
+  'device-count', '802.3ad', 'minimum-links', 'disable-timeout', 'lacp',
+  'autonomous-system', 'type', 'peer-as', 'local-address', 'import', 'local-preference', 'as-path-prepend']);
 
 /** Egy csomópont kiírása (tagoló jelekkel). */
 function ir(k, gy, behuzas, jel, ki) {
@@ -59,7 +60,7 @@ function ir(k, gy, behuzas, jel, ki) {
     ki.push(`${be}${k} [ ${[...gy.keys()].join(' ')} ];`);
   } else if (k === 'address' && levelek) {
     for (const cim of gy.keys()) ki.push(`${be}address ${cim};`);
-  } else if (gy.size === 1 && !alatta.size && ERTEKES.has(k)) {
+  } else if (gy.size === 1 && !alatta.size && (ERTEKES.has(k) || (k === 'next-hop' && egy === 'self'))) {
     ki.push(`${be}${k} ${szoveg(egy)};`);
   } else {
     ki.push(`${be}${k} {`);
